@@ -60,8 +60,10 @@ import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.rainbowFor
 import longbox.shared.ui.generated.resources.Res
-import longbox.shared.ui.generated.resources.container_longbox
-import longbox.shared.ui.generated.resources.container_shortbox
+import longbox.shared.ui.generated.resources.container_longbox_empty
+import longbox.shared.ui.generated.resources.container_longbox_full
+import longbox.shared.ui.generated.resources.container_shortbox_empty
+import longbox.shared.ui.generated.resources.container_shortbox_full
 import longbox.shared.ui.generated.resources.container_stack
 import longbox.shared.ui.generated.resources.longbox_logo
 import org.jetbrains.compose.resources.painterResource
@@ -203,7 +205,7 @@ private fun ContainerTile(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Image(
-                painter = painterResource(containerImageRes(container.kind)),
+                painter = painterResource(containerImageRes(container.kind, container.entryCount)),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(80.dp).padding(8.dp),
@@ -260,10 +262,10 @@ private fun ContainerTile(
     }
 }
 
-private fun containerImageRes(kind: ContainerKind) = when (kind) {
+private fun containerImageRes(kind: ContainerKind, entryCount: Int) = when (kind) {
     ContainerKind.STACK -> Res.drawable.container_stack
-    ContainerKind.SHORT_BOX -> Res.drawable.container_shortbox
-    ContainerKind.LONG_BOX -> Res.drawable.container_longbox
+    ContainerKind.SHORT_BOX -> if (entryCount == 0) Res.drawable.container_shortbox_empty else Res.drawable.container_shortbox_full
+    ContainerKind.LONG_BOX -> if (entryCount == 0) Res.drawable.container_longbox_empty else Res.drawable.container_longbox_full
 }
 
 private fun kindLabel(kind: ContainerKind) = when (kind) {
