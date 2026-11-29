@@ -224,6 +224,7 @@ internal fun LibraryScreen(
                     entries = state.entries,
                     onOpenComic = onOpenComic,
                     onMoveEntry = { moveSheetEntry = it },
+                    onRemove = { viewModel.remove(it) },
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -324,7 +325,7 @@ private fun LibraryTile(
             comic != null -> CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
             entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedCode}", colorKey)
             entry.state == EntryState.PENDING -> PendingCover("Looking up\n${entry.scannedCode}", colorKey)
-            else -> PendingCover("Not in catalog yet\n${entry.scannedCode}", colorKey)
+            else -> PendingCover("Not in catalog yet\n${entry.scannedCode}", colorKey, spinning = false)
         }
         onDismiss?.let { dismiss ->
             TextButton(onClick = dismiss, modifier = Modifier.padding(top = 2.dp)) { Text("Remove") }

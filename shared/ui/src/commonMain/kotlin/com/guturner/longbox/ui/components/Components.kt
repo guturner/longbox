@@ -69,7 +69,7 @@ fun CoverImage(url: String?, contentDescription: String, modifier: Modifier = Mo
 }
 
 @Composable
-fun PendingCover(label: String, colorKey: Int = 0, modifier: Modifier = Modifier) {
+fun PendingCover(label: String, colorKey: Int = 0, spinning: Boolean = true, modifier: Modifier = Modifier) {
     val accent = rainbowFor(colorKey)
     Box(
         modifier
@@ -79,7 +79,7 @@ fun PendingCover(label: String, colorKey: Int = 0, modifier: Modifier = Modifier
             .padding(8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator(color = accent)
+        if (spinning) CircularProgressIndicator(color = accent)
         Text(label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }

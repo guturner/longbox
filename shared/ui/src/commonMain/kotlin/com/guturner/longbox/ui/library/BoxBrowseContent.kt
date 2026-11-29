@@ -28,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +69,7 @@ internal fun BoxBrowseContent(
     entries: List<CollectionEntry>,
     onOpenComic: (ComicId) -> Unit,
     onMoveEntry: (EntryId) -> Unit,
+    onRemove: ((EntryId) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (entries.isEmpty()) return
@@ -149,7 +151,15 @@ internal fun BoxBrowseContent(
                         }
                         entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedCode}", colorKey)
                         entry.state == EntryState.PENDING -> PendingCover("Looking up…", colorKey)
-                        else -> PendingCover("Not in catalog", colorKey)
+                        else -> PendingCover("Not in catalog", colorKey, spinning = false)
+                    }
+                    if (entry.comic == null) {
+                        onRemove?.let { remove ->
+                            TextButton(
+                                onClick = { remove(entry.id) },
+                                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+                            ) { Text("Remove") }
+                        }
                     }
                 }
             }

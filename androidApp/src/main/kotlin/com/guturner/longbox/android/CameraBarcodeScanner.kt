@@ -102,9 +102,12 @@ object CameraBarcodeScanner : ScannerContent {
 }
 
 /**
- * Decodes UPC-A/EAN-13 plus the 5-digit add-on. If only the main symbol is read, waits briefly for
- * a frame that includes the add-on (it is small and often clips), then accepts the main code alone
- * so pre-1990s books without a supplement can still be scanned.
+ * Decodes UPC-A/EAN-13 plus the 5-digit add-on.
+ *
+ * To guard against transient misreads (motion blur, partial occlusion), the same main code must
+ * appear in [CONFIRM_FRAMES] consecutive frames before the result is accepted. The add-on is
+ * captured from any frame during that window; if the grace period ([MAIN_ONLY_GRACE_MS]) elapses
+ * without seeing an add-on the main code is accepted alone so pre-1990s books still scan.
  */
 private class ComicBarcodeAnalyzer(
     private val onCode: (main: String, addOn: String?) -> Unit,
@@ -118,7 +121,12 @@ private class ComicBarcodeAnalyzer(
             ),
         )
     }
-    private var mainOnlySince: Pair<String, Long>? = null
+
+    // Mutable state tracking the in-progress read.
+    private var pendingMain: String? = null
+    private var pendingAddOn: String? = null
+    private var mainCount: Int = 0
+    private var mainFirstSeen: Long = 0L
 
     override fun analyze(image: ImageProxy) {
         image.use {
@@ -134,10 +142,28 @@ private class ComicBarcodeAnalyzer(
 
             val addOn = result.resultMetadata?.get(ResultMetadataType.UPC_EAN_EXTENSION) as? String
             val now = System.currentTimeMillis()
-            when {
-                addOn?.length == 5 -> { mainOnlySince = null; onCode(result.text, addOn) }
-                mainOnlySince?.first != result.text -> mainOnlySince = result.text to now
-                now - mainOnlySince!!.second > MAIN_ONLY_GRACE_MS -> { mainOnlySince = null; onCode(result.text, null) }
+
+            if (result.text != pendingMain) {
+                // New barcode seen — reset confirmation window.
+                pendingMain = result.text
+                pendingAddOn = addOn?.takeIf { it.length == 5 }
+                mainCount = 1
+                mainFirstSeen = now
+            } else {
+                mainCount++
+                // Grab add-on the first time we see it in this window.
+                if (pendingAddOn == null && addOn?.length == 5) pendingAddOn = addOn
+            }
+
+            val confirmed = mainCount >= CONFIRM_FRAMES
+            val addOnSettled = pendingAddOn != null || (now - mainFirstSeen > MAIN_ONLY_GRACE_MS)
+
+            if (confirmed && addOnSettled) {
+                val finalAddOn = pendingAddOn
+                pendingMain = null
+                pendingAddOn = null
+                mainCount = 0
+                onCode(result.text, finalAddOn)
             }
         }
     }
@@ -166,6 +192,8 @@ private class ComicBarcodeAnalyzer(
     }
 
     private companion object {
+        /** Frames the same main code must appear in before the result is emitted. */
+        const val CONFIRM_FRAMES = 3
         const val MAIN_ONLY_GRACE_MS = 1_500L
     }
 }
