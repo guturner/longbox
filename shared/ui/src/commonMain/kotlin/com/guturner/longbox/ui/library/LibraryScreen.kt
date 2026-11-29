@@ -206,7 +206,7 @@ internal fun LibraryScreen(
 
             if (state.pendingCount > 0 && state.sync.serverReachable) {
                 Text(
-                    "Looking up ${state.pendingCount} scanned comic(s)…",
+                    "Processing ${state.pendingCount} comic(s)…",
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
@@ -324,8 +324,8 @@ private fun LibraryTile(
         when {
             comic != null -> CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
             entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedCode}", colorKey)
-            entry.state == EntryState.PENDING -> PendingCover("Looking up\n${entry.scannedCode}", colorKey)
-            else -> PendingCover("Not in catalog yet\n${entry.scannedCode}", colorKey, spinning = false)
+            entry.state == EntryState.PENDING -> PendingCover("Processing comic\n${entry.scannedCode}", colorKey)
+            else -> PendingCover("Processing comic\n${entry.scannedCode}", colorKey, spinning = false)
         }
         onDismiss?.let { dismiss ->
             TextButton(onClick = dismiss, modifier = Modifier.padding(top = 2.dp)) { Text("Remove") }

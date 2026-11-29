@@ -90,6 +90,17 @@ class OfflineFirstCollectionRepository(
 
     override suspend fun addScan(barcode: ComicBarcode, targetContainerId: ContainerId?): Outcome<CollectionEntry> {
         loaded.await()
+        if (barcode.supplement != null) {
+            // A 17-digit scan supersedes any earlier 12-digit-only scan of the same barcode.
+            // Drop the stale outbox entry so it isn't replayed to the server.
+            updateOutbox { changes ->
+                changes.filterNot { it is PendingChange.AddScan && it.code == barcode.upc && it.addOn == null }
+            }
+            // If the 12-digit-only entry already reached the server, queue a deletion for it.
+            cache.value?.entries
+                ?.firstOrNull { it.scannedCode == barcode.upc }
+                ?.let { stale -> enqueue(PendingChange.RemoveEntry(Uuid.random().toString(), nowMillis(), stale.id)) }
+        }
         val change = PendingChange.AddScan(Uuid.random().toString(), nowMillis(), barcode.upc, barcode.supplement, targetContainerId?.value)
         enqueue(change)
         scope.launch { syncNow() }

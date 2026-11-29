@@ -122,12 +122,20 @@ class PullListViewModel(
      */
     fun checkOffByUpc(mainCode: String, addOn: String? = null): UpcScanResult {
         val comics = (loadedComics.value as? Loadable.Ready)?.value
-            ?: return UpcScanResult.NOT_READY
+        if (comics == null) {
+            println("LONGBOX-PULL: NOT_READY — comics not loaded (state=${loadedComics.value::class.simpleName})")
+            return UpcScanResult.NOT_READY
+        }
         val normMain = mainCode.trimStart('0')
         val normFull = addOn?.let { (mainCode + it).trimStart('0') }
+        println("LONGBOX-PULL: scan mainCode=$mainCode addOn=$addOn normMain=$normMain normFull=$normFull comics=${comics.size}")
         val comic = normFull?.let { full -> comics.firstOrNull { it.upc?.trimStart('0') == full } }
             ?: comics.firstOrNull { it.upc?.trimStart('0').let { upc -> upc != null && upc.startsWith(normMain) } }
-            ?: return UpcScanResult.NOT_FOUND
+        if (comic == null) {
+            println("LONGBOX-PULL: NOT_FOUND — sample UPCs: ${comics.take(8).map { it.upc }}")
+            return UpcScanResult.NOT_FOUND
+        }
+        println("LONGBOX-PULL: CHECKED — matched \"${comic.displayTitle}\" upc=${comic.upc}")
         viewModelScope.launch { pullList.toggleCheck(week.value.start, comic.id) }
         return UpcScanResult.CHECKED
     }
