@@ -6,6 +6,7 @@ import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerId
 import com.guturner.longbox.domain.model.ContainerKind
+import com.guturner.longbox.domain.model.ContainerLabel
 import com.guturner.longbox.domain.model.Outcome
 import com.guturner.longbox.domain.repository.ContainerRepository
 import kotlinx.coroutines.flow.Flow
@@ -74,6 +75,13 @@ class ContainersViewModel(
     fun deleteContainer(id: ContainerId) {
         viewModelScope.launch {
             val result = containers.deleteContainer(id)
+            if (result is Outcome.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
+        }
+    }
+
+    fun updateLabel(id: ContainerId, label: ContainerLabel?) {
+        viewModelScope.launch {
+            val result = containers.updateLabel(id, label)
             if (result is Outcome.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
         }
     }

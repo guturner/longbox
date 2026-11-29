@@ -8,6 +8,7 @@ import com.guturner.longbox.contract.ContractMapper
 import com.guturner.longbox.contract.CreateContainerRequest
 import com.guturner.longbox.contract.MoveToContainerRequest
 import com.guturner.longbox.contract.RenameContainerRequest
+import com.guturner.longbox.contract.UpdateContainerLabelRequest
 import com.guturner.longbox.data.local.CachedContainers
 import com.guturner.longbox.data.local.KeyValueStore
 import com.guturner.longbox.data.local.StoreKeys
@@ -16,6 +17,7 @@ import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerId
 import com.guturner.longbox.domain.model.ContainerKind
+import com.guturner.longbox.domain.model.ContainerLabel
 import com.guturner.longbox.domain.model.DomainError
 import com.guturner.longbox.domain.model.EntryId
 import com.guturner.longbox.domain.model.Outcome
@@ -110,6 +112,37 @@ class OfflineFirstContainerRepository(
             url.takeFrom("$API_V1/containers/${id.value}")
             contentType(ContentType.Application.Json)
             setBody(RenameContainerRequest(newName))
+        }
+        return when (result) {
+            is Outcome.Success -> {
+                val dto = try { result.value.body<ContainerDto>() }
+                    catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        return Outcome.Failure(DomainError.Unexpected("Unexpected server response"))
+                    }
+                cacheMutex.withLock {
+                    cache.value?.let { cached ->
+                        persistCache(cached.copy(containers = cached.containers.map { if (it.id == id.value) dto else it }))
+                    }
+                }
+                ContractMapper.asContainer(dto)?.let { Outcome.Success(it) }
+                    ?: Outcome.Failure(DomainError.Unexpected("invalid container kind: ${dto.kind}"))
+            }
+            is Outcome.Failure -> result
+        }
+    }
+
+    override suspend fun updateLabel(id: ContainerId, label: ContainerLabel?): Outcome<Container> {
+        val result = api.send {
+            method = HttpMethod.Patch
+            url.takeFrom("$API_V1/containers/${id.value}/label")
+            contentType(ContentType.Application.Json)
+            setBody(UpdateContainerLabelRequest(
+                logo = label?.logoSlug?.name,
+                text = label?.text?.takeIf { it.isNotEmpty() },
+                textPosition = label?.textPosition?.name,
+                showInQr = label?.showInQr ?: true,
+            ))
         }
         return when (result) {
             is Outcome.Success -> {

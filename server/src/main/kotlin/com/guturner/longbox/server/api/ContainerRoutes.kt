@@ -6,7 +6,11 @@ import com.guturner.longbox.contract.ContractMapper
 import com.guturner.longbox.contract.CreateContainerRequest
 import com.guturner.longbox.contract.MoveToContainerRequest
 import com.guturner.longbox.contract.RenameContainerRequest
+import com.guturner.longbox.contract.UpdateContainerLabelRequest
 import com.guturner.longbox.domain.model.ContainerKind
+import com.guturner.longbox.domain.model.ContainerLabel
+import com.guturner.longbox.domain.model.ContainerLogoSlug
+import com.guturner.longbox.domain.model.LabelTextPosition
 import com.guturner.longbox.domain.model.DomainError
 import com.guturner.longbox.domain.model.Outcome
 import com.guturner.longbox.server.collection.ContainerService
@@ -44,6 +48,28 @@ fun Route.containerRoutes(containers: ContainerService) {
                 patch("{id}") {
                     val request = call.receive<RenameContainerRequest>()
                     when (val result = containers.rename(call.userId(), call.parameters["id"].orEmpty(), request.name)) {
+                        is Outcome.Success -> call.respond(ContractMapper.asContainerDto(result.value))
+                        is Outcome.Failure -> call.respondError(result.error)
+                    }
+                }
+
+                patch("{id}/label") {
+                    val request = call.receive<UpdateContainerLabelRequest>()
+                    val logo = request.logo?.let { slug ->
+                        ContainerLogoSlug.entries.firstOrNull { it.name == slug }
+                            ?: return@patch call.respondError(DomainError.Unexpected("invalid logo slug"))
+                    }
+                    val label = logo?.let {
+                        ContainerLabel(
+                            logoSlug = it,
+                            text = request.text ?: "",
+                            textPosition = request.textPosition?.let { pos ->
+                                LabelTextPosition.entries.firstOrNull { e -> e.name == pos }
+                            } ?: LabelTextPosition.NONE,
+                            showInQr = request.showInQr,
+                        )
+                    }
+                    when (val result = containers.updateLabel(call.userId(), call.parameters["id"].orEmpty(), label)) {
                         is Outcome.Success -> call.respond(ContractMapper.asContainerDto(result.value))
                         is Outcome.Failure -> call.respondError(result.error)
                     }

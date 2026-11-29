@@ -3,6 +3,7 @@ package com.guturner.longbox.server.collection
 import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerKind
+import com.guturner.longbox.domain.model.ContainerLabel
 import com.guturner.longbox.domain.model.DomainError
 import com.guturner.longbox.domain.model.EntryId
 import com.guturner.longbox.domain.model.Outcome
@@ -58,6 +59,19 @@ class ContainerService(
                     Outcome.Success(updated)
                 },
                 onFailure = { Outcome.Failure(DomainError.Unexpected(it.message ?: "rename failed")) },
+            )
+    }
+
+    suspend fun updateLabel(userId: UUID, containerId: String, label: ContainerLabel?): Outcome<Container> {
+        val id = runCatching { UUID.fromString(containerId) }.getOrNull()
+            ?: return Outcome.Failure(DomainError.NotFound)
+        return runCatching { store.updateLabel(userId, id, label) }
+            .fold(
+                onSuccess = { updated ->
+                    if (updated == null) return Outcome.Failure(DomainError.NotFound)
+                    Outcome.Success(updated)
+                },
+                onFailure = { Outcome.Failure(DomainError.Unexpected(it.message ?: "updateLabel failed")) },
             )
     }
 

@@ -6,7 +6,10 @@ import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerId
 import com.guturner.longbox.domain.model.ContainerKind
+import com.guturner.longbox.domain.model.ContainerLabel
+import com.guturner.longbox.domain.model.ContainerLogoSlug
 import com.guturner.longbox.domain.model.EntryId
+import com.guturner.longbox.domain.model.LabelTextPosition
 import com.guturner.longbox.domain.model.EntryState
 import kotlinx.serialization.json.Json
 import java.sql.ResultSet
@@ -18,6 +21,7 @@ interface ContainerStore {
     suspend fun find(userId: UUID, containerId: UUID): Container?
     suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container
     suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container?
+    suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container?
     suspend fun delete(userId: UUID, containerId: UUID): Boolean
     suspend fun moveEntry(userId: UUID, entryId: UUID, containerId: UUID): CollectionEntry?
     suspend fun removeFromContainer(userId: UUID, entryId: UUID): CollectionEntry?
@@ -31,12 +35,13 @@ class JdbcContainerStore(
     override suspend fun list(userId: UUID): List<Container> = db.transaction {
         prepare(
             """
-            select c.id, c.name, c.kind, c.created_at,
-                   count(e.id) as entry_count
+            select c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+                   c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
             from container c
             left join collection_entry e on e.container_id = c.id
             where c.user_id = ?
-            group by c.id, c.name, c.kind, c.created_at
+            group by c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+                     c.label_text_position, c.label_show_in_qr
             order by c.created_at
             """.trimIndent(),
             userId,
@@ -46,12 +51,13 @@ class JdbcContainerStore(
     override suspend fun find(userId: UUID, containerId: UUID): Container? = db.transaction {
         prepare(
             """
-            select c.id, c.name, c.kind, c.created_at,
-                   count(e.id) as entry_count
+            select c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+                   c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
             from container c
             left join collection_entry e on e.container_id = c.id
             where c.user_id = ? and c.id = ?
-            group by c.id, c.name, c.kind, c.created_at
+            group by c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+                     c.label_text_position, c.label_show_in_qr
             """.trimIndent(),
             userId, containerId,
         ).querySingle(::asContainer)
@@ -79,10 +85,31 @@ class JdbcContainerStore(
         if (updated == 0) return@transaction null
         prepare(
             """
-            select c.id, c.name, c.kind, c.created_at, count(e.id) as entry_count
+            select c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+                   c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
             from container c left join collection_entry e on e.container_id = c.id
             where c.id = ?
-            group by c.id, c.name, c.kind, c.created_at
+            group by c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+                     c.label_text_position, c.label_show_in_qr
+            """.trimIndent(),
+            containerId,
+        ).querySingle(::asContainer)
+    }
+
+    override suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container? = db.transaction {
+        val updated = prepare(
+            "update container set label_logo = ?, label_text = ?, label_text_position = ?, label_show_in_qr = ? where id = ? and user_id = ?",
+            label?.logoSlug?.name, label?.text?.takeIf { it.isNotEmpty() }, label?.textPosition?.name, label?.showInQr ?: true, containerId, userId,
+        ).update()
+        if (updated == 0) return@transaction null
+        prepare(
+            """
+            select c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+                   c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
+            from container c left join collection_entry e on e.container_id = c.id
+            where c.id = ?
+            group by c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+                     c.label_text_position, c.label_show_in_qr
             """.trimIndent(),
             containerId,
         ).querySingle(::asContainer)
@@ -140,13 +167,29 @@ class JdbcContainerStore(
         ).querySingle(::asEntry)
     }
 
-    private fun asContainer(rs: ResultSet) = Container(
-        id = ContainerId(rs.getObject("id", UUID::class.java).toString()),
-        name = rs.getString("name"),
-        kind = ContainerKind.valueOf(rs.getString("kind")),
-        entryCount = rs.getInt("entry_count"),
-        createdAtEpochMillis = rs.instant("created_at")!!.toEpochMilli(),
-    )
+    private fun asContainer(rs: ResultSet): Container {
+        val logoSlug = rs.getString("label_logo")?.let { slug ->
+            ContainerLogoSlug.entries.firstOrNull { it.name == slug }
+        }
+        val label = logoSlug?.let {
+            ContainerLabel(
+                logoSlug = it,
+                text = rs.getString("label_text") ?: "",
+                textPosition = rs.getString("label_text_position")
+                    ?.let { pos -> LabelTextPosition.entries.firstOrNull { e -> e.name == pos } }
+                    ?: LabelTextPosition.NONE,
+                showInQr = rs.getBoolean("label_show_in_qr"),
+            )
+        }
+        return Container(
+            id = ContainerId(rs.getObject("id", UUID::class.java).toString()),
+            name = rs.getString("name"),
+            kind = ContainerKind.valueOf(rs.getString("kind")),
+            entryCount = rs.getInt("entry_count"),
+            createdAtEpochMillis = rs.instant("created_at")!!.toEpochMilli(),
+            label = label,
+        )
+    }
 
     private fun asEntry(rs: ResultSet): CollectionEntry = CollectionEntry(
         id = EntryId(rs.getObject("id", UUID::class.java).toString()),

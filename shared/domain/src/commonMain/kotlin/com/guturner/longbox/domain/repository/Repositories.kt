@@ -8,6 +8,7 @@ import com.guturner.longbox.domain.model.ComicId
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerId
 import com.guturner.longbox.domain.model.ContainerKind
+import com.guturner.longbox.domain.model.ContainerLabel
 import com.guturner.longbox.domain.model.Creator
 import com.guturner.longbox.domain.model.CreatorId
 import com.guturner.longbox.domain.model.EntryId
@@ -77,6 +78,7 @@ interface ContainerRepository {
     suspend fun refresh(): Outcome<Unit>
     suspend fun createContainer(name: String, kind: ContainerKind, clientMutationId: String? = null): Outcome<Container>
     suspend fun renameContainer(id: ContainerId, newName: String): Outcome<Container>
+    suspend fun updateLabel(id: ContainerId, label: ContainerLabel?): Outcome<Container>
     suspend fun deleteContainer(id: ContainerId): Outcome<Unit>
     suspend fun moveToContainer(entryId: EntryId, containerId: ContainerId): Outcome<CollectionEntry>
     suspend fun removeFromContainer(entryId: EntryId): Outcome<CollectionEntry>

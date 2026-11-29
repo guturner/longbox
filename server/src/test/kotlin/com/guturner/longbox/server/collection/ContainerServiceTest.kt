@@ -4,6 +4,7 @@ import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerId
 import com.guturner.longbox.domain.model.ContainerKind
+import com.guturner.longbox.domain.model.ContainerLabel
 import com.guturner.longbox.domain.model.EntryId
 import com.guturner.longbox.domain.model.EntryState
 import com.guturner.longbox.domain.model.Outcome
@@ -60,6 +61,13 @@ class ContainerServiceTest {
                 containerName = container.name,
             )
             entries[entryId] = updated
+            return updated
+        }
+
+        override suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container? {
+            val existing = containers[containerId] ?: return null
+            val updated = existing.copy(label = label)
+            containers[containerId] = updated
             return updated
         }
 

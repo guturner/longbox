@@ -45,7 +45,9 @@
       "Bash(adb install:*)",
       "Bash(adb devices:*)",
       "Bash(adb:*)",
-      "Bash(touch:*)"
+      "Bash(touch:*)",
+      "Bash(unzip:*)",
+      "Bash(jar tf:*)"
     ]
   }
 }

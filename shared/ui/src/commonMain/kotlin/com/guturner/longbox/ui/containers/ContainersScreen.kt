@@ -1,11 +1,11 @@
 package com.guturner.longbox.ui.containers
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,23 +15,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -49,7 +54,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +64,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerId
 import com.guturner.longbox.domain.model.ContainerKind
+import com.guturner.longbox.domain.model.ContainerLabel
+import com.guturner.longbox.domain.model.ContainerLogoSlug
+import com.guturner.longbox.domain.model.LabelTextPosition
 import com.guturner.longbox.presentation.ContainersViewModel
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.components.RainbowStripe
@@ -67,7 +77,14 @@ import longbox.shared.ui.generated.resources.container_longbox_full
 import longbox.shared.ui.generated.resources.container_shortbox_empty
 import longbox.shared.ui.generated.resources.container_shortbox_full
 import longbox.shared.ui.generated.resources.container_stack
+import longbox.shared.ui.generated.resources.logo_batman
+import longbox.shared.ui.generated.resources.logo_conan
+import longbox.shared.ui.generated.resources.logo_dc
+import longbox.shared.ui.generated.resources.logo_dynamite
+import longbox.shared.ui.generated.resources.logo_marvel
+import longbox.shared.ui.generated.resources.logo_titan_books
 import longbox.shared.ui.generated.resources.longbox_logo
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -195,7 +212,11 @@ fun ContainersScreen(
     }
 
     labelTarget?.let { target ->
-        ContainerLabelDialog(container = target, onDismiss = { labelTarget = null })
+        ContainerLabelDialog(
+            container = target,
+            onSave = { label -> viewModel.updateLabel(target.id, label); labelTarget = null },
+            onDismiss = { labelTarget = null },
+        )
     }
 }
 
@@ -218,12 +239,27 @@ private fun ContainerTile(
             Modifier.height(80.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(
-                painter = painterResource(containerImageRes(container.kind, container.entryCount)),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(80.dp).padding(8.dp),
-            )
+            Box(Modifier.size(80.dp)) {
+                Image(
+                    painter = painterResource(containerImageRes(container.kind, container.entryCount)),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                )
+                container.label?.logoSlug?.let { slug ->
+                    Image(
+                        painter = painterResource(logoDrawableRes(slug)),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .align(Alignment.BottomEnd)
+                            .padding(2.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color.White.copy(alpha = 0.9f)),
+                    )
+                }
+            }
             val capacity = container.kind.capacity()
             val isFull = capacity != null && container.entryCount >= capacity
             Column(
@@ -348,48 +384,225 @@ internal fun CreateContainerDialog(onCreate: (String, ContainerKind) -> Unit, on
     )
 }
 
-/** Shows a printable QR code label for [container]. The QR encodes a deep-link URL the user can
- *  scan to open the container directly in Longbox on another device or after a cold reinstall. */
+/**
+ * Full label editor for a container.
+ * Allows choosing a logo, style (logo only / logo+text above / below), text (≤10 chars),
+ * and whether the logo/text should be overlaid on the QR code.
+ */
 @Composable
-private fun ContainerLabelDialog(container: Container, onDismiss: () -> Unit) {
+private fun ContainerLabelDialog(
+    container: Container,
+    onSave: (ContainerLabel?) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val platform = LocalPlatform.current
+    var selectedLogo by remember { mutableStateOf(container.label?.logoSlug) }
+    var textPosition by remember { mutableStateOf(container.label?.textPosition ?: LabelTextPosition.NONE) }
+    var labelText by remember { mutableStateOf(container.label?.text ?: "") }
+    var showInQr by remember { mutableStateOf(container.label?.showInQr ?: true) }
+
     val deepLink = "longbox://containers/${container.id.value}"
     val qr: ImageBitmap? = remember(deepLink) { platform.generateQrCode(deepLink, 512) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(container.name) },
+        title = { Text("Label — ${container.name}") },
         text = {
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
+                // ── Style ──────────────────────────────────────────────
+                Text("Style", style = MaterialTheme.typography.labelMedium)
+                listOf(
+                    LabelTextPosition.NONE to "Logo only",
+                    LabelTextPosition.BELOW to "Logo + text below",
+                    LabelTextPosition.ABOVE to "Logo + text above",
+                ).forEach { (pos, label) ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { textPosition = pos }.fillMaxWidth(),
+                    ) {
+                        RadioButton(selected = textPosition == pos, onClick = { textPosition = pos })
+                        Text(label, Modifier.padding(start = 4.dp))
+                    }
+                }
+
+                // ── Logo picker ────────────────────────────────────────
+                Text("Logo", style = MaterialTheme.typography.labelMedium)
+                ContainerLogoSlug.entries.chunked(3).forEach { rowSlugs ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowSlugs.forEach { slug ->
+                            val isSelected = selectedLogo == slug
+                            Box(
+                                Modifier
+                                    .size(72.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .then(
+                                        if (isSelected) Modifier.border(
+                                            2.dp,
+                                            MaterialTheme.colorScheme.primary,
+                                            RoundedCornerShape(8.dp),
+                                        ) else Modifier,
+                                    )
+                                    .clickable { selectedLogo = slug },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    painter = painterResource(logoDrawableRes(slug)),
+                                    contentDescription = slug.name,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(56.dp).padding(4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ── Text field (shown for text modes) ──────────────────
+                if (textPosition != LabelTextPosition.NONE) {
+                    OutlinedTextField(
+                        value = labelText,
+                        onValueChange = { if (it.length <= 10) labelText = it },
+                        label = { Text("Text (max 10 chars)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                // ── Live preview ───────────────────────────────────────
+                Text("Preview", style = MaterialTheme.typography.labelMedium)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(120.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val logo = selectedLogo
+                    if (logo != null) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (textPosition == LabelTextPosition.ABOVE && labelText.isNotEmpty()) {
+                                Text(labelText, style = MaterialTheme.typography.titleMedium)
+                                Spacer(Modifier.height(4.dp))
+                            }
+                            Image(
+                                painter = painterResource(logoDrawableRes(logo)),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(64.dp),
+                            )
+                            if (textPosition == LabelTextPosition.BELOW && labelText.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(labelText, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                    } else {
+                        Text(
+                            "Select a logo above",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                // ── QR Code inclusion toggle ───────────────────────────
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = showInQr, onCheckedChange = { showInQr = it })
+                    Text("Include logo & text in QR label", Modifier.padding(start = 4.dp))
+                }
+
+                // ── QR Code display ────────────────────────────────────
                 if (qr != null) {
-                    Image(
-                        bitmap = qr,
-                        contentDescription = "QR code for ${container.name}",
-                        modifier = Modifier.size(220.dp),
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Image(
+                                bitmap = qr,
+                                contentDescription = "QR code for ${container.name}",
+                                modifier = Modifier.size(180.dp),
+                            )
+                            if (showInQr) {
+                                selectedLogo?.let { logo ->
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(4.dp))
+                                            .padding(4.dp),
+                                    ) {
+                                        if (textPosition == LabelTextPosition.ABOVE && labelText.isNotEmpty()) {
+                                            Text(
+                                                labelText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.Black,
+                                            )
+                                        }
+                                        Image(
+                                            painter = painterResource(logoDrawableRes(logo)),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(40.dp),
+                                        )
+                                        if (textPosition == LabelTextPosition.BELOW && labelText.isNotEmpty()) {
+                                            Text(
+                                                labelText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.Black,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        "Scan to open this container in Longbox",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
                     )
                 } else {
                     Text(
-                        "QR codes are not available on this platform.\nUse the app to navigate to this container.",
+                        "QR codes are not available on this platform.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(
-                    "${kindLabel(container.kind)} · ${container.entryCount} comics",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    "Scan to open this container in Longbox",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val logo = selectedLogo
+                    val label = if (logo != null) {
+                        ContainerLabel(
+                            logoSlug = logo,
+                            text = if (textPosition != LabelTextPosition.NONE) labelText else "",
+                            textPosition = textPosition,
+                            showInQr = showInQr,
+                        )
+                    } else null
+                    onSave(label)
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onSave(null) }) { Text("Clear") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
     )
+}
+
+private fun logoDrawableRes(slug: ContainerLogoSlug): DrawableResource = when (slug) {
+    ContainerLogoSlug.DC -> Res.drawable.logo_dc
+    ContainerLogoSlug.MARVEL -> Res.drawable.logo_marvel
+    ContainerLogoSlug.BATMAN -> Res.drawable.logo_batman
+    ContainerLogoSlug.CONAN -> Res.drawable.logo_conan
+    ContainerLogoSlug.DYNAMITE -> Res.drawable.logo_dynamite
+    ContainerLogoSlug.TITAN_BOOKS -> Res.drawable.logo_titan_books
 }
 
 @Composable

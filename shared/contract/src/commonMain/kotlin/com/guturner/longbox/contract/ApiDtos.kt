@@ -56,6 +56,10 @@ data class ContainerDto(
     val kind: String,
     val entryCount: Int,
     val createdAtEpochMillis: Long,
+    val labelLogo: String? = null,
+    val labelText: String? = null,
+    val labelTextPosition: String? = null,
+    val labelShowInQr: Boolean = true,
 )
 
 @Serializable
@@ -69,6 +73,15 @@ data class RenameContainerRequest(val name: String)
 
 @Serializable
 data class MoveToContainerRequest(val entryId: String)
+
+/** Clears label when logo is null. */
+@Serializable
+data class UpdateContainerLabelRequest(
+    val logo: String? = null,
+    val text: String? = null,
+    val textPosition: String? = null,
+    val showInQr: Boolean = true,
+)
 
 @Serializable
 data class CollectionEntryDto(

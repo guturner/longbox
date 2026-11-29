@@ -7,6 +7,9 @@ import com.guturner.longbox.domain.model.ComicId
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerId
 import com.guturner.longbox.domain.model.ContainerKind
+import com.guturner.longbox.domain.model.ContainerLabel
+import com.guturner.longbox.domain.model.ContainerLogoSlug
+import com.guturner.longbox.domain.model.LabelTextPosition
 import com.guturner.longbox.domain.model.Cover
 import com.guturner.longbox.domain.model.Creator
 import com.guturner.longbox.domain.model.CreatorId
@@ -75,16 +78,32 @@ object ContractMapper {
         kind = container.kind.name,
         entryCount = container.entryCount,
         createdAtEpochMillis = container.createdAtEpochMillis,
+        labelLogo = container.label?.logoSlug?.name,
+        labelText = container.label?.text?.takeIf { it.isNotEmpty() },
+        labelTextPosition = container.label?.textPosition?.name,
+        labelShowInQr = container.label?.showInQr ?: true,
     )
 
     fun asContainer(dto: ContainerDto): Container? {
         val kind = ContainerKind.entries.firstOrNull { it.name == dto.kind } ?: return null
+        val logo = dto.labelLogo?.let { slug -> ContainerLogoSlug.entries.firstOrNull { it.name == slug } }
+        val label = logo?.let {
+            ContainerLabel(
+                logoSlug = it,
+                text = dto.labelText ?: "",
+                textPosition = dto.labelTextPosition?.let { pos ->
+                    LabelTextPosition.entries.firstOrNull { e -> e.name == pos }
+                } ?: LabelTextPosition.NONE,
+                showInQr = dto.labelShowInQr,
+            )
+        }
         return Container(
             id = ContainerId(dto.id),
             name = dto.name,
             kind = kind,
             entryCount = dto.entryCount,
             createdAtEpochMillis = dto.createdAtEpochMillis,
+            label = label,
         )
     }
 
