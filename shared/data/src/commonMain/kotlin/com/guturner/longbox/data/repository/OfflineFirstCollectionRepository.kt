@@ -149,7 +149,21 @@ class OfflineFirstCollectionRepository(
                 )
             }
             if (fresh is Outcome.Success) {
-                updateOutbox { changes -> changes.filterNot { it.id in done } }
+                // For AddScan changes that targeted a container, only drop from the outbox once
+                // the server entry confirms the container assignment came through. If the entry
+                // arrived without containerId (e.g. older server build), keep the change queued
+                // so it shows as a local entry in the container-filtered library until confirmed.
+                val scannedCodeToContainerId = fresh.value.entries.associate { it.scannedCode to it.containerId }
+                val confirmed = done.filterTo(mutableSetOf()) { id ->
+                    val change = outbox.value.changes.find { it.id == id }
+                    if (change is PendingChange.AddScan && change.targetContainerId != null) {
+                        val code = change.code + (change.addOn ?: "")
+                        scannedCodeToContainerId[code] == change.targetContainerId
+                    } else {
+                        true
+                    }
+                }
+                updateOutbox { changes -> changes.filterNot { it.id in confirmed } }
             } else {
                 // No fresh copy: drop only completed removals (and hide them in the cache);
                 // completed adds stay queued and are safely re-sent next time.
@@ -219,8 +233,16 @@ class OfflineFirstCollectionRepository(
         for (change in queued.changes.filterIsInstance<PendingChange.AddScan>()) {
             val code = change.code + (change.addOn ?: "")
             val idx = server.indexOfFirst { it.scannedCode == code }
-            if (idx >= 0) server[idx] = server[idx].copy(copyCount = server[idx].copyCount + 1)
-            else newLocal += asLocalEntry(change)
+            if (idx >= 0) {
+                val entry = server[idx]
+                server[idx] = if (change.targetContainerId != null && entry.containerId == null) {
+                    entry.copy(copyCount = entry.copyCount + 1, containerId = ContainerId(change.targetContainerId))
+                } else {
+                    entry.copy(copyCount = entry.copyCount + 1)
+                }
+            } else {
+                newLocal += asLocalEntry(change)
+            }
         }
         return server + newLocal
     }
