@@ -2,11 +2,13 @@ package com.guturner.longbox.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerId
 import com.guturner.longbox.domain.model.ContainerKind
 import com.guturner.longbox.domain.model.Outcome
 import com.guturner.longbox.domain.repository.ContainerRepository
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,15 +29,20 @@ data class ContainersState(
 
 class ContainersViewModel(
     private val containers: ContainerRepository,
+    observeEntries: Flow<List<CollectionEntry>>,
 ) : ViewModel() {
 
     private val transient = MutableStateFlow(Transient(isLoading = true))
     private data class Transient(val isLoading: Boolean = false, val message: UiMessage? = null)
 
     val state: StateFlow<ContainersState> =
-        combine(containers.observeContainers(), transient) { list, t ->
+        combine(containers.observeContainers(), transient, observeEntries) { list, t, entries ->
+            // Count entries per container from the merged (cache+outbox) collection so the badge
+            // on the home screen always matches the count the user sees inside the container.
+            val counts: Map<ContainerId?, Int> = entries.groupingBy { it.containerId }.eachCount()
             ContainersState(
-                containers = list.sortedBy { it.createdAtEpochMillis },
+                containers = list.sortedBy { it.createdAtEpochMillis }
+                    .map { container -> container.copy(entryCount = counts[container.id] ?: 0) },
                 isLoading = t.isLoading,
                 message = t.message,
             )

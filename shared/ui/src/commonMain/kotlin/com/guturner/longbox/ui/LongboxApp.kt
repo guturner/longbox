@@ -99,7 +99,7 @@ private fun SignedInApp(
     val library: LibraryViewModel = viewModel {
         LibraryViewModel(graph.observeLibrary, graph.refreshCollection, graph.removeFromCollection, graph.sync, graph.containerRepository)
     }
-    val containersVm: ContainersViewModel = viewModel { ContainersViewModel(graph.containerRepository) }
+    val containersVm: ContainersViewModel = viewModel { ContainersViewModel(graph.containerRepository, graph.collectionRepository.observeEntries()) }
     val containersState: ContainersState by containersVm.state.collectAsStateWithLifecycle()
     val pullListVm: PullListViewModel = viewModel { PullListViewModel(graph.pullList, graph.collectionRepository, graph.getWeeklyReleases, graph.clock) }
     val manualScan: ScanViewModel = viewModel(key = "manual-scan") { ScanViewModel(graph.scanComic, graph.checkOwnership, graph.nowMillis, containerRepository = graph.containerRepository) }
