@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -65,6 +67,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.model.Container
@@ -80,9 +84,13 @@ import com.guturner.longbox.ui.rainbowFor
 import longbox.shared.ui.generated.resources.Res
 import longbox.shared.ui.generated.resources.container_longbox_empty
 import longbox.shared.ui.generated.resources.container_longbox_full
+import longbox.shared.ui.generated.resources.container_longbox_half
 import longbox.shared.ui.generated.resources.container_shortbox_empty
 import longbox.shared.ui.generated.resources.container_shortbox_full
-import longbox.shared.ui.generated.resources.container_stack
+import longbox.shared.ui.generated.resources.container_shortbox_half
+import longbox.shared.ui.generated.resources.container_stack_medium
+import longbox.shared.ui.generated.resources.container_stack_short
+import longbox.shared.ui.generated.resources.container_stack_tall
 import longbox.shared.ui.generated.resources.logo_batman
 import longbox.shared.ui.generated.resources.logo_conan
 import longbox.shared.ui.generated.resources.logo_dc
@@ -182,22 +190,27 @@ fun ContainersScreen(
                     )
                 }
             } else {
+                val shelves = state.containers.chunked(CONTAINERS_PER_SHELF)
                 LazyColumn(
                     Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    itemsIndexed(state.containers, key = { _, c -> c.id.value }) { index, container ->
-                        ContainerTile(
-                            container = container,
-                            tileColor = rainbowFor(index),
-                            onClick = { onFilterByContainer(container) },
-                            onRename = { renameTarget = container },
-                            onLabel = { labelTarget = container },
-                            onDelete = { viewModel.deleteContainer(container.id) },
-                            onMoveUp = if (index > 0) { { viewModel.moveContainerUp(container.id) } } else null,
-                            onMoveDown = if (index < state.containers.lastIndex) { { viewModel.moveContainerDown(container.id) } } else null,
-                        )
+                    shelves.forEachIndexed { shelfIndex, containersOnShelf ->
+                        item(key = "shelf-$shelfIndex") {
+                            ShelfRow(
+                                containers = containersOnShelf,
+                                globalOffset = shelfIndex * CONTAINERS_PER_SHELF,
+                                totalCount = state.containers.size,
+                                shelfColor = rainbowFor(shelfIndex),
+                                onContainerClick = onFilterByContainer,
+                                onRename = { renameTarget = it },
+                                onLabel = { labelTarget = it },
+                                onDelete = { viewModel.deleteContainer(it.id) },
+                                onMoveUp = { viewModel.moveContainerUp(it) },
+                                onMoveDown = { viewModel.moveContainerDown(it) },
+                            )
+                        }
                     }
                 }
             }
@@ -228,33 +241,84 @@ fun ContainersScreen(
     }
 }
 
+/** How many container tiles appear side-by-side on one shelf row. */
+private const val CONTAINERS_PER_SHELF = 3
+private val SHELF_TILE_HEIGHT = 160.dp
+
+/**
+ * One horizontal shelf row on the bookshelf home screen.
+ * Each shelf has a rainbow colour background and independently scrolls left/right.
+ */
 @Composable
-private fun ContainerTile(
+private fun ShelfRow(
+    containers: List<Container>,
+    globalOffset: Int,
+    totalCount: Int,
+    shelfColor: Color,
+    onContainerClick: (Container) -> Unit,
+    onRename: (Container) -> Unit,
+    onLabel: (Container) -> Unit,
+    onDelete: (Container) -> Unit,
+    onMoveUp: (ContainerId) -> Unit,
+    onMoveDown: (ContainerId) -> Unit,
+) {
+    Box(Modifier.fillMaxWidth().background(shelfColor)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 16.dp)
+                .height(SHELF_TILE_HEIGHT),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            containers.forEachIndexed { localIndex, container ->
+                val globalIndex = globalOffset + localIndex
+                ShelfContainerTile(
+                    container = container,
+                    onClick = { onContainerClick(container) },
+                    onRename = { onRename(container) },
+                    onLabel = { onLabel(container) },
+                    onDelete = { onDelete(container) },
+                    onMoveUp = if (globalIndex > 0) { { onMoveUp(container.id) } } else null,
+                    onMoveDown = if (globalIndex < totalCount - 1) { { onMoveDown(container.id) } } else null,
+                )
+            }
+        }
+        // "Shelf board" — a dark strip at the bottom to give a physical shelf feel.
+        HorizontalDivider(
+            Modifier.align(Alignment.BottomStart),
+            thickness = 8.dp,
+            color = Color.Black.copy(alpha = 0.25f),
+        )
+    }
+}
+
+/** Portrait container tile that sits on a shelf row. */
+@Composable
+private fun ShelfContainerTile(
     container: Container,
-    tileColor: Color,
     onClick: () -> Unit,
     onRename: () -> Unit,
     onLabel: () -> Unit,
     onDelete: () -> Unit,
-    onMoveUp: (() -> Unit)? = null,
-    onMoveDown: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
 ) {
-    Surface(
-        onClick = onClick,
-        color = tileColor,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        shape = MaterialTheme.shapes.medium,
-    ) {
-        Row(
-            Modifier.height(80.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    var menuOpen by remember { mutableStateOf(false) }
+    Box(Modifier.width(110.dp).fillMaxHeight()) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(onClick = onClick)
+                .padding(4.dp),
         ) {
-            Box(Modifier.size(80.dp)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 Image(
                     painter = painterResource(containerImageRes(container.kind, container.entryCount)),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    modifier = Modifier.fillMaxSize(),
                 )
                 container.label?.logoSlug?.let { slug ->
                     Image(
@@ -262,88 +326,54 @@ private fun ContainerTile(
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(24.dp)
                             .align(Alignment.BottomEnd)
-                            .padding(2.dp)
                             .clip(RoundedCornerShape(3.dp))
                             .background(Color.White.copy(alpha = 0.9f)),
                     )
                 }
             }
+            Text(
+                container.name,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            )
             val capacity = container.kind.capacity()
             val isFull = capacity != null && container.entryCount >= capacity
-            Column(
-                Modifier.weight(1f).padding(start = 8.dp, end = 8.dp),
-                verticalArrangement = Arrangement.Center,
+            Text(
+                if (isFull) "Full" else "${container.entryCount}",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isFull) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.7f),
+            )
+        }
+        // Options button in top-right corner
+        Box(Modifier.align(Alignment.TopEnd)) {
+            IconButton(
+                onClick = { menuOpen = true },
+                modifier = Modifier.size(28.dp),
             ) {
-                Text(
-                    container.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = "Options",
+                    tint = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier.size(16.dp),
                 )
-                Text(
-                    kindLabel(container.kind),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.8f),
-                )
-                if (capacity != null) {
-                    val fill = (container.entryCount.toFloat() / capacity).coerceIn(0f, 1f)
-                    LinearProgressIndicator(
-                        progress = { fill },
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        color = if (isFull) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.85f),
-                        trackColor = Color.White.copy(alpha = 0.3f),
-                    )
-                }
             }
-            Badge(
-                containerColor = if (isFull) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.25f),
-                contentColor = Color.White,
-                modifier = Modifier.padding(end = 8.dp),
-            ) { Text(if (isFull) "Full" else "${container.entryCount}") }
-            val platform = LocalPlatform.current
-            // Up / Down reorder arrows (shown on both platforms)
-            Column {
-                IconButton(
-                    onClick = { onMoveUp?.invoke() },
-                    enabled = onMoveUp != null,
-                ) {
-                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up", tint = Color.White.copy(alpha = if (onMoveUp != null) 0.9f else 0.3f))
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (onMoveUp != null) {
+                    DropdownMenuItem(text = { Text("Move left") }, onClick = { menuOpen = false; onMoveUp() })
                 }
-                IconButton(
-                    onClick = { onMoveDown?.invoke() },
-                    enabled = onMoveDown != null,
-                ) {
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down", tint = Color.White.copy(alpha = if (onMoveDown != null) 0.9f else 0.3f))
+                if (onMoveDown != null) {
+                    DropdownMenuItem(text = { Text("Move right") }, onClick = { menuOpen = false; onMoveDown() })
                 }
+                DropdownMenuItem(text = { Text("Rename") }, onClick = { menuOpen = false; onRename() })
+                DropdownMenuItem(text = { Text("Label") }, onClick = { menuOpen = false; onLabel() })
+                DropdownMenuItem(text = { Text("Remove") }, onClick = { menuOpen = false; onDelete() })
             }
-            if (platform.isCompactLayout) {
-                // On Android: collapse actions into a single ellipsis dropdown to save space.
-                var tileMenuOpen by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { tileMenuOpen = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "Options", tint = Color.White)
-                    }
-                    DropdownMenu(expanded = tileMenuOpen, onDismissRequest = { tileMenuOpen = false }) {
-                        DropdownMenuItem(text = { Text("Rename") }, onClick = { tileMenuOpen = false; onRename() })
-                        DropdownMenuItem(text = { Text("Label") }, onClick = { tileMenuOpen = false; onLabel() })
-                        DropdownMenuItem(text = { Text("Remove") }, onClick = { tileMenuOpen = false; onDelete() })
-                    }
-                }
-            } else {
-                // On Desktop/Web: keep actions expanded for easy mouse access.
-                TextButton(onClick = onRename) {
-                    Text("Rename", color = Color.White.copy(alpha = 0.85f))
-                }
-                TextButton(onClick = onLabel) {
-                    Text("Label", color = Color.White.copy(alpha = 0.85f))
-                }
-                TextButton(onClick = onDelete) {
-                    Text("Remove", color = Color.White.copy(alpha = 0.85f))
-                }
-            }
-            Spacer(Modifier.width(4.dp))
         }
     }
 }
@@ -356,9 +386,21 @@ private fun ContainerKind.capacity() = when (this) {
 }
 
 private fun containerImageRes(kind: ContainerKind, entryCount: Int) = when (kind) {
-    ContainerKind.STACK -> Res.drawable.container_stack
-    ContainerKind.SHORT_BOX -> if (entryCount == 0) Res.drawable.container_shortbox_empty else Res.drawable.container_shortbox_full
-    ContainerKind.LONG_BOX -> if (entryCount == 0) Res.drawable.container_longbox_empty else Res.drawable.container_longbox_full
+    ContainerKind.STACK -> when {
+        entryCount >= 25 -> Res.drawable.container_stack_tall
+        entryCount >= 10 -> Res.drawable.container_stack_medium
+        else -> Res.drawable.container_stack_short
+    }
+    ContainerKind.SHORT_BOX -> when {
+        entryCount == 0 -> Res.drawable.container_shortbox_empty
+        entryCount.toFloat() / 100f >= 0.75f -> Res.drawable.container_shortbox_full
+        else -> Res.drawable.container_shortbox_half
+    }
+    ContainerKind.LONG_BOX -> when {
+        entryCount.toFloat() / 250f >= 0.75f -> Res.drawable.container_longbox_full
+        entryCount.toFloat() / 250f >= 0.25f -> Res.drawable.container_longbox_half
+        else -> Res.drawable.container_longbox_empty
+    }
 }
 
 private fun kindLabel(kind: ContainerKind) = when (kind) {
