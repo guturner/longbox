@@ -1,6 +1,19 @@
 package com.guturner.longbox.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -8,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -51,6 +66,7 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object PullListRoute
 @Serializable internal data class ScanRoute(val check: Boolean, val containerId: String? = null)
 @Serializable internal data object ContainersRoute
+@Serializable internal data object HelpRoute
 
 /** Root of every client. Platform shells only supply [graph] and [platform].
  * [pendingContainerId] is the UUID string from a deep link (longbox://containers/{uuid}), if any.
@@ -122,6 +138,7 @@ private fun SignedInApp(
                     nav.navigate(LibraryRoute)
                 },
                 onOpenPullList = { nav.navigate(PullListRoute) },
+                onOpenHelp = { nav.navigate(HelpRoute) },
             )
         }
         composable<LibraryRoute> {
@@ -141,6 +158,7 @@ private fun SignedInApp(
                 themeMode = themeMode,
                 onThemeModeChange = onThemeModeChange,
                 containers = containersState.containers,
+                nowMillis = graph.nowMillis,
             )
         }
         composable<ComicRoute> { entry ->
@@ -184,6 +202,9 @@ private fun SignedInApp(
         composable<PullListRoute> {
             PullListScreen(pullListVm, onGoHome = goHome, coverSize = coverSize, onCoverSizeChange = graph::setCoverSize)
         }
+        composable<HelpRoute> {
+            HelpScreen(onGoBack = { nav.popBackStack() })
+        }
         composable<ScanRoute> { entry ->
             val scanner = platform.scanner ?: return@composable
             val route = entry.toRoute<ScanRoute>()
@@ -211,4 +232,75 @@ private fun SignedInApp(
     }
 
     if (showManualEntry) ManualEntryDialog(manualScan, onDismiss = { showManualEntry = false })
+}
+
+// ── Help / docs screen (FEAT-17) ─────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HelpScreen(onGoBack: () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Help") },
+                navigationIcon = {
+                    IconButton(onClick = onGoBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            item {
+                HelpSection(
+                    "Getting started",
+                    "Tap Scan to add comics by scanning barcodes. Comics go into your active container (stack or box).",
+                )
+            }
+            item {
+                HelpSection(
+                    "Container types",
+                    "Stack — comics on the shelf, no size limit.\nShort box — up to 100 comics.\nLong box — up to 250 comics.\n\nTap a container on the home screen to browse its contents.",
+                )
+            }
+            item {
+                HelpSection(
+                    "Pull list",
+                    "Track new releases by publisher or series. Each Wednesday the list updates with that week's releases. Check off issues as you buy them.",
+                )
+            }
+            item {
+                HelpSection(
+                    "Barcode scanning",
+                    "Comics use EAN-13 (12-digit) + EAN-5 (5-digit add-on) barcodes. Keep the full barcode in frame to capture all 17 digits — the add-on identifies the specific cover and issue number.",
+                )
+            }
+            item {
+                HelpSection(
+                    "Processing comic",
+                    "Tiles labelled \"Processing comic\" are waiting for a catalog lookup (Metron). Tap the tile for details and to re-scan or remove it.",
+                )
+            }
+            item {
+                HelpSection(
+                    "Box view",
+                    "When browsing a container, tap the box icon in the top-right to switch between grid and box-browse view. In box view, long-press the peek strip at the bottom to activate fast-scroll (3× drag speed).",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HelpSection(title: String, body: String) {
+    Column(Modifier.padding(vertical = 10.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(
+            body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
 }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -76,6 +77,7 @@ fun ContainersScreen(
     onFilterByContainer: (Container) -> Unit,
     onBrowseAll: () -> Unit = {},
     onOpenPullList: () -> Unit = {},
+    onOpenHelp: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -83,6 +85,7 @@ fun ContainersScreen(
     var renameTarget by remember { mutableStateOf<Container?>(null) }
     var labelTarget by remember { mutableStateOf<Container?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    val platform = LocalPlatform.current
 
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it.text); viewModel.dismissMessage() }
@@ -92,8 +95,10 @@ fun ContainersScreen(
         topBar = {
             Column(Modifier.statusBarsPadding()) {
                 // Logo header
+                // On desktop, reserve space for the overlaid window control buttons (≈72 dp).
+                val trailingReserve = if (platform.isCompactLayout) 0.dp else 72.dp
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp + trailingReserve, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
@@ -115,7 +120,7 @@ fun ContainersScreen(
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("Browse all comics") }, onClick = { menuOpen = false; onBrowseAll() })
                             DropdownMenuItem(text = { Text("Pull List") }, onClick = { menuOpen = false; onOpenPullList() })
-                            val platform = LocalPlatform.current
+                            DropdownMenuItem(text = { Text("Help") }, onClick = { menuOpen = false; onOpenHelp() })
                             platform.onOpenSettings?.let { openSettings ->
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Settings…") }, onClick = { menuOpen = false; openSettings() })
@@ -219,8 +224,10 @@ private fun ContainerTile(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(80.dp).padding(8.dp),
             )
+            val capacity = container.kind.capacity()
+            val isFull = capacity != null && container.entryCount >= capacity
             Column(
-                Modifier.weight(1f).padding(start = 8.dp),
+                Modifier.weight(1f).padding(start = 8.dp, end = 8.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
@@ -234,12 +241,21 @@ private fun ContainerTile(
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.8f),
                 )
+                if (capacity != null) {
+                    val fill = (container.entryCount.toFloat() / capacity).coerceIn(0f, 1f)
+                    LinearProgressIndicator(
+                        progress = { fill },
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        color = if (isFull) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.85f),
+                        trackColor = Color.White.copy(alpha = 0.3f),
+                    )
+                }
             }
             Badge(
-                containerColor = Color.White.copy(alpha = 0.25f),
+                containerColor = if (isFull) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.25f),
                 contentColor = Color.White,
                 modifier = Modifier.padding(end = 8.dp),
-            ) { Text("${container.entryCount}") }
+            ) { Text(if (isFull) "Full" else "${container.entryCount}") }
             val platform = LocalPlatform.current
             if (platform.isCompactLayout) {
                 // On Android: collapse actions into a single ellipsis dropdown to save space.
@@ -269,6 +285,13 @@ private fun ContainerTile(
             Spacer(Modifier.width(4.dp))
         }
     }
+}
+
+/** Maximum comic capacity; null = unlimited (STACK). */
+private fun ContainerKind.capacity() = when (this) {
+    ContainerKind.STACK -> null
+    ContainerKind.SHORT_BOX -> 100
+    ContainerKind.LONG_BOX -> 250
 }
 
 private fun containerImageRes(kind: ContainerKind, entryCount: Int) = when (kind) {

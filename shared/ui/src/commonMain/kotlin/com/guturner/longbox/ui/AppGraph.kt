@@ -22,6 +22,7 @@ import com.guturner.longbox.domain.usecase.ObserveLibraryUseCase
 import com.guturner.longbox.domain.usecase.RefreshCollectionUseCase
 import com.guturner.longbox.domain.usecase.RemoveFromCollectionUseCase
 import com.guturner.longbox.domain.usecase.ScanComicUseCase
+import com.guturner.longbox.presentation.AppLogger
 import com.guturner.longbox.ui.components.CoverSize
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +53,7 @@ class AppGraph(
     internal val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     init {
+        AppLogger.nowMillis = nowMillis
         appScope.launch {
             localStore.read(StoreKeys.COVER_SIZE)
                 ?.let { name -> CoverSize.entries.find { it.name == name } }

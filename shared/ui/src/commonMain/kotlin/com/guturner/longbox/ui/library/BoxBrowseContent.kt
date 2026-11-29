@@ -1,13 +1,12 @@
 package com.guturner.longbox.ui.library
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,12 +30,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +53,7 @@ import com.guturner.longbox.domain.model.EntryState
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.components.PendingCover
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val PEEK_HEIGHT_DP = 56
@@ -70,6 +76,7 @@ internal fun BoxBrowseContent(
     onOpenComic: (ComicId) -> Unit,
     onMoveEntry: (EntryId) -> Unit,
     onRemove: ((EntryId) -> Unit)? = null,
+    onOpenDiagnostics: ((CollectionEntry) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (entries.isEmpty()) return
@@ -79,13 +86,15 @@ internal fun BoxBrowseContent(
     val peekListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    // Fast-scroll state: long-press on the peek strip activates 3× drag speed.
+    var fastScroll by remember { mutableStateOf(false) }
+    val peekScaleState: State<Float> = animateFloatAsState(
+        targetValue = if (fastScroll) 1.5f else 1f,
+        label = "peek-fast-scroll",
+    )
+
     LaunchedEffect(current) {
         peekListState.animateScrollToItem(current.coerceAtLeast(0))
-    }
-
-    // Drag state for the peek strip: drags scroll the pager, flings snap to nearest page.
-    val peekDraggable = rememberDraggableState { delta ->
-        scope.launch { pagerState.scroll { scrollBy(-delta) } }
     }
 
     Column(modifier.fillMaxSize()) {
@@ -116,7 +125,11 @@ internal fun BoxBrowseContent(
                         this.alpha = alpha
                     }
                     .combinedClickable(
-                        onClick = { entry.comic?.let { onOpenComic(it.id) } },
+                        onClick = {
+                            val comic = entry.comic
+                            if (comic != null) onOpenComic(comic.id)
+                            else if (!entry.isQueuedOnDevice) onOpenDiagnostics?.invoke(entry)
+                        },
                         onLongClick = { onMoveEntry(entry.id) },
                     ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
@@ -176,57 +189,92 @@ internal fun BoxBrowseContent(
         )
 
         // ── Peek strip — tops of all covers, like comics standing in a box ─────
+        // Long-press activates fast-scroll (3× drag speed) with the current thumbnail enlarged.
         if (entries.size > 1) {
-            LazyRow(
-                state = peekListState,
-                modifier = Modifier
+            Box(
+                Modifier
                     .fillMaxWidth()
                     .height(PEEK_HEIGHT_DP.dp)
                     .padding(bottom = 8.dp)
-                    // Drag on the strip drives the main pager; fling snaps to nearest page.
-                    .draggable(
-                        state = peekDraggable,
-                        orientation = Orientation.Horizontal,
-                        onDragStopped = { velocity ->
-                            scope.launch {
-                                val target = when {
-                                    velocity < -300 -> (current + 1).coerceAtMost(entries.size - 1)
-                                    velocity > 300 -> (current - 1).coerceAtLeast(0)
-                                    else -> current
-                                }
-                                pagerState.animateScrollToPage(target)
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            // Wait for a press
+                            var event = awaitPointerEvent()
+                            while (event.changes.none { it.pressed }) {
+                                event = awaitPointerEvent()
                             }
-                        },
-                    ),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                userScrollEnabled = false, // pager scroll handled by draggable above
+                            val firstChange = event.changes.first { it.pressed }
+                            var prevX = firstChange.position.x
+
+                            // Start long-press timer: 500 ms → activate fast-scroll
+                            val longPressJob = scope.launch {
+                                delay(viewConfiguration.longPressTimeoutMillis)
+                                fastScroll = true
+                            }
+
+                            // Track pointer until released
+                            while (true) {
+                                event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.pressed } ?: break
+                                val delta = change.position.x - prevX
+                                prevX = change.position.x
+                                // Cancel long-press if the user starts dragging before 500 ms
+                                if (!fastScroll && abs(delta) > viewConfiguration.touchSlop) {
+                                    longPressJob.cancel()
+                                }
+                                if (abs(delta) > 0.5f) {
+                                    val multiplier = if (fastScroll) 3f else 1f
+                                    scope.launch { pagerState.scroll { scrollBy(-delta * multiplier) } }
+                                }
+                            }
+
+                            longPressJob.cancel()
+                            fastScroll = false
+                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage) }
+                        }
+                    },
             ) {
-                itemsIndexed(entries) { index, entry ->
-                    val isCurrent = index == current
-                    val platform = LocalPlatform.current
-                    Box(
-                        Modifier
-                            .width(PEEK_COVER_WIDTH_DP.dp)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .then(
-                                if (isCurrent) Modifier.border(
-                                    2.dp,
-                                    MaterialTheme.colorScheme.primary,
-                                    RoundedCornerShape(3.dp),
-                                ) else Modifier,
-                            )
-                            .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
-                    ) {
-                        entry.comic?.coverA?.imageUrl?.let { url ->
-                            AsyncImage(
-                                model = platform.imageUrl(url),
-                                contentDescription = null,
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                LazyRow(
+                    state = peekListState,
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    userScrollEnabled = false,
+                ) {
+                    itemsIndexed(entries) { index, entry ->
+                        val isCurrent = index == current
+                        val platform = LocalPlatform.current
+                        Box(
+                            Modifier
+                                .width(PEEK_COVER_WIDTH_DP.dp)
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    // Animate the current thumbnail larger when fast-scrolling
+                                    if (isCurrent) {
+                                        val s = peekScaleState.value
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                }
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .then(
+                                    if (isCurrent) Modifier.border(
+                                        2.dp,
+                                        MaterialTheme.colorScheme.primary,
+                                        RoundedCornerShape(3.dp),
+                                    ) else Modifier,
+                                )
+                                .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
+                        ) {
+                            entry.comic?.coverA?.imageUrl?.let { url ->
+                                AsyncImage(
+                                    model = platform.imageUrl(url),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
                 }

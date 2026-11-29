@@ -10,27 +10,33 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -39,10 +45,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +66,7 @@ import com.guturner.longbox.domain.model.SeriesId
 import com.guturner.longbox.domain.model.CreatorId
 import com.guturner.longbox.domain.model.StoryArcId
 import com.guturner.longbox.domain.model.PublisherId
+import com.guturner.longbox.presentation.AppLogger
 import com.guturner.longbox.presentation.LibraryViewModel
 import com.guturner.longbox.ui.ThemeMode
 import com.guturner.longbox.ui.components.CenteredMessage
@@ -90,12 +99,16 @@ internal fun LibraryScreen(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
     containers: List<Container> = emptyList(),
+    nowMillis: () -> Long = { 0L },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var openFacet by remember { mutableStateOf<FacetKind?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var moveSheetEntry by remember { mutableStateOf<EntryId?>(null) }
+    var diagnosticEntry by remember { mutableStateOf<CollectionEntry?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showLogs by remember { mutableStateOf(false) }
     // Box view is the default when browsing a specific container; grid otherwise.
     var boxView by remember(activeContainer) { mutableStateOf(activeContainer != null) }
 
@@ -136,27 +149,16 @@ internal fun LibraryScreen(
                             onCheckInShop?.let { check ->
                                 DropdownMenuItem(text = { Text("Do I own this? (scan)") }, onClick = { menuOpen = false; check() })
                             }
+                            DropdownMenuItem(text = { Text("Browse by arc / event") }, onClick = { menuOpen = false; openFacet = FacetKind.EVENT })
                             DropdownMenuItem(text = { Text("Refresh") }, onClick = { menuOpen = false; viewModel.refresh() })
                             if (state.entries.any { it.comic == null }) {
                                 DropdownMenuItem(text = { Text("Remove all unresolved") }, onClick = { menuOpen = false; viewModel.removeAllUnresolved() })
                             }
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text("Settings…") }, onClick = { menuOpen = false; showSettings = true })
+                            DropdownMenuItem(text = { Text("View logs") }, onClick = { menuOpen = false; showLogs = true })
+                            HorizontalDivider()
                             DropdownMenuItem(text = { Text("Sign out") }, onClick = { menuOpen = false; onSignOut() })
-                            androidx.compose.material3.HorizontalDivider()
-                            CoverSize.entries.forEach { size ->
-                                DropdownMenuItem(
-                                    text = { Text("Covers: ${size.label}") },
-                                    trailingIcon = if (coverSize == size) { { Text("✓") } } else null,
-                                    onClick = { menuOpen = false; onCoverSizeChange(size) },
-                                )
-                            }
-                            androidx.compose.material3.HorizontalDivider()
-                            ThemeMode.entries.forEach { mode ->
-                                DropdownMenuItem(
-                                    text = { Text("Theme: ${mode.label}") },
-                                    trailingIcon = if (themeMode == mode) { { Text("✓") } } else null,
-                                    onClick = { menuOpen = false; onThemeModeChange(mode) },
-                                )
-                            }
                         }
                     },
                 )
@@ -225,6 +227,7 @@ internal fun LibraryScreen(
                     onOpenComic = onOpenComic,
                     onMoveEntry = { moveSheetEntry = it },
                     onRemove = { viewModel.remove(it) },
+                    onOpenDiagnostics = { entry -> diagnosticEntry = entry },
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -241,6 +244,9 @@ internal fun LibraryScreen(
                             onClick = { entry.comic?.let { onOpenComic(it.id) } },
                             onLongClick = { moveSheetEntry = entry.id },
                             onDismiss = if (entry.comic == null) { { viewModel.remove(entry.id) } } else null,
+                            onOpenDiagnostics = if (entry.comic == null && !entry.isQueuedOnDevice) {
+                                { diagnosticEntry = entry }
+                            } else null,
                         )
                     }
                 }
@@ -268,6 +274,32 @@ internal fun LibraryScreen(
             onRemoveFromContainer = { id -> viewModel.removeFromContainer(id) },
             onDismiss = { moveSheetEntry = null },
         )
+    }
+
+    diagnosticEntry?.let { entry ->
+        ComicDiagnosticsDialog(
+            entry = entry,
+            nowMillis = nowMillis,
+            onRemove = { viewModel.remove(entry.id); diagnosticEntry = null },
+            onRescan = onScan,
+            onDismiss = { diagnosticEntry = null },
+        )
+    }
+
+    if (showSettings) {
+        AppSettingsDialog(
+            coverSize = coverSize,
+            themeMode = themeMode,
+            onCoverSizeChange = onCoverSizeChange,
+            onThemeModeChange = onThemeModeChange,
+            onSignOut = { showSettings = false; onSignOut() },
+            onDismiss = { showSettings = false },
+        )
+    }
+
+    if (showLogs) {
+        val logEntries by AppLogger.flow.collectAsState()
+        LogViewerDialog(entries = logEntries, onDismiss = { showLogs = false })
     }
 }
 
@@ -317,10 +349,15 @@ private fun LibraryTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onDismiss: (() -> Unit)? = null,
+    onOpenDiagnostics: (() -> Unit)? = null,
 ) {
     val comic = entry.comic
     val colorKey = entry.id.value.hashCode()
-    Column(Modifier.combinedClickable(enabled = true, onClick = { if (comic != null) onClick() }, onLongClick = onLongClick)) {
+    Column(Modifier.combinedClickable(
+        enabled = true,
+        onClick = { if (comic != null) onClick() else onOpenDiagnostics?.invoke() },
+        onLongClick = onLongClick,
+    )) {
         when {
             comic != null -> CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
             entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedCode}", colorKey)
@@ -350,6 +387,168 @@ private fun LibraryTile(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+// ── Relative-time helper ──────────────────────────────────────────────────────
+
+private fun relativeTime(epochMillis: Long, nowMillis: Long): String {
+    val diff = nowMillis - epochMillis
+    return when {
+        diff < 60_000L -> "just now"
+        diff < 3_600_000L -> "${diff / 60_000L}m ago"
+        diff < 86_400_000L -> "${diff / 3_600_000L}h ago"
+        else -> "${diff / 86_400_000L}d ago"
+    }
+}
+
+// ── Comic diagnostics dialog (FEAT-22) ────────────────────────────────────────
+
+@Composable
+private fun ComicDiagnosticsDialog(
+    entry: CollectionEntry,
+    nowMillis: () -> Long,
+    onRemove: () -> Unit,
+    onRescan: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val capturedNow = remember { nowMillis() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Processing comic") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                DiagRow("Barcode", entry.scannedCode)
+                DiagRow("Digits", entry.scannedCode.length.toString())
+                DiagRow("Status", when (entry.state) {
+                    EntryState.PENDING -> "Waiting for catalog lookup"
+                    EntryState.LOOKUP_FAILED -> "Not found in catalog"
+                    else -> entry.state.name
+                })
+                DiagRow("Scanned", relativeTime(entry.addedAtEpochMillis, capturedNow))
+                if (entry.state == EntryState.LOOKUP_FAILED) {
+                    Text(
+                        "This barcode wasn't matched in the Metron catalog after retries. " +
+                            "If only 12 digits were captured, try re-scanning for a full 17-digit read.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (onRescan != null) {
+                TextButton(onClick = { onRemove(); onRescan() }) { Text("Re-scan") }
+            }
+            TextButton(onClick = onRemove) { Text("Remove") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun DiagRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+// ── App settings dialog (FEAT-13) ─────────────────────────────────────────────
+
+@Composable
+private fun AppSettingsDialog(
+    coverSize: CoverSize,
+    themeMode: ThemeMode,
+    onCoverSizeChange: (CoverSize) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onSignOut: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Settings") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Cover size", style = MaterialTheme.typography.labelMedium)
+                CoverSize.entries.forEach { size ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onCoverSizeChange(size) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = coverSize == size, onClick = { onCoverSizeChange(size) })
+                        Text(size.label, Modifier.padding(start = 4.dp))
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Theme", style = MaterialTheme.typography.labelMedium)
+                ThemeMode.entries.forEach { mode ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onThemeModeChange(mode) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = themeMode == mode, onClick = { onThemeModeChange(mode) })
+                        Text(mode.label, Modifier.padding(start = 4.dp))
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
+                    Text("Sign out", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+    )
+}
+
+// ── Log viewer dialog (FEAT-12) ───────────────────────────────────────────────
+
+@Composable
+private fun LogViewerDialog(entries: List<AppLogger.LogEntry>, onDismiss: () -> Unit) {
+    val capturedNow = remember { entries.lastOrNull()?.millis?.plus(1) ?: 0L }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("App logs (${entries.size})") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        text = {
+            if (entries.isEmpty()) {
+                Text("No log entries yet.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                LazyColumn(Modifier.height(360.dp)) {
+                    items(entries.reversed()) { e ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                e.level.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when (e.level) {
+                                    'E' -> MaterialTheme.colorScheme.error
+                                    'W' -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.width(12.dp),
+                            )
+                            Text(
+                                relativeTime(e.millis, capturedNow),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(60.dp),
+                            )
+                            Text(
+                                "[${e.tag}] ${e.msg}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
 
 @Composable
