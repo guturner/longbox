@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.model.Comic
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerId
+import com.guturner.longbox.domain.model.ContainerKind
 import com.guturner.longbox.domain.model.CreatorId
 import com.guturner.longbox.domain.model.CreatorRole
 import com.guturner.longbox.domain.model.EntryId
@@ -66,6 +67,7 @@ fun ComicDetailScreen(
     containers: List<Container> = emptyList(),
     onMoveToContainer: (EntryId, ContainerId) -> Unit = { _, _ -> },
     onRemoveFromContainer: (EntryId) -> Unit = {},
+    onCreateAndMove: (EntryId, String, ContainerKind) -> Unit = { _, _, _ -> },
 ) {
     val comic by viewModel.comic.collectAsStateWithLifecycle()
     val copies by viewModel.ownedCopies.collectAsStateWithLifecycle()
@@ -161,8 +163,10 @@ fun ComicDetailScreen(
         MoveToContainerSheet(
             entryId = entryId,
             containers = containers,
+            currentContainerId = copies.find { it.id == entryId }?.containerId,
             onMove = { id, containerId -> onMoveToContainer(id, containerId) },
             onRemoveFromContainer = { id -> onRemoveFromContainer(id) },
+            onCreateAndMove = { name, kind -> onCreateAndMove(entryId, name, kind) },
             onDismiss = { moveEntry = null },
         )
     }

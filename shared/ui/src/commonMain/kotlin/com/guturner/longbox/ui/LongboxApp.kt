@@ -174,6 +174,7 @@ private fun SignedInApp(
                 containers = containersState.containers,
                 onMoveToContainer = library::moveToContainer,
                 onRemoveFromContainer = library::removeFromContainer,
+                onCreateAndMove = { entryId, name, kind -> library.createContainerAndMove(name, kind, entryId) },
             )
         }
         composable<CreatorRoute> { entry ->

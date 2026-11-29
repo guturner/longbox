@@ -7,10 +7,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -34,8 +35,10 @@ import com.guturner.longbox.domain.model.EntryId
 fun MoveToContainerSheet(
     entryId: EntryId,
     containers: List<Container>,
+    currentContainerId: ContainerId? = null,
     onMove: (EntryId, ContainerId) -> Unit,
     onRemoveFromContainer: (EntryId) -> Unit,
+    onCreateAndMove: ((name: String, kind: ContainerKind) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -48,64 +51,125 @@ fun MoveToContainerSheet(
     ).filter { (_, list) -> list.isNotEmpty() }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(Modifier.padding(bottom = 32.dp)) {
-            Text(
-                "Move to container",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            )
-            HorizontalDivider()
-
+        Text(
+            "Move to container",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+        HorizontalDivider()
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+        ) {
             groups.forEach { (header, list) ->
                 Text(
                     header.uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
-                LazyColumn(Modifier.fillMaxWidth()) {
-                    items(list, key = { it.id.value }) { container ->
-                        ContainerPickerRow(container, onClick = { onMove(entryId, container.id); onDismiss() })
-                    }
+                list.forEach { container ->
+                    val isCurrent = container.id == currentContainerId
+                    val capacity = containerCapacity(container.kind)
+                    val isFull = capacity != null && container.entryCount >= capacity
+                    val fill = capacity?.let { (container.entryCount.toFloat() / it).coerceIn(0f, 1f) }
+                    ContainerPickerRow(
+                        container = container,
+                        isCurrent = isCurrent,
+                        isFull = isFull,
+                        fill = fill,
+                        onClick = if (isCurrent || isFull) null else {
+                            { onMove(entryId, container.id); onDismiss() }
+                        },
+                    )
                 }
             }
-
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
-            TextButton(
-                onClick = { onRemoveFromContainer(entryId); onDismiss() },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            ) { Text("Remove from container") }
+        }
+        HorizontalDivider()
+        TextButton(
+            onClick = { onRemoveFromContainer(entryId); onDismiss() },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        ) { Text("Remove from container") }
+        if (onCreateAndMove != null) {
             TextButton(
                 onClick = { showCreate = true },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             ) { Text("+ Create new container") }
         }
+        Spacer(Modifier.height(16.dp))
     }
 
-    if (showCreate) {
+    if (showCreate && onCreateAndMove != null) {
         CreateContainerDialog(
-            onCreate = { _, _ -> showCreate = false }, // navigate to containers to create
+            onCreate = { name, kind ->
+                onCreateAndMove(name, kind)
+                showCreate = false
+                onDismiss()
+            },
             onDismiss = { showCreate = false },
         )
     }
 }
 
 @Composable
-private fun ContainerPickerRow(container: Container, onClick: () -> Unit) {
-    Row(
+private fun ContainerPickerRow(
+    container: Container,
+    isCurrent: Boolean,
+    isFull: Boolean,
+    fill: Float?,
+    onClick: (() -> Unit)?,
+) {
+    Column(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Text(container.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(
-            "${container.entryCount}",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                container.name,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+                color = if (isCurrent || isFull) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                when {
+                    isCurrent -> "Current"
+                    isFull -> "Full"
+                    else -> "${container.entryCount}"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isFull) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (fill != null && fill > 0f) {
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { fill },
+                modifier = Modifier.fillMaxWidth(),
+                color = when {
+                    isFull -> MaterialTheme.colorScheme.error
+                    fill >= 0.8f -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.primary
+                },
+            )
+        }
     }
     HorizontalDivider()
+}
+
+/** Maximum comic capacity; null = unlimited (STACK). */
+private fun containerCapacity(kind: ContainerKind) = when (kind) {
+    ContainerKind.STACK -> null
+    ContainerKind.SHORT_BOX -> 100
+    ContainerKind.LONG_BOX -> 250
 }

@@ -279,8 +279,10 @@ internal fun LibraryScreen(
         MoveToContainerSheet(
             entryId = entryId,
             containers = containers,
+            currentContainerId = state.entries.find { it.id == entryId }?.containerId,
             onMove = { id, containerId -> viewModel.moveToContainer(id, containerId) },
             onRemoveFromContainer = { id -> viewModel.removeFromContainer(id) },
+            onCreateAndMove = { name, kind -> viewModel.createContainerAndMove(name, kind, entryId) },
             onDismiss = { moveSheetEntry = null },
         )
     }

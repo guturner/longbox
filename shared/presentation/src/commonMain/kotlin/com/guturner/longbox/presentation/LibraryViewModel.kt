@@ -9,6 +9,7 @@ import com.guturner.longbox.domain.library.LibraryQuery
 import com.guturner.longbox.domain.library.LibrarySort
 import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.ContainerId
+import com.guturner.longbox.domain.model.ContainerKind
 import com.guturner.longbox.domain.model.CreatorId
 import com.guturner.longbox.domain.model.EntryId
 import com.guturner.longbox.domain.model.EntryState
@@ -142,6 +143,16 @@ class LibraryViewModel(
             val result = containers?.moveToContainer(entryId, containerId)
             if (result is Outcome.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
             else containers?.refresh()
+        }
+    }
+
+    fun createContainerAndMove(name: String, kind: ContainerKind, entryId: EntryId) {
+        viewModelScope.launch {
+            val created = containers?.createContainer(name, kind) ?: return@launch
+            if (created is Outcome.Failure) { transient.update { it.copy(message = created.error.toUiMessage()) }; return@launch }
+            val moved = containers.moveToContainer(entryId, (created as Outcome.Success).value.id)
+            if (moved is Outcome.Failure) transient.update { it.copy(message = moved.error.toUiMessage()) }
+            else containers.refresh()
         }
     }
 
