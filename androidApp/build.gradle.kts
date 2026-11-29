@@ -99,6 +99,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.lifecycle.runtime.compose) // LocalLifecycleOwner for CameraX binding
     implementation(libs.ktor.client.okhttp)
+    debugImplementation(libs.okhttp.logging)
 
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)

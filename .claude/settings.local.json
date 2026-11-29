@@ -42,7 +42,10 @@
       "Bash(cmd.exe:*)",
       "Bash(netsh interface:*)",
       "Bash(xargs cat:*)",
-      "Bash(adb install:*)"
+      "Bash(adb install:*)",
+      "Bash(adb devices:*)",
+      "Bash(adb:*)",
+      "Bash(touch:*)"
     ]
   }
 }

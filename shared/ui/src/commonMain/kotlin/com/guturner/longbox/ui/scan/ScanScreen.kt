@@ -78,7 +78,7 @@ fun ScanScreen(viewModel: ScanViewModel, scanner: ScannerContent, onClose: () ->
     }
 
     state.duplicatePending?.let { dup ->
-        DuplicateDialog(dup, onConfirm = viewModel::confirmAddCopy, onDismiss = viewModel::dismissDuplicate)
+        DuplicateDialog(dup, onConfirm = viewModel::confirmAddCopy, onMove = viewModel::confirmMoveToContainer, onDismiss = viewModel::dismissDuplicate)
     }
 }
 
@@ -140,13 +140,30 @@ fun OwnershipResult(card: OwnershipCard, onAdd: () -> Unit) {
 }
 
 @Composable
-private fun DuplicateDialog(dup: DuplicateScan, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun DuplicateDialog(dup: DuplicateScan, onConfirm: () -> Unit, onMove: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Already in your library") },
-        text = { Text("You have ${dup.copyCount} cop${if (dup.copyCount == 1) "y" else "ies"} of \"${dup.displayTitle}\". Add another copy?") },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Add copy") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Skip") } },
+        text = {
+            if (dup.moveEntryId != null) {
+                Text("You have ${dup.copyCount} cop${if (dup.copyCount == 1) "y" else "ies"} of \"${dup.displayTitle}\" not yet in ${dup.moveContainerName ?: "this container"}. Move it here?")
+            } else {
+                Text("You have ${dup.copyCount} cop${if (dup.copyCount == 1) "y" else "ies"} of \"${dup.displayTitle}\". Add another copy?")
+            }
+        },
+        confirmButton = {
+            if (dup.moveEntryId != null) {
+                TextButton(onClick = onMove) { Text("Move here") }
+            } else {
+                TextButton(onClick = onConfirm) { Text("Add copy") }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (dup.moveEntryId != null) TextButton(onClick = onConfirm) { Text("Add copy") }
+                TextButton(onClick = onDismiss) { Text("Skip") }
+            }
+        },
     )
 }
 
@@ -189,6 +206,6 @@ fun ManualEntryDialog(viewModel: ScanViewModel, onDismiss: () -> Unit) {
     )
 
     state.duplicatePending?.let { dup ->
-        DuplicateDialog(dup, onConfirm = viewModel::confirmAddCopy, onDismiss = viewModel::dismissDuplicate)
+        DuplicateDialog(dup, onConfirm = viewModel::confirmAddCopy, onMove = viewModel::confirmMoveToContainer, onDismiss = viewModel::dismissDuplicate)
     }
 }

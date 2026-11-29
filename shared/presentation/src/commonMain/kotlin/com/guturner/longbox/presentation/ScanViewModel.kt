@@ -6,6 +6,7 @@ import com.guturner.longbox.domain.barcode.ComicBarcode
 import com.guturner.longbox.domain.model.Container
 import com.guturner.longbox.domain.model.ContainerId
 import com.guturner.longbox.domain.model.ContainerKind
+import com.guturner.longbox.domain.model.EntryId
 import com.guturner.longbox.domain.model.Outcome
 import com.guturner.longbox.domain.repository.ContainerRepository
 import com.guturner.longbox.domain.usecase.CheckOwnershipUseCase
@@ -27,7 +28,15 @@ enum class ScanMode {
 
 data class OwnershipCard(val title: String, val detail: String, val owned: Boolean, val barcode: ComicBarcode?)
 
-data class DuplicateScan(val displayTitle: String, val copyCount: Int, val mainCode: String, val addOn: String?)
+data class DuplicateScan(
+    val displayTitle: String,
+    val copyCount: Int,
+    val mainCode: String,
+    val addOn: String?,
+    /** When non-null, offer to move this entry into the target container instead of adding a copy. */
+    val moveEntryId: EntryId? = null,
+    val moveContainerName: String? = null,
+)
 
 data class ScanUiState(
     val mode: ScanMode = ScanMode.ADD,
@@ -150,22 +159,38 @@ class ScanViewModel(
 
     fun dismissDuplicate() = mutableState.update { it.copy(duplicatePending = null) }
 
+    fun confirmMoveToContainer() {
+        val pending = mutableState.value.duplicatePending ?: return
+        val entryId = pending.moveEntryId ?: return
+        val containerId = mutableState.value.selectedContainerId ?: return
+        mutableState.update { it.copy(duplicatePending = null, sessionCount = it.sessionCount + 1) }
+        viewModelScope.launch { containerRepository.moveToContainer(entryId, containerId) }
+    }
+
     private suspend fun add(key: String, mainCode: String, addOn: String?) {
+        val containerId = mutableState.value.selectedContainerId
+        println("LONGBOX-SCAN add: code=$key container=${containerId?.value}")
         val ownership = checkOwnership(mainCode, addOn)
+        println("LONGBOX-SCAN ownership: ${ownership::class.simpleName}")
         if (ownership is Ownership.Owned) {
             val comic = ownership.copies.firstNotNullOfOrNull { it.comic }
             val copyCount = ownership.copies.firstOrNull()?.copyCount ?: 1
+            // If we're scanning into a container, offer to move an unorganised copy instead of adding another.
+            val movable = containerId?.let { ownership.copies.firstOrNull { e -> e.containerId != containerId } }
+            val containerName = movable?.let { mutableState.value.containers.find { c -> c.id == containerId }?.name }
+            println("LONGBOX-SCAN duplicate: movable=${movable?.id?.value} targetContainer=${containerId?.value}")
             mutableState.update {
                 it.copy(duplicatePending = DuplicateScan(
                     displayTitle = comic?.displayTitle ?: formatCode(key),
                     copyCount = copyCount,
                     mainCode = mainCode,
                     addOn = addOn,
+                    moveEntryId = movable?.id,
+                    moveContainerName = containerName,
                 ))
             }
             return
         }
-        val containerId = mutableState.value.selectedContainerId
         val feedback = when (val result = scanComic(mainCode, addOn, containerId)) {
             is Outcome.Success -> {
                 sessionCodes.add(key)
