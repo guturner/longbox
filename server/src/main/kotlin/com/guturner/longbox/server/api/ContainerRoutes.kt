@@ -6,6 +6,7 @@ import com.guturner.longbox.contract.ContractMapper
 import com.guturner.longbox.contract.CreateContainerRequest
 import com.guturner.longbox.contract.MoveToContainerRequest
 import com.guturner.longbox.contract.RenameContainerRequest
+import com.guturner.longbox.contract.ReorderContainersRequest
 import com.guturner.longbox.contract.UpdateContainerLabelRequest
 import com.guturner.longbox.domain.model.ContainerKind
 import com.guturner.longbox.domain.model.ContainerLabel
@@ -24,6 +25,7 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 
 fun Route.containerRoutes(containers: ContainerService) {
@@ -33,6 +35,14 @@ fun Route.containerRoutes(containers: ContainerService) {
                 get {
                     val list = containers.list(call.userId())
                     call.respond(ContainerListResponse(list.map(ContractMapper::asContainerDto)))
+                }
+
+                put("order") {
+                    val request = call.receive<ReorderContainersRequest>()
+                    when (val result = containers.reorderContainers(call.userId(), request.containerIds)) {
+                        is Outcome.Success -> call.respond(HttpStatusCode.NoContent)
+                        is Outcome.Failure -> call.respondError(result.error)
+                    }
                 }
 
                 post {

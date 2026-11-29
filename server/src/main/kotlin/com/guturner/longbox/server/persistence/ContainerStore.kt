@@ -22,6 +22,8 @@ interface ContainerStore {
     suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container
     suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container?
     suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container?
+    /** Reassigns sort_order based on the caller-supplied list order (1-based). */
+    suspend fun reorder(userId: UUID, containerIds: List<UUID>)
     suspend fun delete(userId: UUID, containerId: UUID): Boolean
     suspend fun moveEntry(userId: UUID, entryId: UUID, containerId: UUID): CollectionEntry?
     suspend fun removeFromContainer(userId: UUID, entryId: UUID): CollectionEntry?
@@ -35,14 +37,14 @@ class JdbcContainerStore(
     override suspend fun list(userId: UUID): List<Container> = db.transaction {
         prepare(
             """
-            select c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+            select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                    c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
             from container c
             left join collection_entry e on e.container_id = c.id
             where c.user_id = ?
-            group by c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+            group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                      c.label_text_position, c.label_show_in_qr
-            order by c.created_at
+            order by c.sort_order, c.created_at
             """.trimIndent(),
             userId,
         ).queryList(::asContainer)
@@ -51,12 +53,12 @@ class JdbcContainerStore(
     override suspend fun find(userId: UUID, containerId: UUID): Container? = db.transaction {
         prepare(
             """
-            select c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+            select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                    c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
             from container c
             left join collection_entry e on e.container_id = c.id
             where c.user_id = ? and c.id = ?
-            group by c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+            group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                      c.label_text_position, c.label_show_in_qr
             """.trimIndent(),
             userId, containerId,
@@ -85,11 +87,11 @@ class JdbcContainerStore(
         if (updated == 0) return@transaction null
         prepare(
             """
-            select c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+            select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                    c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
             from container c left join collection_entry e on e.container_id = c.id
             where c.id = ?
-            group by c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+            group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                      c.label_text_position, c.label_show_in_qr
             """.trimIndent(),
             containerId,
@@ -104,15 +106,24 @@ class JdbcContainerStore(
         if (updated == 0) return@transaction null
         prepare(
             """
-            select c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+            select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                    c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
             from container c left join collection_entry e on e.container_id = c.id
             where c.id = ?
-            group by c.id, c.name, c.kind, c.created_at, c.label_logo, c.label_text,
+            group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                      c.label_text_position, c.label_show_in_qr
             """.trimIndent(),
             containerId,
         ).querySingle(::asContainer)
+    }
+
+    override suspend fun reorder(userId: UUID, containerIds: List<UUID>) = db.transaction {
+        containerIds.forEachIndexed { index, id ->
+            prepare(
+                "update container set sort_order = ? where id = ? and user_id = ?",
+                index + 1, id, userId,
+            ).update()
+        }
     }
 
     override suspend fun delete(userId: UUID, containerId: UUID): Boolean = db.transaction {
@@ -188,6 +199,7 @@ class JdbcContainerStore(
             entryCount = rs.getInt("entry_count"),
             createdAtEpochMillis = rs.instant("created_at")!!.toEpochMilli(),
             label = label,
+            sortOrder = rs.getInt("sort_order"),
         )
     }
 

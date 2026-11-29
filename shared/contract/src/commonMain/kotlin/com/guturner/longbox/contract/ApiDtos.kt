@@ -60,6 +60,7 @@ data class ContainerDto(
     val labelText: String? = null,
     val labelTextPosition: String? = null,
     val labelShowInQr: Boolean = true,
+    val sortOrder: Int = 0,
 )
 
 @Serializable
@@ -73,6 +74,9 @@ data class RenameContainerRequest(val name: String)
 
 @Serializable
 data class MoveToContainerRequest(val entryId: String)
+
+@Serializable
+data class ReorderContainersRequest(val containerIds: List<String>)
 
 /** Clears label when logo is null. */
 @Serializable

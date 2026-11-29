@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -189,6 +191,8 @@ fun ContainersScreen(
                             onRename = { renameTarget = container },
                             onLabel = { labelTarget = container },
                             onDelete = { viewModel.deleteContainer(container.id) },
+                            onMoveUp = if (index > 0) { { viewModel.moveContainerUp(container.id) } } else null,
+                            onMoveDown = if (index < state.containers.lastIndex) { { viewModel.moveContainerDown(container.id) } } else null,
                         )
                     }
                 }
@@ -228,6 +232,8 @@ private fun ContainerTile(
     onRename: () -> Unit,
     onLabel: () -> Unit,
     onDelete: () -> Unit,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
 ) {
     Surface(
         onClick = onClick,
@@ -293,6 +299,21 @@ private fun ContainerTile(
                 modifier = Modifier.padding(end = 8.dp),
             ) { Text(if (isFull) "Full" else "${container.entryCount}") }
             val platform = LocalPlatform.current
+            // Up / Down reorder arrows (shown on both platforms)
+            Column {
+                IconButton(
+                    onClick = { onMoveUp?.invoke() },
+                    enabled = onMoveUp != null,
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up", tint = Color.White.copy(alpha = if (onMoveUp != null) 0.9f else 0.3f))
+                }
+                IconButton(
+                    onClick = { onMoveDown?.invoke() },
+                    enabled = onMoveDown != null,
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down", tint = Color.White.copy(alpha = if (onMoveDown != null) 0.9f else 0.3f))
+                }
+            }
             if (platform.isCompactLayout) {
                 // On Android: collapse actions into a single ellipsis dropdown to save space.
                 var tileMenuOpen by remember { mutableStateOf(false) }

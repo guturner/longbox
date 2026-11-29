@@ -23,4 +23,5 @@ data class Container(
     val entryCount: Int,
     val createdAtEpochMillis: Long,
     val label: ContainerLabel? = null,
+    val sortOrder: Int = 0,
 )

@@ -8,6 +8,7 @@ import com.guturner.longbox.contract.ContractMapper
 import com.guturner.longbox.contract.CreateContainerRequest
 import com.guturner.longbox.contract.MoveToContainerRequest
 import com.guturner.longbox.contract.RenameContainerRequest
+import com.guturner.longbox.contract.ReorderContainersRequest
 import com.guturner.longbox.contract.UpdateContainerLabelRequest
 import com.guturner.longbox.data.local.CachedContainers
 import com.guturner.longbox.data.local.KeyValueStore
@@ -159,6 +160,27 @@ class OfflineFirstContainerRepository(
                 ContractMapper.asContainer(dto)?.let { Outcome.Success(it) }
                     ?: Outcome.Failure(DomainError.Unexpected("invalid container kind: ${dto.kind}"))
             }
+            is Outcome.Failure -> result
+        }
+    }
+
+    override suspend fun reorderContainers(orderedIds: List<ContainerId>): Outcome<Unit> {
+        // Optimistic local reorder first (immediate UI feedback)
+        cacheMutex.withLock {
+            cache.value?.let { cached ->
+                val indexById = orderedIds.mapIndexed { i, id -> id.value to (i + 1) }.toMap()
+                val reordered = cached.containers.sortedBy { indexById[it.id] ?: Int.MAX_VALUE }
+                persistCache(cached.copy(containers = reordered))
+            }
+        }
+        val result = api.send {
+            method = HttpMethod.Put
+            url.takeFrom("$API_V1/containers/order")
+            contentType(ContentType.Application.Json)
+            setBody(ReorderContainersRequest(orderedIds.map { it.value }))
+        }
+        return when (result) {
+            is Outcome.Success -> Outcome.Success(Unit)
             is Outcome.Failure -> result
         }
     }

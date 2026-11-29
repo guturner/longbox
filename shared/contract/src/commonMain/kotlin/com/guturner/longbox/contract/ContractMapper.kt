@@ -82,6 +82,7 @@ object ContractMapper {
         labelText = container.label?.text?.takeIf { it.isNotEmpty() },
         labelTextPosition = container.label?.textPosition?.name,
         labelShowInQr = container.label?.showInQr ?: true,
+        sortOrder = container.sortOrder,
     )
 
     fun asContainer(dto: ContainerDto): Container? {
@@ -104,6 +105,7 @@ object ContractMapper {
             entryCount = dto.entryCount,
             createdAtEpochMillis = dto.createdAtEpochMillis,
             label = label,
+            sortOrder = dto.sortOrder,
         )
     }
 

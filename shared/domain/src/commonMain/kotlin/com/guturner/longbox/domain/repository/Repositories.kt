@@ -79,6 +79,7 @@ interface ContainerRepository {
     suspend fun createContainer(name: String, kind: ContainerKind, clientMutationId: String? = null): Outcome<Container>
     suspend fun renameContainer(id: ContainerId, newName: String): Outcome<Container>
     suspend fun updateLabel(id: ContainerId, label: ContainerLabel?): Outcome<Container>
+    suspend fun reorderContainers(orderedIds: List<ContainerId>): Outcome<Unit>
     suspend fun deleteContainer(id: ContainerId): Outcome<Unit>
     suspend fun moveToContainer(entryId: EntryId, containerId: ContainerId): Outcome<CollectionEntry>
     suspend fun removeFromContainer(entryId: EntryId): Outcome<CollectionEntry>

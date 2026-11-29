@@ -64,6 +64,12 @@ class ContainerServiceTest {
             return updated
         }
 
+        override suspend fun reorder(userId: UUID, containerIds: List<UUID>) {
+            containerIds.forEachIndexed { index, id ->
+                containers[id] = containers[id]?.copy(sortOrder = index + 1) ?: return
+            }
+        }
+
         override suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container? {
             val existing = containers[containerId] ?: return null
             val updated = existing.copy(label = label)

@@ -42,7 +42,8 @@ class ContainersViewModel(
             // on the home screen always matches the count the user sees inside the container.
             val counts: Map<ContainerId?, Int> = entries.groupingBy { it.containerId }.eachCount()
             ContainersState(
-                containers = list.sortedBy { it.createdAtEpochMillis }
+                containers = list
+                    .sortedWith(compareBy({ it.sortOrder }, { it.createdAtEpochMillis }))
                     .map { container -> container.copy(entryCount = counts[container.id] ?: 0) },
                 isLoading = t.isLoading,
                 message = t.message,
@@ -77,6 +78,27 @@ class ContainersViewModel(
             val result = containers.deleteContainer(id)
             if (result is Outcome.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
         }
+    }
+
+    fun moveContainerUp(id: ContainerId) {
+        val current = transient.value
+        val ordered = state.value.containers
+        val idx = ordered.indexOfFirst { it.id == id }
+        if (idx <= 0) return
+        val reordered = ordered.toMutableList().also { list ->
+            val tmp = list[idx]; list[idx] = list[idx - 1]; list[idx - 1] = tmp
+        }
+        viewModelScope.launch { containers.reorderContainers(reordered.map { it.id }) }
+    }
+
+    fun moveContainerDown(id: ContainerId) {
+        val ordered = state.value.containers
+        val idx = ordered.indexOfFirst { it.id == id }
+        if (idx < 0 || idx >= ordered.lastIndex) return
+        val reordered = ordered.toMutableList().also { list ->
+            val tmp = list[idx]; list[idx] = list[idx + 1]; list[idx + 1] = tmp
+        }
+        viewModelScope.launch { containers.reorderContainers(reordered.map { it.id }) }
     }
 
     fun updateLabel(id: ContainerId, label: ContainerLabel?) {
