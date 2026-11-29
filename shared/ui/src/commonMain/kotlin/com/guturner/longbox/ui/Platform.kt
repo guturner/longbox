@@ -15,11 +15,16 @@ interface PlatformServices {
     /** Rewrites catalog image URLs; the web client routes them through the server's image proxy. */
     fun imageUrl(original: String): String = original
 
+    /** True on platforms that can generate QR codes (Android, Desktop). False on Web. */
+    val supportsQrCode: Boolean get() = false
+
     /**
-     * Renders [content] as a QR code and returns it as an [ImageBitmap] of [sizePx]×[sizePx].
+     * Renders [content] as a QR code at [sizePx]×[sizePx] using Error Correction Level H.
+     * If [logoBytes] is provided (PNG/WebP raw bytes), the logo is composited into the center
+     * of the QR code (≤20% of width, fully opaque white padding behind it).
      * Returns null on platforms without a QR generator (e.g. web).
      */
-    fun generateQrCode(content: String, sizePx: Int): ImageBitmap? = null
+    fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray? = null): ImageBitmap? = null
 
     /** True on mobile (Android) where screen real estate is limited. Desktop/Web are false. */
     val isCompactLayout: Boolean get() = false

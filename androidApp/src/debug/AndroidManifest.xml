@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only manifest additions. Merged on top of src/main/AndroidManifest.xml for debug builds.
+     ACCESS_LOCAL_NETWORK (Android 16 / API 37) gates all TCP connections to LAN addresses.
+     NEARBY_WIFI_DEVICES covers WiFi-based discovery on Android 12+. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+</manifest>

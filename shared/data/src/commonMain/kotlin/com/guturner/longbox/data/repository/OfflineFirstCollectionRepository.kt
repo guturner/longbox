@@ -76,9 +76,16 @@ class OfflineFirstCollectionRepository(
             loaded.complete(Unit)
             syncNow()
             // While roaming, keep probing for home quietly; once there, the outbox drains on its own.
+            // When there are server-side PENDING entries (awaiting Metron resolution), poll at a
+            // shorter interval so the UI updates within seconds of ScanWorker resolving a scan.
             while (true) {
-                delay(if (syncState.value.serverReachable) ONLINE_INTERVAL_MS else OFFLINE_PROBE_INTERVAL_MS)
-                if (!syncState.value.serverReachable || outbox.value.changes.isNotEmpty()) syncNow()
+                val hasPending = cache.value?.entries?.any { it.status == "PENDING" } == true
+                delay(when {
+                    !syncState.value.serverReachable -> OFFLINE_PROBE_INTERVAL_MS
+                    hasPending || outbox.value.changes.isNotEmpty() -> PENDING_POLL_INTERVAL_MS
+                    else -> ONLINE_INTERVAL_MS
+                })
+                if (!syncState.value.serverReachable || outbox.value.changes.isNotEmpty() || hasPending) syncNow()
             }
         }
     }
@@ -288,6 +295,7 @@ class OfflineFirstCollectionRepository(
     private companion object {
         const val LOCAL_PREFIX = "local-"
         const val OFFLINE_PROBE_INTERVAL_MS = 30_000L
+        const val PENDING_POLL_INTERVAL_MS = 10_000L
         const val ONLINE_INTERVAL_MS = 60_000L
     }
 }

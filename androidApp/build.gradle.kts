@@ -1,8 +1,14 @@
 import java.util.zip.ZipFile
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+}
+
+// local.properties is gitignored — safe place for the dev machine's LAN IP.
+val localProps = Properties().also { props ->
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
 }
 
 android {
@@ -29,8 +35,7 @@ android {
         versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = System.getenv("ANDROID_VERSION_NAME") ?: "0.1.0"
 
-        // Not secrets: OAuth client ids and the server URL are public identifiers (RFC 8252 §8.5).
-        buildConfigField("String", "LONGBOX_SERVER_URL", "\"${providers.gradleProperty("longbox.serverUrl").getOrElse("https://longbox.local")}\"")
+        // Not secrets: OAuth client ids are public identifiers (RFC 8252 §8.5).
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${providers.gradleProperty("longbox.googleWebClientId").getOrElse("")}\"")
     }
 
@@ -40,7 +45,15 @@ android {
     }
 
     buildTypes {
+        // Debug always targets the local dev server. URL comes from local.properties
+        // (longbox.serverUrl) so each dev machine can set its own LAN IP without touching VCS.
+        debug {
+            val localUrl = localProps.getProperty("longbox.serverUrl", "http://192.168.1.236:8080")
+            buildConfigField("String", "LONGBOX_SERVER_URL", "\"$localUrl\"")
+        }
+        // Release always targets production — hard-coded so test data can never reach prod.
         release {
+            buildConfigField("String", "LONGBOX_SERVER_URL", "\"https://oraclenas.tailb0675e.ts.net\"")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             if (System.getenv("ANDROID_KEYSTORE_PATH") != null && System.getenv("ANDROID_KEYSTORE_PASSWORD") != null) {

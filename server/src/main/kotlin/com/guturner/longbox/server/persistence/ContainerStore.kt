@@ -68,9 +68,13 @@ class JdbcContainerStore(
     }
 
     override suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container = db.transaction {
+        val nextOrder = prepare(
+            "select coalesce(max(sort_order), 0) + 1 from container where user_id = ?",
+            userId,
+        ).querySingle { it.getInt(1) } ?: 1
         prepare(
-            "insert into container (id, user_id, name, kind) values (?, ?, ?, ?)",
-            containerId, userId, name, kind.name,
+            "insert into container (id, user_id, name, kind, sort_order) values (?, ?, ?, ?, ?)",
+            containerId, userId, name, kind.name, nextOrder,
         ).update()
         Container(
             id = ContainerId(containerId.toString()),
@@ -78,6 +82,7 @@ class JdbcContainerStore(
             kind = kind,
             entryCount = 0,
             createdAtEpochMillis = Instant.now().toEpochMilli(),
+            sortOrder = nextOrder,
         )
     }
 

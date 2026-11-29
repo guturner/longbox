@@ -11,7 +11,9 @@ services:
     secrets: [db_password]
     volumes:
       - longbox-local-pg:/var/lib/postgresql/data
-    networks: [internal]
+    ports:
+      - "5432:5432"
+    networks: [internal, egress]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U longbox -d longbox"]
       interval: 10s

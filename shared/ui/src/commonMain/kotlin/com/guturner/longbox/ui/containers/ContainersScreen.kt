@@ -52,8 +52,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.ExperimentalResourceApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -423,7 +427,15 @@ private fun ContainerLabelDialog(
     var showInQr by remember { mutableStateOf(container.label?.showInQr ?: true) }
 
     val deepLink = "longbox://containers/${container.id.value}"
-    val qr: ImageBitmap? = remember(deepLink) { platform.generateQrCode(deepLink, 512) }
+    @OptIn(ExperimentalResourceApi::class)
+    val logoBytes by produceState<ByteArray?>(null, selectedLogo, showInQr) {
+        value = if (selectedLogo != null && showInQr) {
+            runCatching { Res.readBytes(logoResourcePath(selectedLogo!!)) }.getOrNull()
+        } else null
+    }
+    val qr by produceState<ImageBitmap?>(null, deepLink, logoBytes) {
+        value = withContext(Dispatchers.Default) { platform.generateQrCode(deepLink, 512, logoBytes) }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -536,54 +548,38 @@ private fun ContainerLabelDialog(
                 }
 
                 // ── QR Code display ────────────────────────────────────
+                // The logo (if enabled) is composited into the bitmap at Level-H error correction,
+                // not overlaid in Compose, so the QR data modules remain readable.
                 if (qr != null) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Image(
-                                bitmap = qr,
-                                contentDescription = "QR code for ${container.name}",
-                                modifier = Modifier.size(180.dp),
-                            )
-                            if (showInQr) {
-                                selectedLogo?.let { logo ->
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(4.dp))
-                                            .padding(4.dp),
-                                    ) {
-                                        if (textPosition == LabelTextPosition.ABOVE && labelText.isNotEmpty()) {
-                                            Text(
-                                                labelText,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.Black,
-                                            )
-                                        }
-                                        Image(
-                                            painter = painterResource(logoDrawableRes(logo)),
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier.size(40.dp),
-                                        )
-                                        if (textPosition == LabelTextPosition.BELOW && labelText.isNotEmpty()) {
-                                            Text(
-                                                labelText,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.Black,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (showInQr && selectedLogo != null &&
+                            textPosition == LabelTextPosition.ABOVE && labelText.isNotEmpty()
+                        ) {
+                            Text(labelText, style = MaterialTheme.typography.labelSmall)
+                            Spacer(Modifier.height(4.dp))
                         }
+                        Image(
+                            bitmap = qr!!,
+                            contentDescription = "QR code for ${container.name}",
+                            modifier = Modifier.size(180.dp),
+                        )
+                        if (showInQr && selectedLogo != null &&
+                            textPosition == LabelTextPosition.BELOW && labelText.isNotEmpty()
+                        ) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(labelText, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Scan to open this container in Longbox",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Text(
-                        "Scan to open this container in Longbox",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    )
-                } else {
+                } else if (!platform.supportsQrCode) {
                     Text(
                         "QR codes are not available on this platform.",
                         style = MaterialTheme.typography.bodySmall,
@@ -624,6 +620,16 @@ private fun logoDrawableRes(slug: ContainerLogoSlug): DrawableResource = when (s
     ContainerLogoSlug.CONAN -> Res.drawable.logo_conan
     ContainerLogoSlug.DYNAMITE -> Res.drawable.logo_dynamite
     ContainerLogoSlug.TITAN_BOOKS -> Res.drawable.logo_titan_books
+}
+
+/** Returns the composeResources-relative path for use with [Res.readBytes]. */
+private fun logoResourcePath(slug: ContainerLogoSlug): String = when (slug) {
+    ContainerLogoSlug.DC -> "drawable/logo_dc.png"
+    ContainerLogoSlug.MARVEL -> "drawable/logo_marvel.png"
+    ContainerLogoSlug.BATMAN -> "drawable/logo_batman.png"
+    ContainerLogoSlug.CONAN -> "drawable/logo_conan.png"
+    ContainerLogoSlug.DYNAMITE -> "drawable/logo_dynamite.png"
+    ContainerLogoSlug.TITAN_BOOKS -> "drawable/logo_titan_books.png"
 }
 
 @Composable

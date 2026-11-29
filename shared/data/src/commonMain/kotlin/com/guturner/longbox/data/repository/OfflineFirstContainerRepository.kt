@@ -170,7 +170,9 @@ class OfflineFirstContainerRepository(
         cacheMutex.withLock {
             cache.value?.let { cached ->
                 val indexById = orderedIds.mapIndexed { i, id -> id.value to (i + 1) }.toMap()
-                val reordered = cached.containers.sortedBy { indexById[it.id] ?: Int.MAX_VALUE }
+                val reordered = cached.containers
+                    .sortedBy { indexById[it.id] ?: Int.MAX_VALUE }
+                    .map { dto -> indexById[dto.id]?.let { dto.copy(sortOrder = it) } ?: dto }
                 persistCache(cached.copy(containers = reordered))
             }
         }

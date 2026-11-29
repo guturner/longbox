@@ -18,7 +18,9 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.guturner.longbox.ui.LongboxApp
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.ScannerContent
@@ -36,16 +38,47 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Local network access permissions required to reach LAN IPs in debug.
+        // Production builds connect via Tailscale/internet and don't need these.
+        if (BuildConfig.DEBUG) {
+            val needed = buildList {
+                if (android.os.Build.VERSION.SDK_INT >= 31 &&
+                    checkSelfPermission(android.Manifest.permission.NEARBY_WIFI_DEVICES) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    add(android.Manifest.permission.NEARBY_WIFI_DEVICES)
+                if (checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    add("android.permission.ACCESS_LOCAL_NETWORK")
+            }
+            if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), 0)
+        }
         pendingContainerId.value = extractContainerId(intent)
         val platform = object : PlatformServices {
             override suspend fun requestGoogleIdToken(): String? = signInWithGoogle()
             override val scanner: ScannerContent = CameraBarcodeScanner
             override val isCompactLayout: Boolean = true
-            override fun generateQrCode(content: String, sizePx: Int): ImageBitmap? = runCatching {
-                val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+            override val supportsQrCode: Boolean = true
+            override fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray?): ImageBitmap? = runCatching {
+                val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H)
+                val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
                 val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
                 for (x in 0 until sizePx) for (y in 0 until sizePx) {
                     bmp.setPixel(x, y, if (bits[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                }
+                if (logoBytes != null) {
+                    val logoBmp = android.graphics.BitmapFactory.decodeByteArray(logoBytes, 0, logoBytes.size)
+                    if (logoBmp != null) {
+                        val logoSize = (sizePx * 0.20f).toInt()
+                        val padSize = logoSize + (sizePx * 0.04f).toInt()
+                        val canvas = android.graphics.Canvas(bmp)
+                        val paint = android.graphics.Paint()
+                        paint.color = android.graphics.Color.WHITE
+                        val padOffset = (sizePx - padSize) / 2f
+                        canvas.drawRect(padOffset, padOffset, padOffset + padSize, padOffset + padSize, paint)
+                        val scaled = Bitmap.createScaledBitmap(logoBmp, logoSize, logoSize, true)
+                        val logoOffset = (sizePx - logoSize) / 2f
+                        canvas.drawBitmap(scaled, logoOffset, logoOffset, null)
+                        scaled.recycle()
+                        logoBmp.recycle()
+                    }
                 }
                 bmp.asImageBitmap()
             }.getOrNull()

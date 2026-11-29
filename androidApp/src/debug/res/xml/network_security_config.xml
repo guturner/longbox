@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug only: allow cleartext HTTP to the local dev server. -->
+<!-- Debug override: allows cleartext HTTP to the local dev server only.
+     Release builds use the main network_security_config.xml (HTTPS only). -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <!-- LAN IP (direct WiFi) -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.1.236</domain>
+    </domain-config>
+    <!-- Tailscale IP — WireGuard-encrypted tunnel, so cleartext HTTP is safe -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">100.124.85.31</domain>
+    </domain-config>
 </network-security-config>
