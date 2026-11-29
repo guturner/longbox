@@ -31,7 +31,13 @@ data class LibraryFilter(
         if (containerIds.isNotEmpty() && entry.containerId !in containerIds) return false
 
         val comic = entry.comic
-            ?: return isEmpty || (text.isNotBlank() && entry.scannedCode.contains(text.trim()))
+            ?: return if (containerIds.isNotEmpty()) {
+                // Entry already passed the container check above (containerId is in containerIds).
+                // Show pending/local entries in the viewed container even before metadata resolves.
+                true
+            } else {
+                isEmpty || (text.isNotBlank() && entry.scannedCode.contains(text.trim()))
+            }
 
         if (seriesIds.isNotEmpty() && comic.series.id !in seriesIds) return false
         if (publisherIds.isNotEmpty() && comic.publisher.id !in publisherIds) return false
