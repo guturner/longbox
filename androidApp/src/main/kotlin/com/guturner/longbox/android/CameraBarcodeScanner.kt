@@ -194,6 +194,9 @@ private class ComicBarcodeAnalyzer(
     private companion object {
         /** Frames the same main code must appear in before the result is emitted. */
         const val CONFIRM_FRAMES = 3
-        const val MAIN_ONLY_GRACE_MS = 1_500L
+        /** How long to wait for the EAN-5 add-on before accepting the main code alone.
+         *  The add-on symbol is physically smaller and often clips at the edge of the frame;
+         *  2.5 s gives the camera more chances to capture it without frustrating the user. */
+        const val MAIN_ONLY_GRACE_MS = 2_500L
     }
 }
