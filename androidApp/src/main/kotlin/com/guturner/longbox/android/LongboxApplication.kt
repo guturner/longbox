@@ -10,7 +10,6 @@ import com.guturner.longbox.domain.model.CalendarDate
 import com.guturner.longbox.domain.repository.Clock
 import com.guturner.longbox.ui.AppGraph
 import io.ktor.client.engine.okhttp.OkHttp
-import okhttp3.logging.HttpLoggingInterceptor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,9 +27,7 @@ class LongboxApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(
-            engine = OkHttp.create {
-                addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
-            },
+            engine = OkHttp.create {},
             baseUrl = BuildConfig.LONGBOX_SERVER_URL,
             transport = SessionTransport.Bearer(KeystoreTokenStore(this)),
             localStore = FileKeyValueStore(filesDir.resolve("longbox")),
