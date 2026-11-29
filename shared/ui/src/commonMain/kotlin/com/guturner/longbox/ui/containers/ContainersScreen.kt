@@ -26,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -114,6 +115,14 @@ fun ContainersScreen(
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("Browse all comics") }, onClick = { menuOpen = false; onBrowseAll() })
                             DropdownMenuItem(text = { Text("Pull List") }, onClick = { menuOpen = false; onOpenPullList() })
+                            val platform = LocalPlatform.current
+                            platform.onOpenSettings?.let { openSettings ->
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("Settings…") }, onClick = { menuOpen = false; openSettings() })
+                            }
+                            platform.onQuit?.let { quit ->
+                                DropdownMenuItem(text = { Text("Quit") }, onClick = quit)
+                            }
                         }
                     }
                 }

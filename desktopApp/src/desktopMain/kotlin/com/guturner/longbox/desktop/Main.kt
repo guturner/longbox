@@ -1,12 +1,21 @@
 package com.guturner.longbox.desktop
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,21 +23,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.MenuBar
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import java.awt.Color
 import java.awt.image.BufferedImage
-import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
 import com.github.javakeyring.Keyring
 import com.guturner.longbox.data.local.KeyValueStore
 import com.guturner.longbox.data.session.SessionTransport
@@ -64,27 +73,31 @@ fun main() {
     val appDir = appDataDir()
     val initialConfig = DesktopConfig.load(appDir)
 
-    val platform = object : PlatformServices {
-        override suspend fun requestGoogleIdToken(): String? {
-            val cfg = DesktopConfig.load(appDir)
-            return GoogleLoopbackSignIn(cfg.googleClientId, cfg.googleClientSecret).requestIdToken()
-        }
-        override val scanner: ScannerContent? = null // use a USB scanner as a keyboard on desktop
-        override fun generateQrCode(content: String, sizePx: Int): ImageBitmap? = runCatching {
-            val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
-            val img = BufferedImage(sizePx, sizePx, BufferedImage.TYPE_INT_RGB)
-            for (x in 0 until sizePx) for (y in 0 until sizePx) {
-                img.setRGB(x, y, if (bits[x, y]) Color.BLACK.rgb else Color.WHITE.rgb)
-            }
-            img.toComposeImageBitmap()
-        }.getOrNull()
-    }
-
     application {
         // serverUrl drives AppGraph creation; changing it reconnects immediately.
         var serverUrl by remember { mutableStateOf(initialConfig.serverUrl) }
         // Auto-open settings on first run (URL is still the default placeholder).
         var showSettings by remember { mutableStateOf(initialConfig.serverUrl == DEFAULT_SERVER_URL) }
+
+        val platform = remember {
+            object : PlatformServices {
+                override suspend fun requestGoogleIdToken(): String? {
+                    val cfg = DesktopConfig.load(appDir)
+                    return GoogleLoopbackSignIn(cfg.googleClientId, cfg.googleClientSecret).requestIdToken()
+                }
+                override val scanner: ScannerContent? = null
+                override fun generateQrCode(content: String, sizePx: Int): ImageBitmap? = runCatching {
+                    val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+                    val img = BufferedImage(sizePx, sizePx, BufferedImage.TYPE_INT_RGB)
+                    for (x in 0 until sizePx) for (y in 0 until sizePx) {
+                        img.setRGB(x, y, if (bits[x, y]) Color.BLACK.rgb else Color.WHITE.rgb)
+                    }
+                    img.toComposeImageBitmap()
+                }.getOrNull()
+                override val onOpenSettings: () -> Unit = { showSettings = true }
+                override val onQuit: () -> Unit = ::exitApplication
+            }
+        }
 
         // Cancel the previous AppGraph's scope when the URL changes so its background
         // coroutines don't outlive the graph instance.
@@ -104,66 +117,81 @@ fun main() {
             )
         }
 
+        val windowState = rememberWindowState(width = 1280.dp, height = 860.dp)
         Window(
             onCloseRequest = ::exitApplication,
             title = "Longbox",
-            state = rememberWindowState(width = 1280.dp, height = 860.dp),
+            state = windowState,
+            undecorated = true,
         ) {
-            MenuBar {
-                Menu("Longbox") {
-                    Item("Settings…") { showSettings = true }
-                    Separator()
-                    Item("Quit") { exitApplication() }
+            WindowDraggableArea(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize()) {
+                    // Provide a fresh ViewModelStore each time graph changes (e.g. after URL save),
+                    // so all viewModel { } calls in LongboxApp are recreated with the new graph.
+                    val vmStore = remember(graph) { ViewModelStore() }
+                    DisposableEffect(vmStore) { onDispose { vmStore.clear() } }
+                    CompositionLocalProvider(
+                        LocalViewModelStoreOwner provides object : ViewModelStoreOwner {
+                            override val viewModelStore get() = vmStore
+                        }
+                    ) {
+                        LongboxApp(graph, platform)
+                    }
+
+                    var updateRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+                    LaunchedEffect(Unit) {
+                        val release = fetchLatestRelease() ?: return@LaunchedEffect
+                        if (isNewer(release.version, APP_VERSION)) updateRelease = release
+                    }
+                    updateRelease?.let { release ->
+                        AlertDialog(
+                            onDismissRequest = { updateRelease = null },
+                            title = { Text("Update available") },
+                            text = { Text("Longbox ${release.version} is available. Download now?") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    Desktop.getDesktop().browse(URI(release.htmlUrl))
+                                    updateRelease = null
+                                }) { Text("Download") }
+                            },
+                            dismissButton = { TextButton(onClick = { updateRelease = null }) { Text("Later") } },
+                        )
+                    }
+
+                    if (showSettings) {
+                        SettingsDialog(
+                            current = DesktopConfig.load(appDir),
+                            onSave = { updated ->
+                                updated.save(appDir)
+                                serverUrl = updated.serverUrl
+                                showSettings = false
+                            },
+                            // Don't allow dismissing on first run until a real URL is configured.
+                            onDismiss = { if (serverUrl != DEFAULT_SERVER_URL) showSettings = false },
+                        )
+                    }
+
+                    // Minimal window controls: minimize and close, overlaid at top-right corner.
+                    Row(
+                        modifier = Modifier.align(Alignment.TopEnd).padding(end = 2.dp, top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        WindowControlButton(onClick = { windowState.isMinimized = true }) { Text("−") }
+                        WindowControlButton(onClick = ::exitApplication) { Text("×") }
+                    }
                 }
-            }
-
-            // Provide a fresh ViewModelStore each time graph changes (e.g. after URL save),
-            // so all viewModel { } calls in LongboxApp are recreated with the new graph.
-            val vmStore = remember(graph) { ViewModelStore() }
-            DisposableEffect(vmStore) { onDispose { vmStore.clear() } }
-            CompositionLocalProvider(
-                LocalViewModelStoreOwner provides object : ViewModelStoreOwner {
-                    override val viewModelStore get() = vmStore
-                }
-            ) {
-                LongboxApp(graph, platform)
-            }
-
-            var updateRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
-            LaunchedEffect(Unit) {
-                val release = fetchLatestRelease() ?: return@LaunchedEffect
-                if (isNewer(release.version, APP_VERSION)) updateRelease = release
-            }
-            updateRelease?.let { release ->
-                AlertDialog(
-                    onDismissRequest = { updateRelease = null },
-                    title = { Text("Update available") },
-                    text = { Text("Longbox ${release.version} is available. Download now?") },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            Desktop.getDesktop().browse(URI(release.htmlUrl))
-                            updateRelease = null
-                        }) { Text("Download") }
-                    },
-                    dismissButton = { TextButton(onClick = { updateRelease = null }) { Text("Later") } },
-                )
-            }
-
-            if (showSettings) {
-                SettingsDialog(
-                    current = DesktopConfig.load(appDir),
-                    onSave = { updated ->
-                        updated.save(appDir)
-                        serverUrl = updated.serverUrl
-                        showSettings = false
-                    },
-                    // Don't allow dismissing on first run until a real URL is configured.
-                    // The user can still Quit via Longbox > Quit.
-                    onDismiss = { if (serverUrl != DEFAULT_SERVER_URL) showSettings = false },
-                )
             }
         }
     }
+}
+
+@Composable
+private fun WindowControlButton(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        content = content,
+    )
 }
 
 // ── Settings dialog ───────────────────────────────────────────────────────────

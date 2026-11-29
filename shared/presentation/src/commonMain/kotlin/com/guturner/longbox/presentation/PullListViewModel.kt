@@ -34,6 +34,8 @@ data class PullListUiState(
     val comics: Loadable<List<Comic>> = Loadable.Loading,
     val checkedComicIds: Set<ComicId> = emptySet(),
     val skippedComicIds: Set<ComicId> = emptySet(),
+    /** Distinct series from the user's collection, available to add to the pull list. */
+    val seriesInCollection: List<PullListEntry.BySeries> = emptyList(),
 ) {
     /** True when comics have been loaded and at least one matched the pull list. */
     val hasComics: Boolean get() = (comics as? Loadable.Ready)?.value?.isNotEmpty() == true
@@ -65,10 +67,20 @@ class PullListViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FOLLOWED_PUBLISHERS.sorted())
 
+    private val seriesInCollection: StateFlow<List<PullListEntry.BySeries>> = collection.observeEntries()
+        .map { entries ->
+            entries.mapNotNull { it.comic }
+                .distinctBy { it.series.id }
+                .map { PullListEntry.BySeries(it.series.id, it.series.displayName, it.publisher.name) }
+                .sortedBy { it.seriesName }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val state: StateFlow<PullListUiState> = combine(
         combine(pullList.observe(), week, loadedComics) { entries, w, comics -> Triple(entries, w, comics) },
         combine(checkedIds, skippedIds, knownPublishers) { checked, skipped, publishers -> Triple(checked, skipped, publishers) },
-    ) { (entries, currentWeek, comics), (checked, skipped, publishers) ->
+        seriesInCollection,
+    ) { (entries, currentWeek, comics), (checked, skipped, publishers), seriesInColl ->
         val filtered = when (comics) {
             is Loadable.Ready -> Loadable.Ready(comics.value.filter { comic -> entries.any { it.matches(comic) } })
             else -> comics
@@ -80,6 +92,7 @@ class PullListViewModel(
             comics = filtered,
             checkedComicIds = checked,
             skippedComicIds = skipped,
+            seriesInCollection = seriesInColl,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PullListUiState(week = week.value))
 

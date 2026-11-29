@@ -23,6 +23,12 @@ interface PlatformServices {
 
     /** True on mobile (Android) where screen real estate is limited. Desktop/Web are false. */
     val isCompactLayout: Boolean get() = false
+
+    /** Desktop only: open the app settings dialog. Null on mobile/web. */
+    val onOpenSettings: (() -> Unit)? get() = null
+
+    /** Desktop only: quit the application. Null on mobile/web. */
+    val onQuit: (() -> Unit)? get() = null
 }
 
 interface ScannerContent {

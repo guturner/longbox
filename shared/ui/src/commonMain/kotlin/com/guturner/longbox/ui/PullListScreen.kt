@@ -209,7 +209,9 @@ internal fun PullListScreen(viewModel: PullListViewModel, onGoHome: () -> Unit, 
         ManagePullListDialog(
             entries = state.entries,
             knownPublishers = state.knownPublishers,
-            onAdd = { viewModel.addPublisher(it) },
+            seriesInCollection = state.seriesInCollection,
+            onAddPublisher = { viewModel.addPublisher(it) },
+            onAddSeries = { viewModel.addSeries(it) },
             onRemove = { viewModel.remove(it) },
             onDismiss = { showAddPublisher = false },
         )
@@ -240,65 +242,91 @@ internal fun PullListScreen(viewModel: PullListViewModel, onGoHome: () -> Unit, 
 private fun ManagePullListDialog(
     entries: List<PullListEntry>,
     knownPublishers: List<String>,
-    onAdd: (String) -> Unit,
+    seriesInCollection: List<PullListEntry.BySeries>,
+    onAddPublisher: (String) -> Unit,
+    onAddSeries: (PullListEntry.BySeries) -> Unit,
     onRemove: (PullListEntry) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var search by remember { mutableStateOf("") }
+    var publisherSearch by remember { mutableStateOf("") }
+    var seriesSearch by remember { mutableStateOf("") }
     val existingPublishers = entries.filterIsInstance<PullListEntry.ByPublisher>().map { it.publisherName }.toSet()
-    val available = knownPublishers.filter { it !in existingPublishers }
+    val existingSeriesIds = entries.filterIsInstance<PullListEntry.BySeries>().map { it.seriesId }.toSet()
+    val availablePublishers = knownPublishers.filter { it !in existingPublishers }
+    val availableSeries = seriesInCollection
+        .filter { it.seriesId !in existingSeriesIds }
+        .let { list -> if (seriesSearch.isBlank()) list else list.filter { it.seriesName.contains(seriesSearch.trim(), ignoreCase = true) } }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pull list publishers") },
+        title = { Text("Manage pull list") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         text = {
             Column {
-                // Current entries with remove buttons
-                val publishers = entries.filterIsInstance<PullListEntry.ByPublisher>()
-                if (publishers.isNotEmpty()) {
-                    publishers.forEach { entry ->
+                // Current entries
+                val currentPublishers = entries.filterIsInstance<PullListEntry.ByPublisher>()
+                val currentSeries = entries.filterIsInstance<PullListEntry.BySeries>()
+                if (currentPublishers.isNotEmpty() || currentSeries.isNotEmpty()) {
+                    (currentPublishers + currentSeries).forEach { entry ->
                         Row(
                             Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(entry.publisherName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Text(entry.displayName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             TextButton(onClick = { onRemove(entry) }) { Text("Remove") }
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 }
 
-                // Quick-pick chips for publishers not yet on the list
-                if (available.isNotEmpty()) {
-                    Text("Add publisher", style = MaterialTheme.typography.labelMedium)
+                // Add publisher
+                Text("Add publisher", style = MaterialTheme.typography.labelMedium)
+                if (availablePublishers.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
                     ) {
-                        available.forEach { name ->
-                            SuggestionChip(
-                                onClick = { onAdd(name) },
-                                label = { Text(name) },
-                            )
+                        availablePublishers.forEach { name ->
+                            SuggestionChip(onClick = { onAddPublisher(name) }, label = { Text(name) })
                         }
                     }
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 }
-
-                // Escape hatch for unlisted publishers
                 OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
+                    value = publisherSearch,
+                    onValueChange = { publisherSearch = it },
                     singleLine = true,
-                    placeholder = { Text("Add a different publisher") },
+                    placeholder = { Text("Other publisher…") },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (search.isNotBlank() && search !in knownPublishers && search !in existingPublishers) {
-                    TextButton(onClick = { onAdd(search.trim()); search = "" }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Add \"${search.trim()}\"")
+                if (publisherSearch.isNotBlank() && publisherSearch !in knownPublishers && publisherSearch !in existingPublishers) {
+                    TextButton(onClick = { onAddPublisher(publisherSearch.trim()); publisherSearch = "" }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Add \"${publisherSearch.trim()}\"")
+                    }
+                }
+
+                // Add series from collection
+                if (seriesInCollection.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text("Add series from your collection", style = MaterialTheme.typography.labelMedium)
+                    OutlinedTextField(
+                        value = seriesSearch,
+                        onValueChange = { seriesSearch = it },
+                        singleLine = true,
+                        placeholder = { Text("Search series…") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    )
+                    if (availableSeries.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        ) {
+                            availableSeries.take(12).forEach { series ->
+                                SuggestionChip(onClick = { onAddSeries(series) }, label = { Text(series.seriesName) })
+                            }
+                        }
                     }
                 }
             }
