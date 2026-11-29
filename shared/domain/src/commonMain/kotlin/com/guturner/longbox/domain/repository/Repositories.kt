@@ -80,6 +80,7 @@ interface ContainerRepository {
     suspend fun renameContainer(id: ContainerId, newName: String): Outcome<Container>
     suspend fun updateLabel(id: ContainerId, label: ContainerLabel?): Outcome<Container>
     suspend fun reorderContainers(orderedIds: List<ContainerId>): Outcome<Unit>
+    suspend fun reorderEntries(containerId: ContainerId, orderedEntryIds: List<EntryId>): Outcome<Unit>
     suspend fun deleteContainer(id: ContainerId): Outcome<Unit>
     suspend fun moveToContainer(entryId: EntryId, containerId: ContainerId): Outcome<CollectionEntry>
     suspend fun removeFromContainer(entryId: EntryId): Outcome<CollectionEntry>

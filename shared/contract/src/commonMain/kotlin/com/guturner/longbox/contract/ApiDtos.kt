@@ -78,6 +78,9 @@ data class MoveToContainerRequest(val entryId: String)
 @Serializable
 data class ReorderContainersRequest(val containerIds: List<String>)
 
+@Serializable
+data class ReorderEntriesRequest(val entryIds: List<String>)
+
 /** Clears label when logo is null. */
 @Serializable
 data class UpdateContainerLabelRequest(

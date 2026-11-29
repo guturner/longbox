@@ -7,6 +7,7 @@ import com.guturner.longbox.contract.CreateContainerRequest
 import com.guturner.longbox.contract.MoveToContainerRequest
 import com.guturner.longbox.contract.RenameContainerRequest
 import com.guturner.longbox.contract.ReorderContainersRequest
+import com.guturner.longbox.contract.ReorderEntriesRequest
 import com.guturner.longbox.contract.UpdateContainerLabelRequest
 import com.guturner.longbox.domain.model.ContainerKind
 import com.guturner.longbox.domain.model.ContainerLabel
@@ -87,6 +88,14 @@ fun Route.containerRoutes(containers: ContainerService) {
 
                 delete("{id}") {
                     when (val result = containers.delete(call.userId(), call.parameters["id"].orEmpty())) {
+                        is Outcome.Success -> call.respond(HttpStatusCode.NoContent)
+                        is Outcome.Failure -> call.respondError(result.error)
+                    }
+                }
+
+                put("{containerId}/entries/order") {
+                    val request = call.receive<ReorderEntriesRequest>()
+                    when (val result = containers.reorderEntries(call.userId(), call.parameters["containerId"].orEmpty(), request.entryIds)) {
                         is Outcome.Success -> call.respond(HttpStatusCode.NoContent)
                         is Outcome.Failure -> call.respondError(result.error)
                     }

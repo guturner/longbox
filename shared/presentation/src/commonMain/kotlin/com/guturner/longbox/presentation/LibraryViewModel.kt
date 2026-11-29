@@ -2,6 +2,7 @@ package com.guturner.longbox.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.guturner.longbox.domain.library.EntrySortSpec
 import com.guturner.longbox.domain.library.LibraryFacets
 import com.guturner.longbox.domain.library.LibraryFilter
 import com.guturner.longbox.domain.library.LibraryQuery
@@ -42,6 +43,7 @@ data class LibraryUiState(
     val isRefreshing: Boolean = false,
     val message: UiMessage? = null,
     val sync: SyncState = SyncState(serverReachable = false, pendingChanges = 0, lastSyncedAtEpochMillis = null),
+    val userSortSpec: EntrySortSpec? = null,
 ) {
     /** Banner shown below the filter row; null when everything is synced and reachable. */
     val syncBanner: String?
@@ -65,20 +67,23 @@ class LibraryViewModel(
 
     private val query = MutableStateFlow(LibraryQuery())
     private val transient = MutableStateFlow(Transient())
+    private val _userSort = MutableStateFlow<EntrySortSpec?>(null)
 
     private data class Transient(val isRefreshing: Boolean = false, val message: UiMessage? = null)
 
     val state: StateFlow<LibraryUiState> =
-        combine(observeLibrary(query), query, transient, sync.state) { view, q, t, syncState ->
+        combine(observeLibrary(query), query, transient, sync.state, _userSort) { view, q, t, syncState, userSort ->
+            val entries = userSort?.comparator()?.let { view.entries.sortedWith(it) } ?: view.entries
             LibraryUiState(
-                entries = view.entries,
+                entries = entries,
                 facets = view.facets,
                 query = q,
                 totalInCollection = view.totalInCollection,
-                pendingCount = view.entries.count { it.state == EntryState.PENDING },
+                pendingCount = entries.count { it.state == EntryState.PENDING },
                 isRefreshing = t.isRefreshing,
                 message = t.message,
                 sync = syncState,
+                userSortSpec = userSort,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
@@ -145,6 +150,16 @@ class LibraryViewModel(
             val result = containers?.removeFromContainer(entryId)
             if (result is Outcome.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
             else containers?.refresh()
+        }
+    }
+
+    fun applyUserSort(spec: EntrySortSpec?) { _userSort.value = spec }
+
+    fun saveEntryOrder(containerId: ContainerId) {
+        val ids = state.value.entries.map { it.id }
+        viewModelScope.launch {
+            val result = containers?.reorderEntries(containerId, ids)
+            if (result is Outcome.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
         }
     }
 

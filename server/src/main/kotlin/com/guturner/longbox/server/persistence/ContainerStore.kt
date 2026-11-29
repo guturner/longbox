@@ -22,8 +22,10 @@ interface ContainerStore {
     suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container
     suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container?
     suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container?
-    /** Reassigns sort_order based on the caller-supplied list order (1-based). */
+    /** Reassigns container sort_order based on the caller-supplied list order (1-based). */
     suspend fun reorder(userId: UUID, containerIds: List<UUID>)
+    /** Reassigns entry sort_order within a container based on caller-supplied order (1-based). */
+    suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>)
     suspend fun delete(userId: UUID, containerId: UUID): Boolean
     suspend fun moveEntry(userId: UUID, entryId: UUID, containerId: UUID): CollectionEntry?
     suspend fun removeFromContainer(userId: UUID, entryId: UUID): CollectionEntry?
@@ -121,6 +123,15 @@ class JdbcContainerStore(
         containerIds.forEachIndexed { index, id ->
             prepare(
                 "update container set sort_order = ? where id = ? and user_id = ?",
+                index + 1, id, userId,
+            ).update()
+        }
+    }
+
+    override suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>) = db.transaction {
+        entryIds.forEachIndexed { index, id ->
+            prepare(
+                "update collection_entry set sort_order = ? where id = ? and user_id = ?",
                 index + 1, id, userId,
             ).update()
         }

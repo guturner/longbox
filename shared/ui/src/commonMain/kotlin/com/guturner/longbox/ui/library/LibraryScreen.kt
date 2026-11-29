@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +56,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.guturner.longbox.domain.library.EntrySortField
+import com.guturner.longbox.domain.library.EntrySortLevel
+import com.guturner.longbox.domain.library.EntrySortSpec
 import com.guturner.longbox.domain.library.Facet
 import com.guturner.longbox.domain.library.LibrarySort
 import com.guturner.longbox.domain.model.CollectionEntry
@@ -109,6 +113,7 @@ internal fun LibraryScreen(
     var diagnosticEntry by remember { mutableStateOf<CollectionEntry?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
+    var showSortDialog by remember { mutableStateOf(false) }
     // Box view is the default when browsing a specific container; grid otherwise.
     var boxView by remember(activeContainer) { mutableStateOf(activeContainer != null) }
 
@@ -153,6 +158,10 @@ internal fun LibraryScreen(
                             DropdownMenuItem(text = { Text("Refresh") }, onClick = { menuOpen = false; viewModel.refresh() })
                             if (state.entries.any { it.comic == null }) {
                                 DropdownMenuItem(text = { Text("Remove all unresolved") }, onClick = { menuOpen = false; viewModel.removeAllUnresolved() })
+                            }
+                            DropdownMenuItem(text = { Text("Sort entries…") }, onClick = { menuOpen = false; showSortDialog = true })
+                            if (activeContainer != null && state.userSortSpec != null) {
+                                DropdownMenuItem(text = { Text("Save order") }, onClick = { menuOpen = false; viewModel.saveEntryOrder(activeContainer.id) })
                             }
                             HorizontalDivider()
                             DropdownMenuItem(text = { Text("Settings…") }, onClick = { menuOpen = false; showSettings = true })
@@ -300,6 +309,14 @@ internal fun LibraryScreen(
     if (showLogs) {
         val logEntries by AppLogger.flow.collectAsState()
         LogViewerDialog(entries = logEntries, onDismiss = { showLogs = false })
+    }
+
+    if (showSortDialog) {
+        SortDialog(
+            current = state.userSortSpec,
+            onApply = { spec -> viewModel.applyUserSort(spec); showSortDialog = false },
+            onDismiss = { showSortDialog = false },
+        )
     }
 }
 
@@ -549,6 +566,86 @@ private fun LogViewerDialog(entries: List<AppLogger.LogEntry>, onDismiss: () -> 
             }
         },
     )
+}
+
+// ── Entry sort dialog (FEAT-26b) ──────────────────────────────────────────────
+
+@Composable
+private fun SortDialog(
+    current: EntrySortSpec?,
+    onApply: (EntrySortSpec?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var levels by remember(current) {
+        mutableStateOf(current?.levels?.toMutableList() ?: mutableListOf())
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sort entries") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (levels.isEmpty()) {
+                    Text(
+                        "No custom sort active. Using default order.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                levels.forEachIndexed { i, level ->
+                    SortLevelRow(
+                        level = level,
+                        label = if (i == 0) "Sort by" else "Then by",
+                        onUpdate = { newLevel -> levels = levels.toMutableList().also { it[i] = newLevel } },
+                        onRemove = { levels = levels.toMutableList().also { it.removeAt(i) } },
+                    )
+                }
+                if (levels.size < 3) {
+                    TextButton(
+                        onClick = { levels = levels.toMutableList().also { it.add(EntrySortLevel(EntrySortField.TITLE)) } },
+                    ) { Text("+ Add level") }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = { onApply(null) }) { Text("Clear") }
+                TextButton(onClick = { onApply(EntrySortSpec(levels).takeIf { it.levels.isNotEmpty() }) }) { Text("Apply") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SortLevelRow(
+    level: EntrySortLevel,
+    label: String,
+    onUpdate: (EntrySortLevel) -> Unit,
+    onRemove: () -> Unit,
+) {
+    var fieldOpen by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(44.dp))
+        Box(Modifier.weight(1f)) {
+            TextButton(onClick = { fieldOpen = true }) { Text(level.field.label) }
+            DropdownMenu(expanded = fieldOpen, onDismissRequest = { fieldOpen = false }) {
+                EntrySortField.entries.forEach { field ->
+                    DropdownMenuItem(
+                        text = { Text(field.label) },
+                        onClick = { fieldOpen = false; onUpdate(level.copy(field = field)) },
+                    )
+                }
+            }
+        }
+        TextButton(onClick = { onUpdate(level.copy(ascending = !level.ascending)) }) {
+            Text(if (level.ascending) "↑ Asc" else "↓ Desc")
+        }
+        TextButton(onClick = onRemove) { Text("✕") }
+    }
 }
 
 @Composable

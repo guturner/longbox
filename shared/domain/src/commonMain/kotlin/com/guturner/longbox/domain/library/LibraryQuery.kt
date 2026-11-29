@@ -54,6 +54,59 @@ data class LibraryFilter(
     }
 }
 
+enum class EntrySortField(val label: String) {
+    TITLE("Title"),
+    ISSUE_NUMBER("Issue Number"),
+    WRITER("Writer"),
+    ARTIST("Artist"),
+    EVENT("Event / Arc"),
+    PUBLISHER("Publisher"),
+    COVER("Cover"),
+    RELEASE_DATE("Release Date"),
+    COVER_DATE("Cover Date"),
+}
+
+data class EntrySortLevel(val field: EntrySortField, val ascending: Boolean = true)
+
+/** Up to 3 explicit sort levels, applied left-to-right as tie-breakers. */
+data class EntrySortSpec(val levels: List<EntrySortLevel> = emptyList()) {
+    fun comparator(): Comparator<CollectionEntry>? {
+        if (levels.isEmpty()) return null
+        var comp: Comparator<CollectionEntry>? = null
+        for (level in levels) {
+            val c = level.field.entryComparator(level.ascending)
+            comp = if (comp == null) c else comp.then(c)
+        }
+        return comp
+    }
+}
+
+private fun <T : Comparable<T>> nullsLastComparator(extract: (CollectionEntry) -> T?): Comparator<CollectionEntry> =
+    Comparator { a, b ->
+        val av = extract(a); val bv = extract(b)
+        when {
+            av == null && bv == null -> 0
+            av == null -> 1
+            bv == null -> -1
+            else -> av.compareTo(bv)
+        }
+    }
+
+private fun EntrySortField.entryComparator(ascending: Boolean): Comparator<CollectionEntry> {
+    val base: Comparator<CollectionEntry> = when (this) {
+        EntrySortField.TITLE -> nullsLastComparator { it.comic?.series?.sortName?.lowercase() }
+        EntrySortField.ISSUE_NUMBER -> nullsLastComparator { it.comic?.number }
+        EntrySortField.WRITER -> nullsLastComparator { it.comic?.writers?.firstOrNull()?.name?.lowercase() }
+        EntrySortField.ARTIST -> nullsLastComparator { it.comic?.artists?.firstOrNull()?.name?.lowercase() }
+        EntrySortField.EVENT -> nullsLastComparator { it.comic?.storyArcs?.firstOrNull()?.name?.lowercase() }
+        EntrySortField.PUBLISHER -> nullsLastComparator { it.comic?.publisher?.name?.lowercase() }
+        EntrySortField.COVER -> nullsLastComparator { it.comic?.coverA?.name?.lowercase() }
+        EntrySortField.RELEASE_DATE -> nullsLastComparator { it.comic?.storeDate }
+        EntrySortField.COVER_DATE -> nullsLastComparator { it.comic?.coverDate }
+    }
+    return if (ascending) base else base.reversed()
+}
+
 enum class LibrarySort {
     /** Grouped by series (sort name, then start year), then issue number. The default. */
     SERIES_THEN_ISSUE,

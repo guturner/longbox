@@ -72,6 +72,18 @@ class ContainerService(
             )
     }
 
+    suspend fun reorderEntries(userId: UUID, containerId: String, entryIds: List<String>): Outcome<Unit> {
+        val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
+            ?: return Outcome.Failure(DomainError.NotFound)
+        val ids = entryIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
+        if (ids.size != entryIds.size) return Outcome.Failure(DomainError.Unexpected("invalid entry id in list"))
+        return runCatching { store.reorderEntries(userId, cId, ids) }
+            .fold(
+                onSuccess = { Outcome.Success(Unit) },
+                onFailure = { Outcome.Failure(DomainError.Unexpected(it.message ?: "reorderEntries failed")) },
+            )
+    }
+
     suspend fun updateLabel(userId: UUID, containerId: String, label: ContainerLabel?): Outcome<Container> {
         val id = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Outcome.Failure(DomainError.NotFound)

@@ -9,6 +9,7 @@ import com.guturner.longbox.contract.CreateContainerRequest
 import com.guturner.longbox.contract.MoveToContainerRequest
 import com.guturner.longbox.contract.RenameContainerRequest
 import com.guturner.longbox.contract.ReorderContainersRequest
+import com.guturner.longbox.contract.ReorderEntriesRequest
 import com.guturner.longbox.contract.UpdateContainerLabelRequest
 import com.guturner.longbox.data.local.CachedContainers
 import com.guturner.longbox.data.local.KeyValueStore
@@ -178,6 +179,19 @@ class OfflineFirstContainerRepository(
             url.takeFrom("$API_V1/containers/order")
             contentType(ContentType.Application.Json)
             setBody(ReorderContainersRequest(orderedIds.map { it.value }))
+        }
+        return when (result) {
+            is Outcome.Success -> Outcome.Success(Unit)
+            is Outcome.Failure -> result
+        }
+    }
+
+    override suspend fun reorderEntries(containerId: ContainerId, orderedEntryIds: List<EntryId>): Outcome<Unit> {
+        val result = api.send {
+            method = HttpMethod.Put
+            url.takeFrom("$API_V1/containers/${containerId.value}/entries/order")
+            contentType(ContentType.Application.Json)
+            setBody(ReorderEntriesRequest(orderedEntryIds.map { it.value }))
         }
         return when (result) {
             is Outcome.Success -> Outcome.Success(Unit)

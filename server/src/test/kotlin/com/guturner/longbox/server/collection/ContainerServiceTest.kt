@@ -64,6 +64,8 @@ class ContainerServiceTest {
             return updated
         }
 
+        override suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>) {}
+
         override suspend fun reorder(userId: UUID, containerIds: List<UUID>) {
             containerIds.forEachIndexed { index, id ->
                 containers[id] = containers[id]?.copy(sortOrder = index + 1) ?: return
