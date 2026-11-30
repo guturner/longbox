@@ -610,8 +610,9 @@ private fun ContainerLabelDialog(
             runCatching { Res.readBytes(logoResourcePath(selectedLogo!!)) }.getOrNull()
         } else null
     }
-    val qr by produceState<ImageBitmap?>(null, deepLink, logoBytes) {
-        value = withContext(Dispatchers.Default) { platform.generateQrCode(deepLink, 512, logoBytes) }
+    val qr by produceState<ImageBitmap?>(null, deepLink, logoBytes, labelText, textPosition) {
+        val centerText = if (logoBytes != null && textPosition != LabelTextPosition.NONE && labelText.isNotEmpty()) labelText else null
+        value = withContext(Dispatchers.Default) { platform.generateQrCode(deepLink, 512, logoBytes, centerText) }
     }
 
     AlertDialog(
@@ -730,25 +731,11 @@ private fun ContainerLabelDialog(
                                 .padding(8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (showInQr && selectedLogo != null &&
-                                    textPosition == LabelTextPosition.ABOVE && labelText.isNotEmpty()
-                                ) {
-                                    Text(labelText, style = MaterialTheme.typography.labelSmall, color = Color.Black)
-                                    Spacer(Modifier.height(4.dp))
-                                }
-                                Image(
-                                    bitmap = qr!!,
-                                    contentDescription = "QR code for ${container.name}",
-                                    modifier = Modifier.size(180.dp),
-                                )
-                                if (showInQr && selectedLogo != null &&
-                                    textPosition == LabelTextPosition.BELOW && labelText.isNotEmpty()
-                                ) {
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(labelText, style = MaterialTheme.typography.labelSmall, color = Color.Black)
-                                }
-                            }
+                            Image(
+                                bitmap = qr!!,
+                                contentDescription = "QR code for ${container.name}",
+                                modifier = Modifier.size(180.dp),
+                            )
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(

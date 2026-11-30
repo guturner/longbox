@@ -17,12 +17,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -84,6 +86,10 @@ internal fun BoxBrowseContent(
     onRemove: ((EntryId) -> Unit)? = null,
     onOpenDiagnostics: ((CollectionEntry) -> Unit)? = null,
     pendingEntryIds: Set<EntryId> = emptySet(),
+    isSelectionMode: Boolean = false,
+    selectedEntryIds: List<EntryId> = emptyList(),
+    onEnterSelection: ((EntryId) -> Unit)? = null,
+    onToggleSelection: ((EntryId) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (entries.isEmpty()) return
@@ -149,11 +155,18 @@ internal fun BoxBrowseContent(
                     }
                     .combinedClickable(
                         onClick = {
-                            val comic = entry.comic
-                            if (comic != null) onOpenComic(comic.id)
-                            else if (!entry.isQueuedOnDevice) onOpenDiagnostics?.invoke(entry)
+                            if (isSelectionMode) {
+                                onToggleSelection?.invoke(entry.id)
+                            } else {
+                                val comic = entry.comic
+                                if (comic != null) onOpenComic(comic.id)
+                                else if (!entry.isQueuedOnDevice) onOpenDiagnostics?.invoke(entry)
+                            }
                         },
-                        onLongClick = { onMoveEntry(entry.id) },
+                        onLongClick = {
+                            if (isSelectionMode) onToggleSelection?.invoke(entry.id)
+                            else onEnterSelection?.invoke(entry.id) ?: onMoveEntry(entry.id)
+                        },
                     ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
             ) {
@@ -189,12 +202,36 @@ internal fun BoxBrowseContent(
                         entry.state == EntryState.PENDING -> PendingCover("Still Processing", colorKey)
                         else -> PendingCover("Still Processing", colorKey, spinning = false)
                     }
-                    if (entry.comic == null) {
+                    if (!isSelectionMode && entry.comic == null) {
                         onRemove?.let { remove ->
                             TextButton(
                                 onClick = { remove(entry.id) },
                                 modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
                             ) { Text("Remove") }
+                        }
+                    }
+                    if (isSelectionMode) {
+                        val selIdx = selectedEntryIds.indexOf(entry.id)
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selIdx >= 0) MaterialTheme.colorScheme.primary
+                                    else Color.White.copy(alpha = 0.7f),
+                                )
+                                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selIdx >= 0) {
+                                Text(
+                                    "${selIdx + 1}",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
                         }
                     }
                 }

@@ -262,6 +262,10 @@ internal fun LibraryScreen(
                     onRemove = { viewModel.remove(it) },
                     onOpenDiagnostics = { entry -> diagnosticEntry = entry },
                     pendingEntryIds = state.pendingMoveEntries,
+                    isSelectionMode = state.isInSelectionMode,
+                    selectedEntryIds = state.selectedEntries,
+                    onEnterSelection = { viewModel.enterSelectionMode(it) },
+                    onToggleSelection = { viewModel.toggleSelection(it) },
                     modifier = Modifier.weight(1f),
                 )
             } else {

@@ -92,27 +92,42 @@ fun main() {
                 }
                 override val scanner: ScannerContent? = null
                 override val supportsQrCode: Boolean = true
-                override fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray?): ImageBitmap? = runCatching {
+                override fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray?, centerText: String?): ImageBitmap? = runCatching {
                     val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H)
                     val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
                     val img = BufferedImage(sizePx, sizePx, BufferedImage.TYPE_INT_RGB)
                     for (x in 0 until sizePx) for (y in 0 until sizePx) {
                         img.setRGB(x, y, if (bits[x, y]) Color.BLACK.rgb else Color.WHITE.rgb)
                     }
-                    if (logoBytes != null) {
-                        val logoImg = ImageIO.read(ByteArrayInputStream(logoBytes))
-                        if (logoImg != null) {
-                            val logoSize = (sizePx * 0.20).toInt()
-                            val padSize = logoSize + (sizePx * 0.04).toInt()
-                            val g = img.createGraphics()
-                            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
-                            g.color = Color.WHITE
-                            val padOffset = (sizePx - padSize) / 2
-                            g.fillRect(padOffset, padOffset, padSize, padSize)
-                            val logoOffset = (sizePx - logoSize) / 2
-                            g.drawImage(logoImg, logoOffset, logoOffset, logoSize, logoSize, null)
-                            g.dispose()
+                    if (logoBytes != null || centerText != null) {
+                        val g = img.createGraphics()
+                        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+                        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+                        val fontSize = (sizePx * 0.052).toInt()
+                        g.font = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, fontSize)
+                        val fm = g.fontMetrics
+                        val logoSize = (sizePx * 0.18).toInt()
+                        val padding = (sizePx * 0.03).toInt()
+                        val textLineH = if (centerText != null) fm.height else 0
+                        val padW = logoSize + padding * 2
+                        val padH = logoSize + padding * 2 + (if (centerText != null) padding + textLineH else 0)
+                        val padLeft = (sizePx - padW) / 2
+                        val padTop = (sizePx - padH) / 2
+                        g.color = Color.WHITE
+                        g.fillRect(padLeft, padTop, padW, padH)
+                        if (logoBytes != null) {
+                            val logoImg = ImageIO.read(ByteArrayInputStream(logoBytes))
+                            if (logoImg != null) {
+                                g.drawImage(logoImg, (sizePx - logoSize) / 2, padTop + padding, logoSize, logoSize, null)
+                            }
                         }
+                        if (centerText != null) {
+                            val textX = (sizePx - fm.stringWidth(centerText)) / 2
+                            val textY = padTop + padding + logoSize + padding + fm.ascent
+                            g.color = Color.BLACK
+                            g.drawString(centerText, textX, textY)
+                        }
+                        g.dispose()
                     }
                     img.toComposeImageBitmap()
                 }.getOrNull()

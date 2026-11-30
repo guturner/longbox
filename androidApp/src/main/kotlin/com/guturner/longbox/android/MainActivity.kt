@@ -56,28 +56,44 @@ class MainActivity : ComponentActivity() {
             override val scanner: ScannerContent = CameraBarcodeScanner
             override val isCompactLayout: Boolean = true
             override val supportsQrCode: Boolean = true
-            override fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray?): ImageBitmap? = runCatching {
+            override fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray?, centerText: String?): ImageBitmap? = runCatching {
                 val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H)
                 val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
                 val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
                 for (x in 0 until sizePx) for (y in 0 until sizePx) {
                     bmp.setPixel(x, y, if (bits[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
                 }
-                if (logoBytes != null) {
-                    val logoBmp = android.graphics.BitmapFactory.decodeByteArray(logoBytes, 0, logoBytes.size)
-                    if (logoBmp != null) {
-                        val logoSize = (sizePx * 0.20f).toInt()
-                        val padSize = logoSize + (sizePx * 0.04f).toInt()
-                        val canvas = android.graphics.Canvas(bmp)
-                        val paint = android.graphics.Paint()
-                        paint.color = android.graphics.Color.WHITE
-                        val padOffset = (sizePx - padSize) / 2f
-                        canvas.drawRect(padOffset, padOffset, padOffset + padSize, padOffset + padSize, paint)
-                        val scaled = Bitmap.createScaledBitmap(logoBmp, logoSize, logoSize, true)
-                        val logoOffset = (sizePx - logoSize) / 2f
-                        canvas.drawBitmap(scaled, logoOffset, logoOffset, null)
-                        scaled.recycle()
-                        logoBmp.recycle()
+                if (logoBytes != null || centerText != null) {
+                    val canvas = android.graphics.Canvas(bmp)
+                    val whitePaint = android.graphics.Paint().apply { color = android.graphics.Color.WHITE }
+                    val textPaint = android.graphics.Paint().apply {
+                        color = android.graphics.Color.BLACK
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        textSize = sizePx * 0.052f
+                        isAntiAlias = true
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    }
+                    val logoSize = (sizePx * 0.18f).toInt()
+                    val padding = (sizePx * 0.03f).toInt()
+                    val fm = textPaint.fontMetrics
+                    val textLineH = if (centerText != null) (fm.descent - fm.ascent).toInt() else 0
+                    val padW = logoSize + padding * 2
+                    val padH = logoSize + padding * 2 + (if (centerText != null) padding + textLineH else 0)
+                    val padLeft = (sizePx - padW) / 2f
+                    val padTop = (sizePx - padH) / 2f
+                    canvas.drawRect(padLeft, padTop, padLeft + padW, padTop + padH, whitePaint)
+                    if (logoBytes != null) {
+                        val logoBmp = android.graphics.BitmapFactory.decodeByteArray(logoBytes, 0, logoBytes.size)
+                        if (logoBmp != null) {
+                            val scaled = Bitmap.createScaledBitmap(logoBmp, logoSize, logoSize, true)
+                            canvas.drawBitmap(scaled, (sizePx - logoSize) / 2f, padTop + padding, null)
+                            scaled.recycle()
+                            logoBmp.recycle()
+                        }
+                    }
+                    if (centerText != null) {
+                        val textBaseline = padTop + padding + logoSize + padding - fm.ascent
+                        canvas.drawText(centerText, sizePx / 2f, textBaseline, textPaint)
                     }
                 }
                 bmp.asImageBitmap()

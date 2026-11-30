@@ -21,10 +21,10 @@ interface PlatformServices {
     /**
      * Renders [content] as a QR code at [sizePx]×[sizePx] using Error Correction Level H.
      * If [logoBytes] is provided (PNG/WebP raw bytes), the logo is composited into the center
-     * of the QR code (≤20% of width, fully opaque white padding behind it).
-     * Returns null on platforms without a QR generator (e.g. web).
+     * white area of the QR code. If [centerText] is also provided it is drawn below the logo
+     * inside the same white area. Returns null on platforms without a QR generator (e.g. web).
      */
-    fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray? = null): ImageBitmap? = null
+    fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray? = null, centerText: String? = null): ImageBitmap? = null
 
     /** True on mobile (Android) where screen real estate is limited. Desktop/Web are false. */
     val isCompactLayout: Boolean get() = false
