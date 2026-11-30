@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,8 +102,18 @@ internal fun BoxBrowseContent(
         label = "peek-fast-scroll",
     )
 
-    LaunchedEffect(current) {
-        peekListState.animateScrollToItem(current.coerceAtLeast(0))
+    // Keep the active thumbnail centred in the peek strip.
+    // animateScrollToItem only brings the item to the viewport's leading edge, so we use
+    // animateScrollBy to scroll exactly to current * itemStep (which centres the item when
+    // combined with the equal leading/trailing peekCenterPadding).
+    LaunchedEffect(current, peekRowWidth) {
+        if (peekRowWidth <= 0) return@LaunchedEffect
+        val itemStep = with(density) { (PEEK_COVER_WIDTH_DP.dp + 4.dp).toPx() }
+        val targetScroll = current.coerceAtLeast(0) * itemStep
+        val currentScroll = peekListState.firstVisibleItemIndex.toFloat() * itemStep +
+            peekListState.firstVisibleItemScrollOffset.toFloat()
+        val delta = targetScroll - currentScroll
+        if (kotlin.math.abs(delta) > 0.5f) peekListState.animateScrollBy(delta)
     }
 
     Column(modifier.fillMaxSize()) {

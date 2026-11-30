@@ -3,7 +3,6 @@ package com.guturner.longbox.ui.library
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +19,13 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -35,7 +35,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.LargeFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,7 +69,6 @@ import com.guturner.longbox.domain.library.EntrySortField
 import com.guturner.longbox.domain.library.EntrySortLevel
 import com.guturner.longbox.domain.library.EntrySortSpec
 import com.guturner.longbox.domain.library.Facet
-import com.guturner.longbox.domain.library.LibrarySort
 import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.ComicId
 import com.guturner.longbox.domain.model.Container
@@ -115,10 +113,19 @@ internal fun LibraryScreen(
     val snackbar = remember { SnackbarHostState() }
     var openFacet by remember { mutableStateOf<FacetKind?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var filterOpen by remember { mutableStateOf(false) }
     var moveSheetEntry by remember { mutableStateOf<EntryId?>(null) }
     var showMultiMoveSheet by remember { mutableStateOf(false) }
     var diagnosticEntry by remember { mutableStateOf<CollectionEntry?>(null) }
     var showSortDialog by remember { mutableStateOf(false) }
+    val selectedCounts = mapOf(
+        FacetKind.SERIES to state.query.filter.seriesIds.size,
+        FacetKind.WRITER to state.query.filter.writerIds.size,
+        FacetKind.ARTIST to state.query.filter.artistIds.size,
+        FacetKind.EVENT to state.query.filter.storyArcIds.size,
+        FacetKind.PUBLISHER to state.query.filter.publisherIds.size,
+    )
+    val hasActiveFilters = !state.query.filter.isEmpty
     // Box view is the default when browsing a specific container; grid otherwise.
     var boxView by remember(activeContainer) { mutableStateOf(activeContainer != null) }
 
@@ -151,6 +158,36 @@ internal fun LibraryScreen(
                                 )
                             }
                         }
+                        // Sort button
+                        IconButton(onClick = { showSortDialog = true }) {
+                            Icon(Icons.Filled.Sort, contentDescription = "Sort")
+                        }
+                        // Filter button with dropdown
+                        Box {
+                            IconButton(onClick = { filterOpen = true }) {
+                                Icon(Icons.Filled.FilterList, contentDescription = "Filter")
+                            }
+                            if (hasActiveFilters) {
+                                Badge(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp)) {}
+                            }
+                            DropdownMenu(expanded = filterOpen, onDismissRequest = { filterOpen = false }) {
+                                FacetKind.entries.forEach { kind ->
+                                    val count = selectedCounts[kind] ?: 0
+                                    DropdownMenuItem(
+                                        text = { Text(if (count > 0) "${kind.label} ($count)" else kind.label) },
+                                        onClick = { filterOpen = false; openFacet = kind },
+                                    )
+                                }
+                                if (hasActiveFilters) {
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Clear all") },
+                                        onClick = { filterOpen = false; viewModel.clearFilters() },
+                                    )
+                                }
+                            }
+                        }
+                        // Hamburger menu (operational actions only)
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(Icons.Filled.Menu, contentDescription = "Menu")
                         }
@@ -161,7 +198,6 @@ internal fun LibraryScreen(
                             if (state.entries.any { it.comic == null }) {
                                 DropdownMenuItem(text = { Text("Remove all unresolved") }, onClick = { menuOpen = false; viewModel.removeAllUnresolved() })
                             }
-                            DropdownMenuItem(text = { Text("Sort entries…") }, onClick = { menuOpen = false; showSortDialog = true })
                             if (activeContainer != null && state.userSortSpec != null) {
                                 DropdownMenuItem(text = { Text("Save order") }, onClick = { menuOpen = false; viewModel.saveEntryOrder(activeContainer.id) })
                             }
@@ -191,20 +227,6 @@ internal fun LibraryScreen(
                 placeholder = { Text("Search title, creator, event") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-
-            FilterRow(
-                selectedCounts = mapOf(
-                    FacetKind.SERIES to state.query.filter.seriesIds.size,
-                    FacetKind.WRITER to state.query.filter.writerIds.size,
-                    FacetKind.ARTIST to state.query.filter.artistIds.size,
-                    FacetKind.EVENT to state.query.filter.storyArcIds.size,
-                    FacetKind.PUBLISHER to state.query.filter.publisherIds.size,
-                ),
-                sort = state.query.sort,
-                onOpen = { openFacet = it },
-                onSort = viewModel::setSort,
-                onClear = viewModel::clearFilters.takeIf { !state.query.filter.isEmpty },
             )
 
             state.syncBanner?.let { banner ->
@@ -347,45 +369,6 @@ internal fun LibraryScreen(
         )
     }
 }
-
-@Composable
-private fun FilterRow(
-    selectedCounts: Map<FacetKind, Int>,
-    sort: LibrarySort,
-    onOpen: (FacetKind) -> Unit,
-    onSort: (LibrarySort) -> Unit,
-    onClear: (() -> Unit)?,
-) {
-    var sortOpen by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FacetKind.entries.forEach { kind ->
-            val count = selectedCounts[kind] ?: 0
-            FilterChip(
-                selected = count > 0,
-                onClick = { onOpen(kind) },
-                label = { Text(if (count > 0) "${kind.label} ($count)" else kind.label) },
-            )
-        }
-        onClear?.let { TextButton(onClick = it) { Text("Clear") } }
-        Spacer(Modifier.width(8.dp))
-        TextButton(onClick = { sortOpen = true }) { Text("Sort: ${sort.label}") }
-        DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
-            LibrarySort.entries.forEach { option ->
-                DropdownMenuItem(text = { Text(option.label) }, onClick = { sortOpen = false; onSort(option) })
-            }
-        }
-    }
-}
-
-private val LibrarySort.label: String
-    get() = when (this) {
-        LibrarySort.SERIES_THEN_ISSUE -> "Title & issue #"
-        LibrarySort.RELEASE_DATE_NEWEST -> "Release date"
-        LibrarySort.RECENTLY_ADDED -> "Recently added"
-    }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
