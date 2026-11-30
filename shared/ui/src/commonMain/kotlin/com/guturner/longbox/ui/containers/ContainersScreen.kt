@@ -142,7 +142,8 @@ internal fun ContainersScreen(
     val platform = LocalPlatform.current
     // Drag-and-drop state
     var dragInfo by remember { mutableStateOf<DragInfo?>(null) }
-    val tilePositions = remember { mutableStateMapOf<ContainerId, Rect>() }
+    // Key: (shelfIndex, slotIndex) — tracks all slots including empty ones for snap-to-grid.
+    val slotPositions = remember { mutableStateMapOf<Pair<Int, Int>, Rect>() }
     var rootOffset by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(state.message) {
@@ -233,6 +234,7 @@ internal fun ContainersScreen(
                             item(key = "shelf-$shelfIndex") {
                                 ShelfRow(
                                     containers = containersOnShelf,
+                                    shelfIndex = shelfIndex,
                                     globalOffset = globalOffset,
                                     totalCount = state.containers.size,
                                     shelfColor = rainbowFor(shelfIndex),
@@ -249,18 +251,22 @@ internal fun ContainersScreen(
                                     onDragUpdate = { globalPos ->
                                         dragInfo = dragInfo?.copy(currentGlobalOffset = globalPos)
                                     },
-                                    onDragEnd = { globalPos ->
-                                        val maxBottom = tilePositions.values.maxOfOrNull { it.bottom } ?: 0f
-                                        if (globalPos.y > maxBottom) {
+                                    onDragEnd = { _ ->
+                                        val snappedSlot = computeNearestSlot(dragInfo!!.currentGlobalOffset, slotPositions)
+                                        if (snappedSlot == null) {
                                             viewModel.moveContainerToNewShelf(dragInfo!!.containerId)
                                         } else {
-                                            val target = computeDropTarget(globalPos, tilePositions, state.containers)
-                                            viewModel.moveContainerToIndex(dragInfo!!.containerId, target)
+                                            val (si, slotIdx) = snappedSlot
+                                            val flatIndex = (shelves.take(si).sumOf { it.size } + slotIdx)
+                                                .coerceIn(0, state.containers.lastIndex)
+                                            viewModel.moveContainerToIndex(dragInfo!!.containerId, flatIndex)
                                         }
                                         dragInfo = null
                                     },
                                     onDragCancel = { dragInfo = null },
-                                    tilePositions = tilePositions,
+                                    onSlotPositioned = { slotIndex, rect ->
+                                        slotPositions[Pair(shelfIndex, slotIndex)] = rect
+                                    },
                                 )
                             }
                         }
@@ -286,9 +292,14 @@ internal fun ContainersScreen(
                 }
             }
 
-            // Ghost tile: rendered on top of everything during drag
+            // Ghost tile: snaps to the nearest grid slot during drag.
             dragInfo?.let { drag ->
-                val localOffset = drag.currentGlobalOffset - rootOffset
+                val nearestSlot = computeNearestSlot(drag.currentGlobalOffset, slotPositions)
+                val snapCenter = nearestSlot
+                    ?.let { slotPositions[it] }
+                    ?.let { r -> Offset(r.left + r.width / 2f, r.top + r.height / 2f) }
+                    ?: drag.currentGlobalOffset
+                val localOffset = snapCenter - rootOffset
                 Box(
                     Modifier
                         .offset { IntOffset(localOffset.x.toInt() - GHOST_HALF_WIDTH, localOffset.y.toInt() - GHOST_HALF_HEIGHT) }
@@ -378,30 +389,29 @@ private data class DragInfo(
 private const val GHOST_HALF_WIDTH = 55  // 110dp / 2
 private const val GHOST_HALF_HEIGHT = 80 // 160dp / 2
 
-/** Determines the target flat index from the drop position using recorded tile bounds. */
-private fun computeDropTarget(
+/**
+ * Returns the `(shelfIndex, slotIndex)` of the nearest grid slot to [dropGlobal],
+ * or null if the pointer is below all slots (drop zone → new shelf).
+ */
+private fun computeNearestSlot(
     dropGlobal: Offset,
-    tilePositions: Map<ContainerId, Rect>,
-    containers: List<Container>,
-): Int {
-    if (tilePositions.isEmpty()) return containers.lastIndex
-    // If dropped below all tiles (into the drop zone), send to end of list
-    val maxBottom = tilePositions.values.maxOfOrNull { it.bottom } ?: 0f
-    if (dropGlobal.y > maxBottom) return containers.lastIndex
-    // Find the tile whose centre is closest horizontally + vertically to drop point
-    var bestIndex = containers.lastIndex
+    slotPositions: Map<Pair<Int, Int>, Rect>,
+): Pair<Int, Int>? {
+    if (slotPositions.isEmpty()) return null
+    val maxBottom = slotPositions.values.maxOfOrNull { it.bottom } ?: 0f
+    if (dropGlobal.y > maxBottom) return null
+    var best: Pair<Int, Int>? = null
     var bestDist = Float.MAX_VALUE
-    containers.forEachIndexed { index, container ->
-        val rect = tilePositions[container.id] ?: return@forEachIndexed
+    for ((key, rect) in slotPositions) {
         val cx = rect.left + rect.width / 2f
         val cy = rect.top + rect.height / 2f
         val dist = (cx - dropGlobal.x) * (cx - dropGlobal.x) + (cy - dropGlobal.y) * (cy - dropGlobal.y)
         if (dist < bestDist) {
             bestDist = dist
-            bestIndex = index
+            best = key
         }
     }
-    return bestIndex
+    return best
 }
 
 /**
@@ -411,6 +421,7 @@ private fun computeDropTarget(
 @Composable
 private fun ShelfRow(
     containers: List<Container>,
+    shelfIndex: Int,
     globalOffset: Int,
     totalCount: Int,
     shelfColor: Color,
@@ -425,7 +436,7 @@ private fun ShelfRow(
     onDragUpdate: (Offset) -> Unit,
     onDragEnd: (Offset) -> Unit,
     onDragCancel: () -> Unit,
-    tilePositions: MutableMap<ContainerId, Rect>,
+    onSlotPositioned: (slotIndex: Int, rect: Rect) -> Unit,
 ) {
     Box(Modifier.fillMaxWidth().background(shelfColor)) {
         Row(
@@ -436,24 +447,36 @@ private fun ShelfRow(
                 .height(SHELF_TILE_HEIGHT),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            containers.forEachIndexed { localIndex, container ->
-                val globalIndex = globalOffset + localIndex
-                val isDragging = draggingId == container.id
-                ShelfContainerTile(
-                    container = container,
-                    isDragging = isDragging,
-                    onClick = { onContainerClick(container) },
-                    onRename = { onRename(container) },
-                    onLabel = { onLabel(container) },
-                    onDelete = { onDelete(container) },
-                    onMoveUp = if (globalIndex > 0) { { onMoveUp(container.id) } } else null,
-                    onMoveDown = if (globalIndex < totalCount - 1) { { onMoveDown(container.id) } } else null,
-                    onDragStart = { globalPos -> onDragStart(container.id, globalPos) },
-                    onDragUpdate = onDragUpdate,
-                    onDragEnd = onDragEnd,
-                    onDragCancel = onDragCancel,
-                    onPositioned = { rect -> tilePositions[container.id] = rect },
-                )
+            repeat(CONTAINERS_PER_SHELF) { slotIndex ->
+                val globalIndex = globalOffset + slotIndex
+                val container = containers.getOrNull(slotIndex)
+                if (container != null) {
+                    ShelfContainerTile(
+                        container = container,
+                        isDragging = draggingId == container.id,
+                        onClick = { onContainerClick(container) },
+                        onRename = { onRename(container) },
+                        onLabel = { onLabel(container) },
+                        onDelete = { onDelete(container) },
+                        onMoveUp = if (globalIndex > 0) { { onMoveUp(container.id) } } else null,
+                        onMoveDown = if (globalIndex < totalCount - 1) { { onMoveDown(container.id) } } else null,
+                        onDragStart = { globalPos -> onDragStart(container.id, globalPos) },
+                        onDragUpdate = onDragUpdate,
+                        onDragEnd = onDragEnd,
+                        onDragCancel = onDragCancel,
+                        onPositioned = { rect -> onSlotPositioned(slotIndex, rect) },
+                    )
+                } else {
+                    // Empty slot: invisible placeholder; still tracked for snap-to-grid.
+                    Box(
+                        Modifier
+                            .width(110.dp)
+                            .fillMaxHeight()
+                            .onGloballyPositioned { coords ->
+                                onSlotPositioned(slotIndex, coords.boundsInWindow())
+                            },
+                    )
+                }
             }
         }
         // "Shelf board" — a dark strip at the bottom to give a physical shelf feel.
