@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -22,10 +23,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
@@ -56,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -182,7 +186,12 @@ internal fun LibraryScreen(
             }
         },
         floatingActionButton = {
-            if (onScan != null) ExtendedFloatingActionButton(onClick = onScan) { Text("Scan") }
+            when {
+                state.isInSelectionMode -> ExtendedFloatingActionButton(
+                    onClick = { showMultiMoveSheet = true },
+                ) { Text("Move ${state.selectedEntries.size}") }
+                onScan != null -> ExtendedFloatingActionButton(onClick = onScan) { Text("Scan") }
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -262,7 +271,8 @@ internal fun LibraryScreen(
                                 if (state.isInSelectionMode) viewModel.toggleSelection(entry.id)
                                 else viewModel.enterSelectionMode(entry.id)
                             },
-                            isSelected = entry.id in state.selectedEntries,
+                            selectionIndex = state.selectedEntries.indexOf(entry.id),
+                            isSelectionMode = state.isInSelectionMode,
                             isPendingMove = entry.id in state.pendingMoveEntries,
                             onDismiss = if (!state.isInSelectionMode && entry.comic == null) { { viewModel.remove(entry.id) } } else null,
                             onOpenDiagnostics = if (!state.isInSelectionMode && entry.comic == null && !entry.isQueuedOnDevice) {
@@ -277,19 +287,16 @@ internal fun LibraryScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "${state.selectedEntries.size} selected",
-                        style = MaterialTheme.typography.bodyMedium,
+                        "${state.selectedEntries.size} selected — tap Move to continue",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = viewModel::clearSelection) { Text("Cancel") }
-                    TextButton(
-                        onClick = { showMultiMoveSheet = true },
-                        enabled = state.selectedEntries.isNotEmpty(),
-                    ) { Text("Move") }
                 }
             }
 
@@ -412,19 +419,26 @@ private fun LibraryTile(
     entry: CollectionEntry,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    isSelected: Boolean = false,
+    /** -1 = not selected; ≥ 0 = selection order (0-based, shown as N+1) */
+    selectionIndex: Int = -1,
+    isSelectionMode: Boolean = false,
     isPendingMove: Boolean = false,
     onDismiss: (() -> Unit)? = null,
     onOpenDiagnostics: (() -> Unit)? = null,
 ) {
     val comic = entry.comic
     val colorKey = entry.id.value.hashCode()
+    val isSelected = selectionIndex >= 0
     Box {
         Column(
             Modifier
                 .combinedClickable(
                     enabled = true,
-                    onClick = { if (comic != null) onClick() else onOpenDiagnostics?.invoke() },
+                    onClick = {
+                        if (isSelectionMode) onClick()      // always toggle in selection mode
+                        else if (comic != null) onClick()
+                        else onOpenDiagnostics?.invoke()
+                    },
                     onLongClick = onLongClick,
                 )
                 .alpha(if (isPendingMove) 0.35f else 1f),
@@ -458,13 +472,24 @@ private fun LibraryTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        // Selection badge: filled circle with 1-based selection number
         if (isSelected) {
-            Icon(
-                Icons.Filled.CheckCircle,
-                contentDescription = "Selected",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-            )
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "${selectionIndex + 1}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
         }
     }
 }

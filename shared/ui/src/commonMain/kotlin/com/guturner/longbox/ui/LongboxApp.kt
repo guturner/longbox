@@ -138,6 +138,7 @@ private fun SignedInApp(
                     nav.navigate(LibraryRoute)
                 },
                 onOpenReleases = { nav.navigate(ReleasesRoute) },
+                onOpenPullList = { nav.navigate(PullListRoute) },
                 onOpenHelp = { nav.navigate(HelpRoute) },
             )
         }

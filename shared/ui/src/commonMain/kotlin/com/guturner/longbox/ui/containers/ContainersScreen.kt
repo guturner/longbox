@@ -117,6 +117,7 @@ fun ContainersScreen(
     onFilterByContainer: (Container) -> Unit,
     onBrowseAll: () -> Unit = {},
     onOpenReleases: () -> Unit = {},
+    onOpenPullList: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -164,6 +165,7 @@ fun ContainersScreen(
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("Show All Comics") }, onClick = { menuOpen = false; onBrowseAll() })
                             DropdownMenuItem(text = { Text("New Releases") }, onClick = { menuOpen = false; onOpenReleases() })
+                            DropdownMenuItem(text = { Text("Pull List") }, onClick = { menuOpen = false; onOpenPullList() })
                             DropdownMenuItem(text = { Text("Help") }, onClick = { menuOpen = false; onOpenHelp() })
                             platform.onOpenSettings?.let { openSettings ->
                                 HorizontalDivider()
@@ -324,6 +326,9 @@ private fun computeDropTarget(
     containers: List<Container>,
 ): Int {
     if (tilePositions.isEmpty()) return containers.lastIndex
+    // If dropped below all tiles (into the drop zone), send to end of list
+    val maxBottom = tilePositions.values.maxOfOrNull { it.bottom } ?: 0f
+    if (dropGlobal.y > maxBottom) return containers.lastIndex
     // Find the tile whose centre is closest horizontally + vertically to drop point
     var bestIndex = containers.lastIndex
     var bestDist = Float.MAX_VALUE

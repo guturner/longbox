@@ -47,7 +47,7 @@ data class LibraryUiState(
     val message: UiMessage? = null,
     val sync: SyncState = SyncState(serverReachable = false, pendingChanges = 0, lastSyncedAtEpochMillis = null),
     val userSortSpec: EntrySortSpec? = null,
-    val selectedEntries: Set<EntryId> = emptySet(),
+    val selectedEntries: List<EntryId> = emptyList(),
     val pendingMoveEntries: Set<EntryId> = emptySet(),
 ) {
     val isInSelectionMode: Boolean get() = selectedEntries.isNotEmpty()
@@ -78,7 +78,7 @@ class LibraryViewModel(
     private data class Transient(
         val isRefreshing: Boolean = false,
         val message: UiMessage? = null,
-        val selectedEntries: Set<EntryId> = emptySet(),
+        val selectedEntries: List<EntryId> = emptyList(),
         val pendingMoves: Map<EntryId, ContainerId> = emptyMap(),
     )
 
@@ -190,24 +190,26 @@ class LibraryViewModel(
 
     // ── Multi-select ─────────────────────────────────────────────────────────
 
-    fun enterSelectionMode(id: EntryId) = transient.update { it.copy(selectedEntries = setOf(id)) }
+    fun enterSelectionMode(id: EntryId) = transient.update { it.copy(selectedEntries = listOf(id)) }
 
     fun toggleSelection(id: EntryId) = transient.update {
-        it.copy(selectedEntries = if (id in it.selectedEntries) it.selectedEntries - id else it.selectedEntries + id)
+        val newSelected = if (id in it.selectedEntries) it.selectedEntries.filter { e -> e != id }
+                          else it.selectedEntries + id
+        it.copy(selectedEntries = newSelected)
     }
 
-    fun clearSelection() = transient.update { it.copy(selectedEntries = emptySet()) }
+    fun clearSelection() = transient.update { it.copy(selectedEntries = emptyList()) }
 
     /**
      * Immediately marks all selected entries as in-flight (grayed out in UI),
      * fires moves concurrently, and refreshes containers once all complete.
      */
     fun moveSelectedTo(containerId: ContainerId) {
-        val toMove = transient.value.selectedEntries
+        val toMove = transient.value.selectedEntries.toSet()
         if (toMove.isEmpty()) return
         transient.update { t ->
             t.copy(
-                selectedEntries = emptySet(),
+                selectedEntries = emptyList(),
                 pendingMoves = t.pendingMoves + toMove.associateWith { containerId },
             )
         }
