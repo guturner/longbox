@@ -831,22 +831,32 @@ private fun ContainerLabelDialog(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        if (showInQr && selectedLogo != null &&
-                            textPosition == LabelTextPosition.ABOVE && labelText.isNotEmpty()
+                        // Sticker preview: QR + label text inside a white rounded box
+                        Box(
+                            Modifier
+                                .background(Color.White, RoundedCornerShape(4.dp))
+                                .padding(8.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(labelText, style = MaterialTheme.typography.labelSmall)
-                            Spacer(Modifier.height(4.dp))
-                        }
-                        Image(
-                            bitmap = qr!!,
-                            contentDescription = "QR code for ${container.name}",
-                            modifier = Modifier.size(180.dp),
-                        )
-                        if (showInQr && selectedLogo != null &&
-                            textPosition == LabelTextPosition.BELOW && labelText.isNotEmpty()
-                        ) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(labelText, style = MaterialTheme.typography.labelSmall)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                if (showInQr && selectedLogo != null &&
+                                    textPosition == LabelTextPosition.ABOVE && labelText.isNotEmpty()
+                                ) {
+                                    Text(labelText, style = MaterialTheme.typography.labelSmall, color = Color.Black)
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                                Image(
+                                    bitmap = qr!!,
+                                    contentDescription = "QR code for ${container.name}",
+                                    modifier = Modifier.size(180.dp),
+                                )
+                                if (showInQr && selectedLogo != null &&
+                                    textPosition == LabelTextPosition.BELOW && labelText.isNotEmpty()
+                                ) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(labelText, style = MaterialTheme.typography.labelSmall, color = Color.Black)
+                                }
+                            }
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(

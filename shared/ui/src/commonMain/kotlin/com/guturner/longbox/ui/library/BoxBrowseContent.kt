@@ -45,8 +45,11 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import coil3.compose.AsyncImage
 import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.ComicId
@@ -91,6 +94,8 @@ internal fun BoxBrowseContent(
 
     // Fast-scroll state: long-press on the peek strip activates 3× drag speed.
     var fastScroll by remember { mutableStateOf(false) }
+    var peekRowWidth by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
     val peekScaleState: State<Float> = animateFloatAsState(
         targetValue = if (fastScroll) 1.5f else 1f,
         label = "peek-fast-scroll",
@@ -198,11 +203,19 @@ internal fun BoxBrowseContent(
         // ── Peek strip — tops of all covers, like comics standing in a box ─────
         // Long-press activates fast-scroll (3× drag speed) with the current thumbnail enlarged.
         if (entries.size > 1) {
+            val peekCenterPadding = remember(peekRowWidth) {
+                with(density) {
+                    val halfRow = peekRowWidth / 2f
+                    val halfItem = PEEK_COVER_WIDTH_DP.dp.toPx() / 2f
+                    max(16.dp, (halfRow - halfItem).toDp())
+                }
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(PEEK_HEIGHT_DP.dp)
                     .padding(bottom = 8.dp)
+                    .onSizeChanged { peekRowWidth = it.width }
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             // Wait for a press
@@ -244,7 +257,7 @@ internal fun BoxBrowseContent(
                 LazyRow(
                     state = peekListState,
                     modifier = Modifier.fillMaxWidth().fillMaxHeight(),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = peekCenterPadding),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     userScrollEnabled = false,
                 ) {

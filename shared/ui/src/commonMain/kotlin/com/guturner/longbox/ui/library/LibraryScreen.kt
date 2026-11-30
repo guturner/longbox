@@ -451,6 +451,10 @@ private fun LibraryTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        // Semi-transparent primary tint over the whole tile when selected
+        if (isSelected) {
+            Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)))
+        }
         // Selection badge: filled circle with 1-based selection number
         if (isSelected) {
             Box(
