@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -483,12 +484,28 @@ private fun ContainerPill(
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            painter = painterResource(containerImageRes(container.kind, container.entryCount)),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.size(40.dp).padding(start = 8.dp),
-        )
+        Box(Modifier.padding(start = 8.dp)) {
+            Image(
+                painter = painterResource(containerImageRes(container.kind, container.entryCount)),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(40.dp),
+            )
+            val logoSlug = container.label?.logoSlug
+            if (logoSlug != null) {
+                Image(
+                    painter = painterResource(logoDrawableRes(logoSlug)),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .align(Alignment.BottomEnd)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .padding(2.dp),
+                )
+            }
+        }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
             Text(
                 container.name,
