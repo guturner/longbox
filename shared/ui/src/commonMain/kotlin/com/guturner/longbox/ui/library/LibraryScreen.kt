@@ -22,7 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -53,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,6 +67,8 @@ import com.guturner.longbox.domain.library.LibrarySort
 import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.ComicId
 import com.guturner.longbox.domain.model.Container
+import com.guturner.longbox.domain.model.ContainerId
+import com.guturner.longbox.domain.model.ContainerKind
 import com.guturner.longbox.domain.model.EntryId
 import com.guturner.longbox.domain.model.EntryState
 import com.guturner.longbox.domain.model.SeriesId
@@ -95,8 +100,6 @@ internal fun LibraryScreen(
     onScan: (() -> Unit)?,
     onCheckInShop: (() -> Unit)?,
     onAddManually: () -> Unit,
-    onOpenReleases: () -> Unit,
-    onOpenPullList: () -> Unit,
     onSignOut: () -> Unit,
     coverSize: CoverSize,
     onCoverSizeChange: (CoverSize) -> Unit,
@@ -110,6 +113,7 @@ internal fun LibraryScreen(
     var openFacet by remember { mutableStateOf<FacetKind?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var moveSheetEntry by remember { mutableStateOf<EntryId?>(null) }
+    var showMultiMoveSheet by remember { mutableStateOf(false) }
     var diagnosticEntry by remember { mutableStateOf<CollectionEntry?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
@@ -146,9 +150,9 @@ internal fun LibraryScreen(
                                 )
                             }
                         }
-                        TextButton(onClick = onOpenReleases) { Text("New Releases") }
-                        TextButton(onClick = onOpenPullList) { Text("Pull List") }
-                        TextButton(onClick = { menuOpen = true }) { Text("More") }
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                        }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("Add or check by UPC") }, onClick = { menuOpen = false; onAddManually() })
                             onCheckInShop?.let { check ->
@@ -250,16 +254,45 @@ internal fun LibraryScreen(
                     items(state.entries, key = { it.id.value }) { entry ->
                         LibraryTile(
                             entry,
-                            onClick = { entry.comic?.let { onOpenComic(it.id) } },
-                            onLongClick = { moveSheetEntry = entry.id },
-                            onDismiss = if (entry.comic == null) { { viewModel.remove(entry.id) } } else null,
-                            onOpenDiagnostics = if (entry.comic == null && !entry.isQueuedOnDevice) {
+                            onClick = {
+                                if (state.isInSelectionMode) viewModel.toggleSelection(entry.id)
+                                else entry.comic?.let { onOpenComic(it.id) }
+                            },
+                            onLongClick = {
+                                if (state.isInSelectionMode) viewModel.toggleSelection(entry.id)
+                                else viewModel.enterSelectionMode(entry.id)
+                            },
+                            isSelected = entry.id in state.selectedEntries,
+                            isPendingMove = entry.id in state.pendingMoveEntries,
+                            onDismiss = if (!state.isInSelectionMode && entry.comic == null) { { viewModel.remove(entry.id) } } else null,
+                            onOpenDiagnostics = if (!state.isInSelectionMode && entry.comic == null && !entry.isQueuedOnDevice) {
                                 { diagnosticEntry = entry }
                             } else null,
                         )
                     }
                 }
             }
+            if (state.isInSelectionMode) {
+                HorizontalDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "${state.selectedEntries.size} selected",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = viewModel::clearSelection) { Text("Cancel") }
+                    TextButton(
+                        onClick = { showMultiMoveSheet = true },
+                        enabled = state.selectedEntries.isNotEmpty(),
+                    ) { Text("Move") }
+                }
+            }
+
             MetronAttribution(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
     }
@@ -284,6 +317,18 @@ internal fun LibraryScreen(
             onRemoveFromContainer = { id -> viewModel.removeFromContainer(id) },
             onCreateAndMove = { name, kind -> viewModel.createContainerAndMove(name, kind, entryId) },
             onDismiss = { moveSheetEntry = null },
+        )
+    }
+
+    if (showMultiMoveSheet) {
+        MultiMoveDialog(
+            containers = containers,
+            selectedCount = state.selectedEntries.size,
+            onMoveToContainer = { containerId ->
+                viewModel.moveSelectedTo(containerId)
+                showMultiMoveSheet = false
+            },
+            onDismiss = { showMultiMoveSheet = false },
         )
     }
 
@@ -367,44 +412,60 @@ private fun LibraryTile(
     entry: CollectionEntry,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    isSelected: Boolean = false,
+    isPendingMove: Boolean = false,
     onDismiss: (() -> Unit)? = null,
     onOpenDiagnostics: (() -> Unit)? = null,
 ) {
     val comic = entry.comic
     val colorKey = entry.id.value.hashCode()
-    Column(Modifier.combinedClickable(
-        enabled = true,
-        onClick = { if (comic != null) onClick() else onOpenDiagnostics?.invoke() },
-        onLongClick = onLongClick,
-    )) {
-        when {
-            comic != null -> CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
-            entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedCode}", colorKey)
-            entry.state == EntryState.PENDING -> PendingCover("Processing comic\n${entry.scannedCode}", colorKey)
-            else -> PendingCover("Processing comic\n${entry.scannedCode}", colorKey, spinning = false)
-        }
-        onDismiss?.let { dismiss ->
-            TextButton(onClick = dismiss, modifier = Modifier.padding(top = 2.dp)) { Text("Remove") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
+    Box {
+        Column(
+            Modifier
+                .combinedClickable(
+                    enabled = true,
+                    onClick = { if (comic != null) onClick() else onOpenDiagnostics?.invoke() },
+                    onLongClick = onLongClick,
+                )
+                .alpha(if (isPendingMove) 0.35f else 1f),
+        ) {
+            when {
+                comic != null -> CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
+                entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedCode}", colorKey)
+                entry.state == EntryState.PENDING -> PendingCover("Still Processing\n${entry.scannedCode}", colorKey)
+                else -> PendingCover("Still Processing\n${entry.scannedCode}", colorKey, spinning = false)
+            }
+            onDismiss?.let { dismiss ->
+                TextButton(onClick = dismiss, modifier = Modifier.padding(top = 2.dp)) { Text("Remove") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
+                Text(
+                    comic?.let { "#${it.number.raw}" } ?: "—",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                entry.ownedCoverName?.let { Badge { Text("Variant") } }
+                if (entry.copyCount > 1) Badge { Text("×${entry.copyCount}") }
+            }
+            entry.containerName?.let { name ->
+                Badge(containerColor = MaterialTheme.colorScheme.secondaryContainer) { Text(name) }
+            }
             Text(
-                comic?.let { "#${it.number.raw}" } ?: "—",
-                style = MaterialTheme.typography.titleSmall,
+                comic?.series?.displayName ?: "Unknown",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            entry.ownedCoverName?.let { Badge { Text("Variant") } }
-            if (entry.copyCount > 1) Badge { Text("×${entry.copyCount}") }
         }
-        entry.containerName?.let { name ->
-            Badge(containerColor = MaterialTheme.colorScheme.secondaryContainer) { Text(name) }
+        if (isSelected) {
+            Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = "Selected",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+            )
         }
-        Text(
-            comic?.series?.displayName ?: "Unknown",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -433,7 +494,7 @@ private fun ComicDiagnosticsDialog(
     val capturedNow = remember { nowMillis() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Processing comic") },
+        title = { Text("Still Processing") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DiagRow("Barcode", entry.scannedCode)
@@ -648,6 +709,66 @@ private fun SortLevelRow(
         }
         TextButton(onClick = onRemove) { Text("✕") }
     }
+}
+
+// ── Multi-move dialog ─────────────────────────────────────────────────────────
+
+@Composable
+private fun MultiMoveDialog(
+    containers: List<Container>,
+    selectedCount: Int,
+    onMoveToContainer: (ContainerId) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move $selectedCount comic${if (selectedCount == 1) "" else "s"} to…") },
+        text = {
+            if (containers.isEmpty()) {
+                Text(
+                    "No containers yet. Create one on the home screen first.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                LazyColumn(Modifier.height(300.dp)) {
+                    items(containers) { container ->
+                        val capacity = when (container.kind) {
+                            ContainerKind.STACK -> null
+                            ContainerKind.SHORT_BOX -> 100
+                            ContainerKind.LONG_BOX -> 250
+                        }
+                        val isFull = capacity != null && container.entryCount >= capacity
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isFull) { onMoveToContainer(container.id) }
+                                .padding(vertical = 12.dp, horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text(container.name, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "${container.entryCount}${if (capacity != null) "/$capacity" else ""} comics",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (isFull) {
+                                Text(
+                                    "Full",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

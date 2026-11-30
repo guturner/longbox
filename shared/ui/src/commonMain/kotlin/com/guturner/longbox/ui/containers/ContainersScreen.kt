@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -53,10 +55,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.ExperimentalResourceApi
@@ -107,7 +116,7 @@ fun ContainersScreen(
     viewModel: ContainersViewModel,
     onFilterByContainer: (Container) -> Unit,
     onBrowseAll: () -> Unit = {},
-    onOpenPullList: () -> Unit = {},
+    onOpenReleases: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -117,6 +126,10 @@ fun ContainersScreen(
     var labelTarget by remember { mutableStateOf<Container?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     val platform = LocalPlatform.current
+    // Drag-and-drop state
+    var dragInfo by remember { mutableStateOf<DragInfo?>(null) }
+    val tilePositions = remember { mutableStateMapOf<ContainerId, Rect>() }
+    var rootOffset by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it.text); viewModel.dismissMessage() }
@@ -149,8 +162,8 @@ fun ContainersScreen(
                             Icon(Icons.Filled.Menu, contentDescription = "Menu", tint = MaterialTheme.colorScheme.onSurface)
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Browse all comics") }, onClick = { menuOpen = false; onBrowseAll() })
-                            DropdownMenuItem(text = { Text("Pull List") }, onClick = { menuOpen = false; onOpenPullList() })
+                            DropdownMenuItem(text = { Text("Show All Comics") }, onClick = { menuOpen = false; onBrowseAll() })
+                            DropdownMenuItem(text = { Text("New Releases") }, onClick = { menuOpen = false; onOpenReleases() })
                             DropdownMenuItem(text = { Text("Help") }, onClick = { menuOpen = false; onOpenHelp() })
                             platform.onOpenSettings?.let { openSettings ->
                                 HorizontalDivider()
@@ -172,47 +185,96 @@ fun ContainersScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            if (state.containers.isEmpty() && !state.isLoading) {
-                Column(
-                    Modifier.weight(1f).padding(32.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        "No stacks or boxes yet.",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        "Tap + to create your first container.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                val shelves = state.containers.chunked(CONTAINERS_PER_SHELF)
-                LazyColumn(
-                    Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    shelves.forEachIndexed { shelfIndex, containersOnShelf ->
-                        item(key = "shelf-$shelfIndex") {
-                            ShelfRow(
-                                containers = containersOnShelf,
-                                globalOffset = shelfIndex * CONTAINERS_PER_SHELF,
-                                totalCount = state.containers.size,
-                                shelfColor = rainbowFor(shelfIndex),
-                                onContainerClick = onFilterByContainer,
-                                onRename = { renameTarget = it },
-                                onLabel = { labelTarget = it },
-                                onDelete = { viewModel.deleteContainer(it.id) },
-                                onMoveUp = { viewModel.moveContainerUp(it) },
-                                onMoveDown = { viewModel.moveContainerDown(it) },
-                            )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .onGloballyPositioned { rootOffset = it.boundsInWindow().topLeft },
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                if (state.containers.isEmpty() && !state.isLoading) {
+                    Column(
+                        Modifier.weight(1f).padding(32.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("No stacks or boxes yet.", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Tap + to create your first container.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    val shelves = state.containers.chunked(CONTAINERS_PER_SHELF)
+                    val showDropZone = dragInfo != null
+                    LazyColumn(
+                        Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        shelves.forEachIndexed { shelfIndex, containersOnShelf ->
+                            item(key = "shelf-$shelfIndex") {
+                                ShelfRow(
+                                    containers = containersOnShelf,
+                                    globalOffset = shelfIndex * CONTAINERS_PER_SHELF,
+                                    totalCount = state.containers.size,
+                                    shelfColor = rainbowFor(shelfIndex),
+                                    draggingId = dragInfo?.containerId,
+                                    onContainerClick = onFilterByContainer,
+                                    onRename = { renameTarget = it },
+                                    onLabel = { labelTarget = it },
+                                    onDelete = { viewModel.deleteContainer(it.id) },
+                                    onMoveUp = { viewModel.moveContainerUp(it) },
+                                    onMoveDown = { viewModel.moveContainerDown(it) },
+                                    onDragStart = { containerId, globalPos ->
+                                        dragInfo = DragInfo(containerId, globalPos)
+                                    },
+                                    onDragUpdate = { globalPos ->
+                                        dragInfo = dragInfo?.copy(currentGlobalOffset = globalPos)
+                                    },
+                                    onDragEnd = { globalPos ->
+                                        val target = computeDropTarget(globalPos, tilePositions, state.containers)
+                                        viewModel.moveContainerToIndex(dragInfo!!.containerId, target)
+                                        dragInfo = null
+                                    },
+                                    onDragCancel = { dragInfo = null },
+                                    tilePositions = tilePositions,
+                                )
+                            }
+                        }
+                        // Drop zone below the last shelf — drag here to send container to end of list
+                        if (showDropZone) {
+                            item(key = "drop-zone") {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(SHELF_TILE_HEIGHT + 24.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        "Drop here to create new shelf",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
+
+            // Ghost tile: rendered on top of everything during drag
+            dragInfo?.let { drag ->
+                val localOffset = drag.currentGlobalOffset - rootOffset
+                Box(
+                    Modifier
+                        .offset { IntOffset(localOffset.x.toInt() - GHOST_HALF_WIDTH, localOffset.y.toInt() - GHOST_HALF_HEIGHT) }
+                        .size(110.dp, SHELF_TILE_HEIGHT)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                        .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)),
+                )
             }
         }
     }
@@ -245,6 +307,39 @@ fun ContainersScreen(
 private const val CONTAINERS_PER_SHELF = 3
 private val SHELF_TILE_HEIGHT = 160.dp
 
+private data class DragInfo(
+    val containerId: ContainerId,
+    val startGlobalOffset: Offset,
+    val currentGlobalOffset: Offset = startGlobalOffset,
+)
+
+// Ghost tile offset from pointer (centres the ghost on the finger/cursor)
+private const val GHOST_HALF_WIDTH = 55  // 110dp / 2
+private const val GHOST_HALF_HEIGHT = 80 // 160dp / 2
+
+/** Determines the target flat index from the drop position using recorded tile bounds. */
+private fun computeDropTarget(
+    dropGlobal: Offset,
+    tilePositions: Map<ContainerId, Rect>,
+    containers: List<Container>,
+): Int {
+    if (tilePositions.isEmpty()) return containers.lastIndex
+    // Find the tile whose centre is closest horizontally + vertically to drop point
+    var bestIndex = containers.lastIndex
+    var bestDist = Float.MAX_VALUE
+    containers.forEachIndexed { index, container ->
+        val rect = tilePositions[container.id] ?: return@forEachIndexed
+        val cx = rect.left + rect.width / 2f
+        val cy = rect.top + rect.height / 2f
+        val dist = (cx - dropGlobal.x) * (cx - dropGlobal.x) + (cy - dropGlobal.y) * (cy - dropGlobal.y)
+        if (dist < bestDist) {
+            bestDist = dist
+            bestIndex = index
+        }
+    }
+    return bestIndex
+}
+
 /**
  * One horizontal shelf row on the bookshelf home screen.
  * Each shelf has a rainbow colour background and independently scrolls left/right.
@@ -255,12 +350,18 @@ private fun ShelfRow(
     globalOffset: Int,
     totalCount: Int,
     shelfColor: Color,
+    draggingId: ContainerId?,
     onContainerClick: (Container) -> Unit,
     onRename: (Container) -> Unit,
     onLabel: (Container) -> Unit,
     onDelete: (Container) -> Unit,
     onMoveUp: (ContainerId) -> Unit,
     onMoveDown: (ContainerId) -> Unit,
+    onDragStart: (ContainerId, Offset) -> Unit,
+    onDragUpdate: (Offset) -> Unit,
+    onDragEnd: (Offset) -> Unit,
+    onDragCancel: () -> Unit,
+    tilePositions: MutableMap<ContainerId, Rect>,
 ) {
     Box(Modifier.fillMaxWidth().background(shelfColor)) {
         Row(
@@ -273,14 +374,21 @@ private fun ShelfRow(
         ) {
             containers.forEachIndexed { localIndex, container ->
                 val globalIndex = globalOffset + localIndex
+                val isDragging = draggingId == container.id
                 ShelfContainerTile(
                     container = container,
+                    isDragging = isDragging,
                     onClick = { onContainerClick(container) },
                     onRename = { onRename(container) },
                     onLabel = { onLabel(container) },
                     onDelete = { onDelete(container) },
                     onMoveUp = if (globalIndex > 0) { { onMoveUp(container.id) } } else null,
                     onMoveDown = if (globalIndex < totalCount - 1) { { onMoveDown(container.id) } } else null,
+                    onDragStart = { globalPos -> onDragStart(container.id, globalPos) },
+                    onDragUpdate = onDragUpdate,
+                    onDragEnd = onDragEnd,
+                    onDragCancel = onDragCancel,
+                    onPositioned = { rect -> tilePositions[container.id] = rect },
                 )
             }
         }
@@ -297,21 +405,60 @@ private fun ShelfRow(
 @Composable
 private fun ShelfContainerTile(
     container: Container,
+    isDragging: Boolean,
     onClick: () -> Unit,
     onRename: () -> Unit,
     onLabel: () -> Unit,
     onDelete: () -> Unit,
     onMoveUp: (() -> Unit)?,
     onMoveDown: (() -> Unit)?,
+    onDragStart: (Offset) -> Unit,
+    onDragUpdate: (Offset) -> Unit,
+    onDragEnd: (Offset) -> Unit,
+    onDragCancel: () -> Unit,
+    onPositioned: (Rect) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    Box(Modifier.width(110.dp).fillMaxHeight()) {
+    var tileGlobalPos by remember { mutableStateOf(Offset.Zero) }
+    var dragAccum by remember { mutableStateOf(Offset.Zero) }
+
+    Box(
+        Modifier
+            .width(110.dp)
+            .fillMaxHeight()
+            .onGloballyPositioned { coords ->
+                val bounds = coords.boundsInWindow()
+                tileGlobalPos = bounds.topLeft
+                onPositioned(bounds)
+            }
+            .pointerInput(container.id) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { localOffset ->
+                        dragAccum = Offset.Zero
+                        onDragStart(tileGlobalPos + localOffset)
+                    },
+                    onDrag = { _, amount ->
+                        dragAccum += amount
+                        onDragUpdate(tileGlobalPos + dragAccum)
+                    },
+                    onDragEnd = {
+                        onDragEnd(tileGlobalPos + dragAccum)
+                        dragAccum = Offset.Zero
+                    },
+                    onDragCancel = {
+                        onDragCancel()
+                        dragAccum = Offset.Zero
+                    },
+                )
+            },
+    ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxSize()
                 .clickable(onClick = onClick)
-                .padding(4.dp),
+                .padding(4.dp)
+                .then(if (isDragging) Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp)) else Modifier),
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Image(

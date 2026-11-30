@@ -101,6 +101,20 @@ class ContainersViewModel(
         viewModelScope.launch { containers.reorderContainers(reordered.map { it.id }) }
     }
 
+    /** Moves container to [targetIndex] in the flat ordered list (0-based, clamped). */
+    fun moveContainerToIndex(id: ContainerId, targetIndex: Int) {
+        val ordered = state.value.containers
+        val from = ordered.indexOfFirst { it.id == id }
+        if (from < 0) return
+        val to = targetIndex.coerceIn(0, ordered.lastIndex)
+        if (from == to) return
+        val reordered = ordered.toMutableList().also { list ->
+            val item = list.removeAt(from)
+            list.add(to, item)
+        }
+        viewModelScope.launch { containers.reorderContainers(reordered.map { it.id }) }
+    }
+
     fun updateLabel(id: ContainerId, label: ContainerLabel?) {
         viewModelScope.launch {
             val result = containers.updateLabel(id, label)

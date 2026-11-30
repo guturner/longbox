@@ -163,8 +163,8 @@ internal fun BoxBrowseContent(
                             }
                         }
                         entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedCode}", colorKey)
-                        entry.state == EntryState.PENDING -> PendingCover("Processing comic", colorKey)
-                        else -> PendingCover("Processing comic", colorKey, spinning = false)
+                        entry.state == EntryState.PENDING -> PendingCover("Still Processing", colorKey)
+                        else -> PendingCover("Still Processing", colorKey, spinning = false)
                     }
                     if (entry.comic == null) {
                         onRemove?.let { remove ->

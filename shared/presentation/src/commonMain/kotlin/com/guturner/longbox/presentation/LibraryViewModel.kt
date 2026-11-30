@@ -23,6 +23,8 @@ import com.guturner.longbox.domain.repository.SyncState
 import com.guturner.longbox.domain.usecase.ObserveLibraryUseCase
 import com.guturner.longbox.domain.usecase.RefreshCollectionUseCase
 import com.guturner.longbox.domain.usecase.RemoveFromCollectionUseCase
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,7 +47,10 @@ data class LibraryUiState(
     val message: UiMessage? = null,
     val sync: SyncState = SyncState(serverReachable = false, pendingChanges = 0, lastSyncedAtEpochMillis = null),
     val userSortSpec: EntrySortSpec? = null,
+    val selectedEntries: Set<EntryId> = emptySet(),
+    val pendingMoveEntries: Set<EntryId> = emptySet(),
 ) {
+    val isInSelectionMode: Boolean get() = selectedEntries.isNotEmpty()
     /** Banner shown below the filter row; null when everything is synced and reachable. */
     val syncBanner: String?
         get() = when {
@@ -70,7 +75,12 @@ class LibraryViewModel(
     private val transient = MutableStateFlow(Transient())
     private val _userSort = MutableStateFlow<EntrySortSpec?>(null)
 
-    private data class Transient(val isRefreshing: Boolean = false, val message: UiMessage? = null)
+    private data class Transient(
+        val isRefreshing: Boolean = false,
+        val message: UiMessage? = null,
+        val selectedEntries: Set<EntryId> = emptySet(),
+        val pendingMoves: Map<EntryId, ContainerId> = emptyMap(),
+    )
 
     val state: StateFlow<LibraryUiState> =
         combine(observeLibrary(query), query, transient, sync.state, _userSort) { view, q, t, syncState, userSort ->
@@ -85,6 +95,8 @@ class LibraryViewModel(
                 message = t.message,
                 sync = syncState,
                 userSortSpec = userSort,
+                selectedEntries = t.selectedEntries,
+                pendingMoveEntries = t.pendingMoves.keys,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
@@ -175,6 +187,45 @@ class LibraryViewModel(
     }
 
     fun dismissMessage() = transient.update { it.copy(message = null) }
+
+    // ── Multi-select ─────────────────────────────────────────────────────────
+
+    fun enterSelectionMode(id: EntryId) = transient.update { it.copy(selectedEntries = setOf(id)) }
+
+    fun toggleSelection(id: EntryId) = transient.update {
+        it.copy(selectedEntries = if (id in it.selectedEntries) it.selectedEntries - id else it.selectedEntries + id)
+    }
+
+    fun clearSelection() = transient.update { it.copy(selectedEntries = emptySet()) }
+
+    /**
+     * Immediately marks all selected entries as in-flight (grayed out in UI),
+     * fires moves concurrently, and refreshes containers once all complete.
+     */
+    fun moveSelectedTo(containerId: ContainerId) {
+        val toMove = transient.value.selectedEntries
+        if (toMove.isEmpty()) return
+        transient.update { t ->
+            t.copy(
+                selectedEntries = emptySet(),
+                pendingMoves = t.pendingMoves + toMove.associateWith { containerId },
+            )
+        }
+        viewModelScope.launch {
+            val results = toMove.map { entryId ->
+                async {
+                    val result = containers?.moveToContainer(entryId, containerId)
+                    transient.update { t -> t.copy(pendingMoves = t.pendingMoves - entryId) }
+                    result
+                }
+            }.awaitAll()
+            val anyFailed = results.any { it is Outcome.Failure }
+            if (anyFailed) {
+                transient.update { it.copy(message = UiMessage("Failed to move some comics")) }
+            }
+            containers?.refresh()
+        }
+    }
 
     private fun updateFilter(change: (LibraryFilter) -> LibraryFilter) =
         query.update { it.copy(filter = change(it.filter)) }

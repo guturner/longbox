@@ -53,6 +53,10 @@ class ScanViewModelTest {
         override suspend fun renameContainer(id: ContainerId, newName: String): Outcome<Container> =
             Outcome.Failure(com.guturner.longbox.domain.model.DomainError.Unexpected("stub"))
         override suspend fun deleteContainer(id: ContainerId): Outcome<Unit> = Outcome.Success(Unit)
+        override suspend fun updateLabel(id: ContainerId, label: com.guturner.longbox.domain.model.ContainerLabel?): Outcome<Container> =
+            Outcome.Failure(com.guturner.longbox.domain.model.DomainError.Unexpected("stub"))
+        override suspend fun reorderContainers(orderedIds: List<ContainerId>): Outcome<Unit> = Outcome.Success(Unit)
+        override suspend fun reorderEntries(containerId: ContainerId, orderedEntryIds: List<EntryId>): Outcome<Unit> = Outcome.Success(Unit)
         override suspend fun moveToContainer(entryId: EntryId, containerId: ContainerId): Outcome<CollectionEntry> =
             Outcome.Failure(com.guturner.longbox.domain.model.DomainError.Unexpected("stub"))
         override suspend fun removeFromContainer(entryId: EntryId): Outcome<CollectionEntry> =

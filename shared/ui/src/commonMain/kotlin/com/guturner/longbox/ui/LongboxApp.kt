@@ -137,7 +137,7 @@ private fun SignedInApp(
                     library.clearFilters()
                     nav.navigate(LibraryRoute)
                 },
-                onOpenPullList = { nav.navigate(PullListRoute) },
+                onOpenReleases = { nav.navigate(ReleasesRoute) },
                 onOpenHelp = { nav.navigate(HelpRoute) },
             )
         }
@@ -150,8 +150,6 @@ private fun SignedInApp(
                 onScan = platform.scanner?.let { { nav.navigate(ScanRoute(check = false, containerId = activeContainer?.id?.value)) } },
                 onCheckInShop = platform.scanner?.let { { nav.navigate(ScanRoute(check = true)) } },
                 onAddManually = { showManualEntry = true },
-                onOpenReleases = { nav.navigate(ReleasesRoute) },
-                onOpenPullList = { nav.navigate(PullListRoute) },
                 onSignOut = onSignOut,
                 coverSize = coverSize,
                 onCoverSizeChange = graph::setCoverSize,
