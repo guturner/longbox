@@ -64,9 +64,8 @@ class LibraryViewModelTest {
             Outcome.Success(CollectionEntry(entryId, "", EntryState.IN_BOX, null, null, 0, containerId = containerId))
         override suspend fun removeFromContainer(entryId: EntryId): Outcome<CollectionEntry> =
             Outcome.Success(CollectionEntry(entryId, "", EntryState.IN_STACK, null, null, 0))
-        override fun observeShelfBreaks(): Flow<Set<ContainerId>> = flowOf(emptySet())
-        override suspend fun addShelfBreak(id: ContainerId) = Unit
-        override suspend fun removeShelfBreak(id: ContainerId) = Unit
+        override fun observeSlotMap(): Flow<List<String?>> = flowOf(emptyList())
+        override suspend fun updateSlotMap(map: List<String?>) = Unit
     }
 
     private object FakeSyncController : SyncController {

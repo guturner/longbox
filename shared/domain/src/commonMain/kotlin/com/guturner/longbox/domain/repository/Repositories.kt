@@ -84,10 +84,9 @@ interface ContainerRepository {
     suspend fun deleteContainer(id: ContainerId): Outcome<Unit>
     suspend fun moveToContainer(entryId: EntryId, containerId: ContainerId): Outcome<CollectionEntry>
     suspend fun removeFromContainer(entryId: EntryId): Outcome<CollectionEntry>
-    /** Locally-stored set of container IDs that begin a new shelf row. */
-    fun observeShelfBreaks(): Flow<Set<ContainerId>>
-    suspend fun addShelfBreak(id: ContainerId)
-    suspend fun removeShelfBreak(id: ContainerId)
+    /** Locally-stored sparse grid layout. Each index is one slot; null = empty. */
+    fun observeSlotMap(): Flow<List<String?>>
+    suspend fun updateSlotMap(map: List<String?>)
 }
 
 /** Abstracts "today" so use cases are deterministic under test. */

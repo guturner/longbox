@@ -35,11 +35,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 
 /**
@@ -58,17 +58,24 @@ class OfflineFirstContainerRepository(
     private val json = api.json
     private val cache = MutableStateFlow<CachedContainers?>(null)
     private val cacheMutex = Mutex()
-    private val shelfBreaks = MutableStateFlow<Set<ContainerId>>(emptySet())
+    private val slotMap = MutableStateFlow<List<String?>>(emptyList())
 
     init {
         scope.launch {
             cache.value = store.read(StoreKeys.CONTAINERS)
                 ?.let { runCatching { json.decodeFromString(CachedContainers.serializer(), it) }.getOrNull() }
-            store.read(StoreKeys.SHELF_BREAKS)
-                ?.let { runCatching { json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrNull() }
-                ?.map { ContainerId(it) }
-                ?.toSet()
-                ?.let { shelfBreaks.value = it }
+            val stored = store.read(StoreKeys.SLOT_MAP)
+                ?.let { runCatching { json.decodeFromString(ListSerializer(String.serializer().nullable), it) }.getOrNull() }
+            if (stored != null) {
+                slotMap.value = stored
+            } else {
+                // First install / migration: build a dense list from cached containers sorted by (sortOrder, id)
+                val ids = cache.value?.containers.orEmpty()
+                    .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+                    .map { it.id }
+                slotMap.value = ids
+                persistSlotMap()
+            }
         }
     }
 
@@ -109,6 +116,11 @@ class OfflineFirstContainerRepository(
                 cacheMutex.withLock {
                     cache.value?.let { persistCache(it.copy(containers = it.containers + dto)) }
                         ?: persistCache(CachedContainers(listOf(dto), nowMillis()))
+                    val current = slotMap.value.toMutableList()
+                    val firstNull = current.indexOfFirst { it == null }
+                    if (firstNull >= 0) current[firstNull] = dto.id else current.add(dto.id)
+                    slotMap.value = current
+                    persistSlotMap()
                 }
                 ContractMapper.asContainer(dto)?.let { Outcome.Success(it) }
                     ?: Outcome.Failure(DomainError.Unexpected("invalid container kind: ${dto.kind}"))
@@ -219,6 +231,11 @@ class OfflineFirstContainerRepository(
             is Outcome.Success -> {
                 cacheMutex.withLock {
                     cache.value?.let { persistCache(it.copy(containers = it.containers.filterNot { c -> c.id == id.value })) }
+                    val current = slotMap.value.toMutableList()
+                    val slot = current.indexOfFirst { it == id.value }
+                    if (slot >= 0) current[slot] = null
+                    slotMap.value = current
+                    persistSlotMap()
                 }
                 Outcome.Success(Unit)
             }
@@ -270,20 +287,15 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override fun observeShelfBreaks(): Flow<Set<ContainerId>> = shelfBreaks.asStateFlow()
+    override fun observeSlotMap(): Flow<List<String?>> = slotMap.asStateFlow()
 
-    override suspend fun addShelfBreak(id: ContainerId) {
-        shelfBreaks.update { it + id }
-        persistShelfBreaks()
+    override suspend fun updateSlotMap(map: List<String?>) {
+        slotMap.value = map
+        persistSlotMap()
     }
 
-    override suspend fun removeShelfBreak(id: ContainerId) {
-        shelfBreaks.update { it - id }
-        persistShelfBreaks()
-    }
-
-    private suspend fun persistShelfBreaks() {
-        store.write(StoreKeys.SHELF_BREAKS, json.encodeToString(ListSerializer(String.serializer()), shelfBreaks.value.map { it.value }))
+    private suspend fun persistSlotMap() {
+        store.write(StoreKeys.SLOT_MAP, json.encodeToString(ListSerializer(String.serializer().nullable), slotMap.value))
     }
 
     private suspend fun persistCache(value: CachedContainers) {

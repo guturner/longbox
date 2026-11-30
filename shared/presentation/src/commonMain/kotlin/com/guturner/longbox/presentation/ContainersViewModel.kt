@@ -20,7 +20,8 @@ import kotlinx.coroutines.launch
 
 data class ContainersState(
     val containers: List<Container> = emptyList(),
-    val shelfBreaks: Set<ContainerId> = emptySet(),
+    val slotMap: List<ContainerId?> = emptyList(),
+    val containersById: Map<ContainerId, Container> = emptyMap(),
     val isLoading: Boolean = false,
     val message: UiMessage? = null,
 ) {
@@ -38,15 +39,21 @@ class ContainersViewModel(
     private data class Transient(val isLoading: Boolean = false, val message: UiMessage? = null)
 
     val state: StateFlow<ContainersState> =
-        combine(containers.observeContainers(), containers.observeShelfBreaks(), transient, observeEntries) { list, breaks, t, entries ->
-            // Count entries per container from the merged (cache+outbox) collection so the badge
-            // on the home screen always matches the count the user sees inside the container.
+        combine(containers.observeContainers(), containers.observeSlotMap(), transient, observeEntries) { list, rawSlotMap, t, entries ->
             val counts: Map<ContainerId?, Int> = entries.groupingBy { it.containerId }.eachCount()
+            val updatedList = list
+                .sortedWith(compareBy({ it.sortOrder }, { it.createdAtEpochMillis }))
+                .map { container -> container.copy(entryCount = counts[container.id] ?: 0) }
+            val known = updatedList.map { it.id.value }.toSet()
+            val domainSlotMap = rawSlotMap.map { id -> id?.takeIf { it in known }?.let { ContainerId(it) } }
+            val inMap = domainSlotMap.filterNotNull().toSet()
+            val missing = updatedList.map { it.id }.filter { it !in inMap }
+            val finalSlotMap = domainSlotMap + missing.map { it as ContainerId? }
+            val containersById = updatedList.associateBy { it.id }
             ContainersState(
-                containers = list
-                    .sortedWith(compareBy({ it.sortOrder }, { it.createdAtEpochMillis }))
-                    .map { container -> container.copy(entryCount = counts[container.id] ?: 0) },
-                shelfBreaks = breaks,
+                containers = updatedList,
+                slotMap = finalSlotMap,
+                containersById = containersById,
                 isLoading = t.isLoading,
                 message = t.message,
             )
@@ -82,57 +89,16 @@ class ContainersViewModel(
         }
     }
 
-    fun moveContainerUp(id: ContainerId) {
-        val current = transient.value
-        val ordered = state.value.containers
-        val idx = ordered.indexOfFirst { it.id == id }
-        if (idx <= 0) return
-        val reordered = ordered.toMutableList().also { list ->
-            val tmp = list[idx]; list[idx] = list[idx - 1]; list[idx - 1] = tmp
-        }
-        viewModelScope.launch { containers.reorderContainers(reordered.map { it.id }) }
-    }
-
-    fun moveContainerDown(id: ContainerId) {
-        val ordered = state.value.containers
-        val idx = ordered.indexOfFirst { it.id == id }
-        if (idx < 0 || idx >= ordered.lastIndex) return
-        val reordered = ordered.toMutableList().also { list ->
-            val tmp = list[idx]; list[idx] = list[idx + 1]; list[idx + 1] = tmp
-        }
-        viewModelScope.launch { containers.reorderContainers(reordered.map { it.id }) }
-    }
-
-    /** Moves container to [targetIndex] in the flat ordered list (0-based, clamped). */
-    fun moveContainerToIndex(id: ContainerId, targetIndex: Int) {
-        val ordered = state.value.containers
-        val from = ordered.indexOfFirst { it.id == id }
-        if (from < 0) return
-        val to = targetIndex.coerceIn(0, ordered.lastIndex)
-        if (from == to) return
-        val reordered = ordered.toMutableList().also { list ->
-            val item = list.removeAt(from)
-            list.add(to, item)
-        }
-        viewModelScope.launch { containers.reorderContainers(reordered.map { it.id }) }
-    }
-
-    /**
-     * Moves container to end of the flat list and marks it as a shelf break so it always
-     * starts a new shelf row, regardless of how many containers are on the previous shelf.
-     */
-    fun moveContainerToNewShelf(id: ContainerId) {
-        val ordered = state.value.containers
-        val from = ordered.indexOfFirst { it.id == id }
-        if (from < 0) return
-        val reordered = ordered.toMutableList().also { list ->
-            val item = list.removeAt(from)
-            list.add(item)
-        }
-        viewModelScope.launch {
-            containers.reorderContainers(reordered.map { it.id })
-            containers.addShelfBreak(id)
-        }
+    fun moveContainerToSlot(id: ContainerId, targetSlot: Int) {
+        val current = state.value.slotMap
+        val sourceSlot = current.indexOfFirst { it == id }
+        if (sourceSlot < 0 || sourceSlot == targetSlot) return
+        val mutable = current.toMutableList()
+        while (mutable.size <= targetSlot) mutable.add(null)
+        val displaced = mutable[targetSlot]
+        mutable[targetSlot] = id
+        if (sourceSlot < mutable.size) mutable[sourceSlot] = displaced
+        viewModelScope.launch { containers.updateSlotMap(mutable.map { it?.value }) }
     }
 
     fun updateLabel(id: ContainerId, label: ContainerLabel?) {

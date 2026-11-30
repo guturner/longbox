@@ -61,9 +61,8 @@ class ScanViewModelTest {
             Outcome.Failure(com.guturner.longbox.domain.model.DomainError.Unexpected("stub"))
         override suspend fun removeFromContainer(entryId: EntryId): Outcome<CollectionEntry> =
             Outcome.Failure(com.guturner.longbox.domain.model.DomainError.Unexpected("stub"))
-        override fun observeShelfBreaks(): Flow<Set<ContainerId>> = flowOf(emptySet())
-        override suspend fun addShelfBreak(id: ContainerId) = Unit
-        override suspend fun removeShelfBreak(id: ContainerId) = Unit
+        override fun observeSlotMap(): Flow<List<String?>> = flowOf(emptyList())
+        override suspend fun updateSlotMap(map: List<String?>) = Unit
     }
 
     private var now = 0L
