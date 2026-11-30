@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -77,6 +79,7 @@ internal fun BoxBrowseContent(
     onMoveEntry: (EntryId) -> Unit,
     onRemove: ((EntryId) -> Unit)? = null,
     onOpenDiagnostics: ((CollectionEntry) -> Unit)? = null,
+    pendingEntryIds: Set<EntryId> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     if (entries.isEmpty()) return
@@ -115,6 +118,7 @@ internal fun BoxBrowseContent(
             val scale = 1f - 0.08f * offset
             val alpha = 1f - 0.35f * offset
             val colorKey = entry.id.value.hashCode()
+            val isPendingMove = entry.id in pendingEntryIds
 
             Card(
                 modifier = Modifier
@@ -122,7 +126,10 @@ internal fun BoxBrowseContent(
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
-                        this.alpha = alpha
+                        this.alpha = if (isPendingMove) alpha * 0.6f else alpha
+                        if (isPendingMove) {
+                            colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+                        }
                     }
                     .combinedClickable(
                         onClick = {

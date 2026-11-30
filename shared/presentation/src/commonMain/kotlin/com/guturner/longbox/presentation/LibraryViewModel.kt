@@ -154,7 +154,7 @@ class LibraryViewModel(
         viewModelScope.launch {
             val result = containers?.moveToContainer(entryId, containerId)
             if (result is Outcome.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
-            else containers?.refresh()
+            else { containers?.refresh(); refreshCollection() }
         }
     }
 
@@ -164,7 +164,7 @@ class LibraryViewModel(
             if (created is Outcome.Failure) { transient.update { it.copy(message = created.error.toUiMessage()) }; return@launch }
             val moved = containers.moveToContainer(entryId, (created as Outcome.Success).value.id)
             if (moved is Outcome.Failure) transient.update { it.copy(message = moved.error.toUiMessage()) }
-            else containers.refresh()
+            else { containers.refresh(); refreshCollection() }
         }
     }
 
@@ -172,7 +172,7 @@ class LibraryViewModel(
         viewModelScope.launch {
             val result = containers?.removeFromContainer(entryId)
             if (result is Outcome.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
-            else containers?.refresh()
+            else { containers?.refresh(); refreshCollection() }
         }
     }
 
@@ -226,6 +226,7 @@ class LibraryViewModel(
                 transient.update { it.copy(message = UiMessage("Failed to move some comics")) }
             }
             containers?.refresh()
+            refreshCollection()
         }
     }
 

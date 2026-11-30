@@ -57,8 +57,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -250,6 +252,7 @@ internal fun LibraryScreen(
                     onMoveEntry = { moveSheetEntry = it },
                     onRemove = { viewModel.remove(it) },
                     onOpenDiagnostics = { entry -> diagnosticEntry = entry },
+                    pendingEntryIds = state.pendingMoveEntries,
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -441,7 +444,12 @@ private fun LibraryTile(
                     },
                     onLongClick = onLongClick,
                 )
-                .alpha(if (isPendingMove) 0.35f else 1f),
+                .graphicsLayer {
+                    if (isPendingMove) {
+                        colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+                        alpha = 0.6f
+                    }
+                },
         ) {
             when {
                 comic != null -> CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
