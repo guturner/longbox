@@ -69,6 +69,19 @@ The NAS is only reachable at home (or over a VPN). Each client follows Android's
 
 `CheckOwnershipUseCase` runs only against the cached library plus the outbox. Because the barcode encodes series (UPC) and issue/cover/printing (supplement), it can tell three cases apart: *you own this exact copy*, *you own this issue but a different cover/printing*, and *not owned*. Tapping **I bought it** queues an add that syncs when you get home.
 
+## Container grid layout
+
+Containers are arranged in a sparse 3-column grid. The layout is stored client-side as a `List<String?>` (slot map) where each index is one slot and `null` means empty. This lets the user leave gaps anywhere, unlike the previous shelf-break model which could only mark row starts.
+
+```
+ContainerRepository.observeSlotMap(): Flow<List<String?>>   ← locally persisted
+ContainerRepository.updateSlotMap(map: List<String?>)       ← written on every drag
+```
+
+The slot map contains container ids (strings). `ContainersViewModel` joins it against the live container list: unknown ids are filtered out, and containers not yet in the map are appended. `moveContainerToSlot` swaps source and target slots. Dropping below all rows appends a new slot at `slotMap.size`.
+
+The slot map is persisted in `LocalStore` (key `slot-map-v1`) using `ListSerializer(String.serializer().nullable)` from `kotlinx.serialization`. It is never sent to the server.
+
 ## Pull list
 
 `PullListRepository` stores a list of `PullListEntry` values — either `ByPublisher(publisherName)` or `BySeries(seriesId, seriesName, publisherName)`. `KeyValueStorePullListRepository` serialises the list to JSON via `kotlinx.serialization` and writes it atomically through the same `KeyValueStore` used by the outbox.
@@ -107,6 +120,10 @@ The metadata compiler reports an unresolved reference on `androidx.lifecycle.vie
 ### Multiplatform tests
 
 Use `kotlinx.coroutines.test.runTest` for all tests in `commonTest`. `runBlocking` compiles on JVM but fails to compile for `wasmJs` and native targets.
+
+### KMP Comparator pitfall
+
+`Comparator.thenComparing()` is a Java method not available on all KMP targets. Use Kotlin's `comp.then(otherComp)` extension instead. `Comparator.reversed()` is fine — the Kotlin stdlib provides it cross-platform.
 
 ## Pending
 
