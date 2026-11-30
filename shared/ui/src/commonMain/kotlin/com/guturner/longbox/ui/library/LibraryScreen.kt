@@ -34,6 +34,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -104,13 +105,9 @@ internal fun LibraryScreen(
     onBack: () -> Unit,
     onOpenComic: (ComicId) -> Unit,
     onScan: (() -> Unit)?,
-    onCheckInShop: (() -> Unit)?,
     onAddManually: () -> Unit,
-    onSignOut: () -> Unit,
     coverSize: CoverSize,
     onCoverSizeChange: (CoverSize) -> Unit,
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
-    onThemeModeChange: (ThemeMode) -> Unit = {},
     containers: List<Container> = emptyList(),
     nowMillis: () -> Long = { 0L },
 ) {
@@ -121,8 +118,6 @@ internal fun LibraryScreen(
     var moveSheetEntry by remember { mutableStateOf<EntryId?>(null) }
     var showMultiMoveSheet by remember { mutableStateOf(false) }
     var diagnosticEntry by remember { mutableStateOf<CollectionEntry?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showLogs by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     // Box view is the default when browsing a specific container; grid otherwise.
     var boxView by remember(activeContainer) { mutableStateOf(activeContainer != null) }
@@ -160,10 +155,7 @@ internal fun LibraryScreen(
                             Icon(Icons.Filled.Menu, contentDescription = "Menu")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Add or check by UPC") }, onClick = { menuOpen = false; onAddManually() })
-                            onCheckInShop?.let { check ->
-                                DropdownMenuItem(text = { Text("Do I own this? (scan)") }, onClick = { menuOpen = false; check() })
-                            }
+                            DropdownMenuItem(text = { Text("Manual UPC Lookup") }, onClick = { menuOpen = false; onAddManually() })
                             DropdownMenuItem(text = { Text("Browse by arc / event") }, onClick = { menuOpen = false; openFacet = FacetKind.EVENT })
                             DropdownMenuItem(text = { Text("Refresh") }, onClick = { menuOpen = false; viewModel.refresh() })
                             if (state.entries.any { it.comic == null }) {
@@ -173,11 +165,6 @@ internal fun LibraryScreen(
                             if (activeContainer != null && state.userSortSpec != null) {
                                 DropdownMenuItem(text = { Text("Save order") }, onClick = { menuOpen = false; viewModel.saveEntryOrder(activeContainer.id) })
                             }
-                            HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Settings…") }, onClick = { menuOpen = false; showSettings = true })
-                            DropdownMenuItem(text = { Text("View logs") }, onClick = { menuOpen = false; showLogs = true })
-                            HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Sign out") }, onClick = { menuOpen = false; onSignOut() })
                         }
                     },
                 )
@@ -192,7 +179,7 @@ internal fun LibraryScreen(
                 state.isInSelectionMode -> ExtendedFloatingActionButton(
                     onClick = { showMultiMoveSheet = true },
                 ) { Text("Move ${state.selectedEntries.size}") }
-                onScan != null -> ExtendedFloatingActionButton(onClick = onScan) { Text("Scan") }
+                onScan != null -> LargeFloatingActionButton(onClick = onScan) { Text("Scan") }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -350,22 +337,6 @@ internal fun LibraryScreen(
             onRescan = onScan,
             onDismiss = { diagnosticEntry = null },
         )
-    }
-
-    if (showSettings) {
-        AppSettingsDialog(
-            coverSize = coverSize,
-            themeMode = themeMode,
-            onCoverSizeChange = onCoverSizeChange,
-            onThemeModeChange = onThemeModeChange,
-            onSignOut = { showSettings = false; onSignOut() },
-            onDismiss = { showSettings = false },
-        )
-    }
-
-    if (showLogs) {
-        val logEntries by AppLogger.flow.collectAsState()
-        LogViewerDialog(entries = logEntries, onDismiss = { showLogs = false })
     }
 
     if (showSortDialog) {
@@ -570,7 +541,7 @@ private fun DiagRow(label: String, value: String) {
 // ── App settings dialog (FEAT-13) ─────────────────────────────────────────────
 
 @Composable
-private fun AppSettingsDialog(
+internal fun AppSettingsDialog(
     coverSize: CoverSize,
     themeMode: ThemeMode,
     onCoverSizeChange: (CoverSize) -> Unit,
@@ -617,7 +588,7 @@ private fun AppSettingsDialog(
 // ── Log viewer dialog (FEAT-12) ───────────────────────────────────────────────
 
 @Composable
-private fun LogViewerDialog(entries: List<AppLogger.LogEntry>, onDismiss: () -> Unit) {
+internal fun LogViewerDialog(entries: List<AppLogger.LogEntry>, onDismiss: () -> Unit) {
     val capturedNow = remember { entries.lastOrNull()?.millis?.plus(1) ?: 0L }
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -1,6 +1,7 @@
 package com.guturner.longbox.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -125,7 +126,7 @@ fun SignInScreen(viewModel: SessionViewModel) {
     val message by viewModel.message.collectAsStateWithLifecycle()
 
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -134,14 +135,10 @@ fun SignInScreen(viewModel: SessionViewModel) {
             contentDescription = "Longbox",
             modifier = Modifier.size(160.dp),
         )
-        Text("Your comic collection, on every screen.")
+        Text("Your comic collection, on every screen.", color = MaterialTheme.colorScheme.onBackground)
         Button(onClick = { scope.launch { viewModel.onGoogleIdToken(platform.requestGoogleIdToken()) } }) {
             Text("Sign in with Google")
         }
         message?.let { Text(it.text, color = MaterialTheme.colorScheme.error) }
-        Text(
-            "First sign-in must happen on your home network (or VPN), where the Longbox server lives.",
-            style = MaterialTheme.typography.labelSmall,
-        )
     }
 }

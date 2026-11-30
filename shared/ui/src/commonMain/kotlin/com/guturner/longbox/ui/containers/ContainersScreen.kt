@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,9 +87,14 @@ import com.guturner.longbox.domain.model.ContainerKind
 import com.guturner.longbox.domain.model.ContainerLabel
 import com.guturner.longbox.domain.model.ContainerLogoSlug
 import com.guturner.longbox.domain.model.LabelTextPosition
+import com.guturner.longbox.presentation.AppLogger
 import com.guturner.longbox.presentation.ContainersViewModel
 import com.guturner.longbox.ui.LocalPlatform
+import com.guturner.longbox.ui.ThemeMode
+import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.RainbowStripe
+import com.guturner.longbox.ui.library.AppSettingsDialog
+import com.guturner.longbox.ui.library.LogViewerDialog
 import com.guturner.longbox.ui.rainbowFor
 import longbox.shared.ui.generated.resources.Res
 import longbox.shared.ui.generated.resources.container_longbox_empty
@@ -112,13 +118,18 @@ import org.jetbrains.compose.resources.painterResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ContainersScreen(
+internal fun ContainersScreen(
     viewModel: ContainersViewModel,
     onFilterByContainer: (Container) -> Unit,
+    coverSize: CoverSize,
+    onCoverSizeChange: (CoverSize) -> Unit,
     onBrowseAll: () -> Unit = {},
     onOpenReleases: () -> Unit = {},
     onOpenPullList: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
+    onSignOut: () -> Unit = {},
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -126,6 +137,8 @@ fun ContainersScreen(
     var renameTarget by remember { mutableStateOf<Container?>(null) }
     var labelTarget by remember { mutableStateOf<Container?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showLogs by remember { mutableStateOf(false) }
     val platform = LocalPlatform.current
     // Drag-and-drop state
     var dragInfo by remember { mutableStateOf<DragInfo?>(null) }
@@ -167,10 +180,10 @@ fun ContainersScreen(
                             DropdownMenuItem(text = { Text("New Releases") }, onClick = { menuOpen = false; onOpenReleases() })
                             DropdownMenuItem(text = { Text("Pull List") }, onClick = { menuOpen = false; onOpenPullList() })
                             DropdownMenuItem(text = { Text("Help") }, onClick = { menuOpen = false; onOpenHelp() })
-                            platform.onOpenSettings?.let { openSettings ->
-                                HorizontalDivider()
-                                DropdownMenuItem(text = { Text("Settings…") }, onClick = { menuOpen = false; openSettings() })
-                            }
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text("Settings…") }, onClick = { menuOpen = false; showSettings = true })
+                            DropdownMenuItem(text = { Text("Logs") }, onClick = { menuOpen = false; showLogs = true })
+                            DropdownMenuItem(text = { Text("Sign Out") }, onClick = { menuOpen = false; onSignOut() })
                             platform.onQuit?.let { quit ->
                                 DropdownMenuItem(text = { Text("Quit") }, onClick = quit)
                             }
@@ -308,6 +321,22 @@ fun ContainersScreen(
             onSave = { label -> viewModel.updateLabel(target.id, label); labelTarget = null },
             onDismiss = { labelTarget = null },
         )
+    }
+
+    if (showSettings) {
+        AppSettingsDialog(
+            coverSize = coverSize,
+            themeMode = themeMode,
+            onCoverSizeChange = onCoverSizeChange,
+            onThemeModeChange = onThemeModeChange,
+            onSignOut = { showSettings = false; onSignOut() },
+            onDismiss = { showSettings = false },
+        )
+    }
+
+    if (showLogs) {
+        val logEntries by AppLogger.flow.collectAsState()
+        LogViewerDialog(entries = logEntries, onDismiss = { showLogs = false })
     }
 }
 

@@ -12,6 +12,6 @@ fun DomainError.toUiMessage(): UiMessage = when (this) {
     is DomainError.RateLimited -> UiMessage(
         "The comic catalog is busy" + (retryAfterSeconds?.let { "; retrying in about ${(it + 59) / 60} min." } ?: "."),
     )
-    DomainError.Offline -> UiMessage("Can't reach the server. Check your connection.")
+    DomainError.Offline -> UiMessage("Can't reach the server. Is Tailscale connected?")
     is DomainError.Unexpected -> UiMessage("Something went wrong. Please try again.")
 }

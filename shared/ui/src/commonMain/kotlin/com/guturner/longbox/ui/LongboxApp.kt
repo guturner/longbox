@@ -132,6 +132,8 @@ private fun SignedInApp(
                     library.showOnly(LibraryFilter(containerIds = setOf(container.id)))
                     nav.navigate(LibraryRoute)
                 },
+                coverSize = coverSize,
+                onCoverSizeChange = graph::setCoverSize,
                 onBrowseAll = {
                     activeContainer = null
                     library.clearFilters()
@@ -140,6 +142,9 @@ private fun SignedInApp(
                 onOpenReleases = { nav.navigate(ReleasesRoute) },
                 onOpenPullList = { nav.navigate(PullListRoute) },
                 onOpenHelp = { nav.navigate(HelpRoute) },
+                onSignOut = onSignOut,
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
             )
         }
         composable<LibraryRoute> {
@@ -149,13 +154,9 @@ private fun SignedInApp(
                 onBack = { nav.popBackStack() },
                 onOpenComic = { nav.navigate(ComicRoute(it.value)) },
                 onScan = platform.scanner?.let { { nav.navigate(ScanRoute(check = false, containerId = activeContainer?.id?.value)) } },
-                onCheckInShop = platform.scanner?.let { { nav.navigate(ScanRoute(check = true)) } },
                 onAddManually = { showManualEntry = true },
-                onSignOut = onSignOut,
                 coverSize = coverSize,
                 onCoverSizeChange = graph::setCoverSize,
-                themeMode = themeMode,
-                onThemeModeChange = onThemeModeChange,
                 containers = containersState.containers,
                 nowMillis = graph.nowMillis,
             )
