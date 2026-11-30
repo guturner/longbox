@@ -84,6 +84,10 @@ interface ContainerRepository {
     suspend fun deleteContainer(id: ContainerId): Outcome<Unit>
     suspend fun moveToContainer(entryId: EntryId, containerId: ContainerId): Outcome<CollectionEntry>
     suspend fun removeFromContainer(entryId: EntryId): Outcome<CollectionEntry>
+    /** Locally-stored set of container IDs that begin a new shelf row. */
+    fun observeShelfBreaks(): Flow<Set<ContainerId>>
+    suspend fun addShelfBreak(id: ContainerId)
+    suspend fun removeShelfBreak(id: ContainerId)
 }
 
 /** Abstracts "today" so use cases are deterministic under test. */

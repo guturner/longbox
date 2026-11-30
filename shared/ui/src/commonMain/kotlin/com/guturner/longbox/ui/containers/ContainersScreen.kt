@@ -208,7 +208,7 @@ fun ContainersScreen(
                         )
                     }
                 } else {
-                    val shelves = state.containers.chunked(CONTAINERS_PER_SHELF)
+                    val shelves = groupIntoShelves(state.containers, state.shelfBreaks)
                     val showDropZone = dragInfo != null
                     LazyColumn(
                         Modifier.weight(1f),
@@ -216,10 +216,11 @@ fun ContainersScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         shelves.forEachIndexed { shelfIndex, containersOnShelf ->
+                            val globalOffset = shelves.take(shelfIndex).sumOf { it.size }
                             item(key = "shelf-$shelfIndex") {
                                 ShelfRow(
                                     containers = containersOnShelf,
-                                    globalOffset = shelfIndex * CONTAINERS_PER_SHELF,
+                                    globalOffset = globalOffset,
                                     totalCount = state.containers.size,
                                     shelfColor = rainbowFor(shelfIndex),
                                     draggingId = dragInfo?.containerId,
@@ -236,8 +237,13 @@ fun ContainersScreen(
                                         dragInfo = dragInfo?.copy(currentGlobalOffset = globalPos)
                                     },
                                     onDragEnd = { globalPos ->
-                                        val target = computeDropTarget(globalPos, tilePositions, state.containers)
-                                        viewModel.moveContainerToIndex(dragInfo!!.containerId, target)
+                                        val maxBottom = tilePositions.values.maxOfOrNull { it.bottom } ?: 0f
+                                        if (globalPos.y > maxBottom) {
+                                            viewModel.moveContainerToNewShelf(dragInfo!!.containerId)
+                                        } else {
+                                            val target = computeDropTarget(globalPos, tilePositions, state.containers)
+                                            viewModel.moveContainerToIndex(dragInfo!!.containerId, target)
+                                        }
                                         dragInfo = null
                                     },
                                     onDragCancel = { dragInfo = null },
@@ -245,7 +251,7 @@ fun ContainersScreen(
                                 )
                             }
                         }
-                        // Drop zone below the last shelf — drag here to send container to end of list
+                        // Drop zone below the last shelf — drag here to create a new shelf
                         if (showDropZone) {
                             item(key = "drop-zone") {
                                 Box(
@@ -305,9 +311,34 @@ fun ContainersScreen(
     }
 }
 
-/** How many container tiles appear side-by-side on one shelf row. */
+/** How many container tiles appear side-by-side on one shelf row (max before auto-wrapping). */
 private const val CONTAINERS_PER_SHELF = 3
 private val SHELF_TILE_HEIGHT = 160.dp
+
+/**
+ * Groups [containers] into shelf rows.
+ * A new shelf starts whenever:
+ *  - a container's ID is in [shelfBreaks] (user explicitly created a new shelf by dragging), or
+ *  - the current shelf already has [CONTAINERS_PER_SHELF] items (automatic wrap).
+ */
+private fun groupIntoShelves(
+    containers: List<Container>,
+    shelfBreaks: Set<ContainerId>,
+): List<List<Container>> {
+    val result = mutableListOf<MutableList<Container>>()
+    var current = mutableListOf<Container>()
+    for (container in containers) {
+        val startsNewShelf = current.isNotEmpty() &&
+            (container.id in shelfBreaks || current.size >= CONTAINERS_PER_SHELF)
+        if (startsNewShelf) {
+            result.add(current)
+            current = mutableListOf()
+        }
+        current.add(container)
+    }
+    if (current.isNotEmpty()) result.add(current)
+    return result
+}
 
 private data class DragInfo(
     val containerId: ContainerId,

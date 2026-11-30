@@ -35,9 +35,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 /**
  * Offline-first container repository.
@@ -55,11 +58,17 @@ class OfflineFirstContainerRepository(
     private val json = api.json
     private val cache = MutableStateFlow<CachedContainers?>(null)
     private val cacheMutex = Mutex()
+    private val shelfBreaks = MutableStateFlow<Set<ContainerId>>(emptySet())
 
     init {
         scope.launch {
             cache.value = store.read(StoreKeys.CONTAINERS)
                 ?.let { runCatching { json.decodeFromString(CachedContainers.serializer(), it) }.getOrNull() }
+            store.read(StoreKeys.SHELF_BREAKS)
+                ?.let { runCatching { json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrNull() }
+                ?.map { ContainerId(it) }
+                ?.toSet()
+                ?.let { shelfBreaks.value = it }
         }
     }
 
@@ -259,6 +268,22 @@ class OfflineFirstContainerRepository(
             }
             is Outcome.Failure -> result
         }
+    }
+
+    override fun observeShelfBreaks(): Flow<Set<ContainerId>> = shelfBreaks.asStateFlow()
+
+    override suspend fun addShelfBreak(id: ContainerId) {
+        shelfBreaks.update { it + id }
+        persistShelfBreaks()
+    }
+
+    override suspend fun removeShelfBreak(id: ContainerId) {
+        shelfBreaks.update { it - id }
+        persistShelfBreaks()
+    }
+
+    private suspend fun persistShelfBreaks() {
+        store.write(StoreKeys.SHELF_BREAKS, json.encodeToString(ListSerializer(String.serializer()), shelfBreaks.value.map { it.value }))
     }
 
     private suspend fun persistCache(value: CachedContainers) {

@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 
 data class ContainersState(
     val containers: List<Container> = emptyList(),
+    val shelfBreaks: Set<ContainerId> = emptySet(),
     val isLoading: Boolean = false,
     val message: UiMessage? = null,
 ) {
@@ -37,7 +38,7 @@ class ContainersViewModel(
     private data class Transient(val isLoading: Boolean = false, val message: UiMessage? = null)
 
     val state: StateFlow<ContainersState> =
-        combine(containers.observeContainers(), transient, observeEntries) { list, t, entries ->
+        combine(containers.observeContainers(), containers.observeShelfBreaks(), transient, observeEntries) { list, breaks, t, entries ->
             // Count entries per container from the merged (cache+outbox) collection so the badge
             // on the home screen always matches the count the user sees inside the container.
             val counts: Map<ContainerId?, Int> = entries.groupingBy { it.containerId }.eachCount()
@@ -45,6 +46,7 @@ class ContainersViewModel(
                 containers = list
                     .sortedWith(compareBy({ it.sortOrder }, { it.createdAtEpochMillis }))
                     .map { container -> container.copy(entryCount = counts[container.id] ?: 0) },
+                shelfBreaks = breaks,
                 isLoading = t.isLoading,
                 message = t.message,
             )
@@ -113,6 +115,24 @@ class ContainersViewModel(
             list.add(to, item)
         }
         viewModelScope.launch { containers.reorderContainers(reordered.map { it.id }) }
+    }
+
+    /**
+     * Moves container to end of the flat list and marks it as a shelf break so it always
+     * starts a new shelf row, regardless of how many containers are on the previous shelf.
+     */
+    fun moveContainerToNewShelf(id: ContainerId) {
+        val ordered = state.value.containers
+        val from = ordered.indexOfFirst { it.id == id }
+        if (from < 0) return
+        val reordered = ordered.toMutableList().also { list ->
+            val item = list.removeAt(from)
+            list.add(item)
+        }
+        viewModelScope.launch {
+            containers.reorderContainers(reordered.map { it.id })
+            containers.addShelfBreak(id)
+        }
     }
 
     fun updateLabel(id: ContainerId, label: ContainerLabel?) {
