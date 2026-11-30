@@ -22,7 +22,7 @@ import com.guturner.longbox.domain.usecase.ObserveLibraryUseCase
 import com.guturner.longbox.domain.usecase.RefreshCollectionUseCase
 import com.guturner.longbox.domain.usecase.RemoveFromCollectionUseCase
 import com.guturner.longbox.domain.usecase.ScanComicUseCase
-import com.guturner.longbox.presentation.AppLogger
+import com.guturner.longbox.domain.AppLogger
 import com.guturner.longbox.ui.components.CoverSize
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope

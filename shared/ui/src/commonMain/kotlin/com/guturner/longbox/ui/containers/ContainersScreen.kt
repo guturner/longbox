@@ -87,7 +87,7 @@ import com.guturner.longbox.domain.model.ContainerKind
 import com.guturner.longbox.domain.model.ContainerLabel
 import com.guturner.longbox.domain.model.ContainerLogoSlug
 import com.guturner.longbox.domain.model.LabelTextPosition
-import com.guturner.longbox.presentation.AppLogger
+import com.guturner.longbox.domain.AppLogger
 import com.guturner.longbox.presentation.ContainersViewModel
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.ThemeMode
@@ -181,7 +181,7 @@ internal fun ContainersScreen(
                             DropdownMenuItem(text = { Text("Pull List") }, onClick = { menuOpen = false; onOpenPullList() })
                             DropdownMenuItem(text = { Text("Help") }, onClick = { menuOpen = false; onOpenHelp() })
                             HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Settings…") }, onClick = { menuOpen = false; showSettings = true })
+                            DropdownMenuItem(text = { Text("Settings") }, onClick = { menuOpen = false; showSettings = true })
                             DropdownMenuItem(text = { Text("Logs") }, onClick = { menuOpen = false; showLogs = true })
                             DropdownMenuItem(text = { Text("Sign Out") }, onClick = { menuOpen = false; onSignOut() })
                             platform.onQuit?.let { quit ->
@@ -329,7 +329,6 @@ internal fun ContainersScreen(
             themeMode = themeMode,
             onCoverSizeChange = onCoverSizeChange,
             onThemeModeChange = onThemeModeChange,
-            onSignOut = { showSettings = false; onSignOut() },
             onDismiss = { showSettings = false },
         )
     }

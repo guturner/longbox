@@ -8,6 +8,7 @@ import com.guturner.longbox.contract.RefreshRequest
 import com.guturner.longbox.contract.TokenResponse
 import com.guturner.longbox.data.session.SessionTransport
 import com.guturner.longbox.data.session.StoredTokens
+import com.guturner.longbox.domain.AppLogger
 import com.guturner.longbox.domain.model.DomainError
 import com.guturner.longbox.domain.model.Outcome
 import io.ktor.client.HttpClient
@@ -113,9 +114,16 @@ class LongboxApi(
             if (refreshed.status.isSuccess()) response = http.request(block)
         }
         if (response.status == HttpStatusCode.Unauthorized) onSessionExpired?.invoke()
-        if (response.status.isSuccess()) Outcome.Success(response) else Outcome.Failure(asError(response))
+        if (response.status.isSuccess()) {
+            Outcome.Success(response)
+        } else {
+            val error = asError(response)
+            AppLogger.w("API", "HTTP ${response.status.value}: $error")
+            Outcome.Failure(error)
+        }
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
+        AppLogger.e("API", "Network error: ${e::class.simpleName}: ${e.message}")
         Outcome.Failure(DomainError.Offline)
     }
 

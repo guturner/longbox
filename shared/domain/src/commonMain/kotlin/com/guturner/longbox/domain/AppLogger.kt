@@ -1,4 +1,4 @@
-package com.guturner.longbox.presentation
+package com.guturner.longbox.domain
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

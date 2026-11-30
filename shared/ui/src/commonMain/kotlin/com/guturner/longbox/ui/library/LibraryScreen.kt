@@ -82,7 +82,7 @@ import com.guturner.longbox.domain.model.SeriesId
 import com.guturner.longbox.domain.model.CreatorId
 import com.guturner.longbox.domain.model.StoryArcId
 import com.guturner.longbox.domain.model.PublisherId
-import com.guturner.longbox.presentation.AppLogger
+import com.guturner.longbox.domain.AppLogger
 import com.guturner.longbox.presentation.LibraryViewModel
 import com.guturner.longbox.ui.ThemeMode
 import com.guturner.longbox.ui.components.CenteredMessage
@@ -546,7 +546,6 @@ internal fun AppSettingsDialog(
     themeMode: ThemeMode,
     onCoverSizeChange: (CoverSize) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
-    onSignOut: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -575,10 +574,6 @@ internal fun AppSettingsDialog(
                         RadioButton(selected = themeMode == mode, onClick = { onThemeModeChange(mode) })
                         Text(mode.label, Modifier.padding(start = 4.dp))
                     }
-                }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
-                    Text("Sign out", color = MaterialTheme.colorScheme.error)
                 }
             }
         },

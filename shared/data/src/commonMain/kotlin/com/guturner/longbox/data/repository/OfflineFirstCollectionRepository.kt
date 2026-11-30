@@ -12,6 +12,7 @@ import com.guturner.longbox.data.local.Outbox
 import com.guturner.longbox.data.local.PendingChange
 import com.guturner.longbox.data.local.StoreKeys
 import com.guturner.longbox.data.remote.LongboxApi
+import com.guturner.longbox.domain.AppLogger
 import com.guturner.longbox.domain.barcode.ComicBarcode
 import com.guturner.longbox.domain.model.CollectionEntry
 import com.guturner.longbox.domain.model.ContainerId
@@ -97,6 +98,7 @@ class OfflineFirstCollectionRepository(
 
     override suspend fun addScan(barcode: ComicBarcode, targetContainerId: ContainerId?): Outcome<CollectionEntry> {
         loaded.await()
+        AppLogger.i("Scan", "Queuing scan: ${barcode.fullCode}${targetContainerId?.let { " → container ${it.value}" } ?: ""}")
         if (barcode.supplement != null) {
             // A 17-digit scan supersedes any earlier 12-digit-only scan of the same barcode.
             // Drop the stale outbox entry so it isn't replayed to the server.
@@ -133,6 +135,7 @@ class OfflineFirstCollectionRepository(
         try {
             if (!api.isServerReachable()) {
                 syncState.update { it.copy(serverReachable = false) }
+                AppLogger.d("Sync", "Server unreachable")
                 return Outcome.Failure(DomainError.Offline)
             }
             syncState.update { it.copy(serverReachable = true) }
@@ -145,9 +148,12 @@ class OfflineFirstCollectionRepository(
                     is Outcome.Success -> done += change.id
                     is Outcome.Failure -> when (result.error) {
                         // Permanent: the server will never accept it. Drop it rather than block the queue.
-                        is DomainError.InvalidBarcode, DomainError.NotFound -> done += change.id
+                        is DomainError.InvalidBarcode, DomainError.NotFound -> {
+                            AppLogger.w("Sync", "Outbox change ${change.id} dropped permanently: ${result.error}")
+                            done += change.id
+                        }
                         // Transient (connection dropped, signed out, throttled): stop, keep order, retry later.
-                        else -> { stoppedWith = result; break }
+                        else -> { AppLogger.w("Sync", "Outbox replay stopped: ${result.error}"); stoppedWith = result; break }
                     }
                 }
             }
@@ -156,6 +162,7 @@ class OfflineFirstCollectionRepository(
             // between "sent" and "server copy cached". Replays are idempotent if this fetch fails.
             val fresh = if (stoppedWith == null) api.get<CollectionResponse> { url.takeFrom("$API_V1/collection") } else null
             if (fresh is Outcome.Success) {
+                AppLogger.i("Sync", "Collection refreshed: ${fresh.value.entries.size} entries")
                 val previous = cache.value
                 persistCache(
                     CachedLibrary(
