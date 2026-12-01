@@ -7,4 +7,11 @@ plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.kmp.library) apply false
     alias(libs.plugins.ktor) apply false
+    alias(libs.plugins.kover)
+}
+
+dependencies {
+    kover(project(":shared:domain"))
+    kover(project(":shared:presentation"))
+    kover(project(":server"))
 }
