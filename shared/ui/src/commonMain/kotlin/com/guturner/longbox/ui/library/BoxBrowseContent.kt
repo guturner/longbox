@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +62,7 @@ import com.guturner.longbox.domain.model.EntryState
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.components.PendingCover
 import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -99,8 +101,10 @@ internal fun BoxBrowseContent(
     val peekListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    // Fast-scroll state: long-press on the peek strip activates 3× drag speed.
+    // Fast-scroll state: long-press on the peek strip activates jog-wheel scrolling.
     var fastScroll by remember { mutableStateOf(false) }
+    // Finger X position on the peek strip, written by the gesture loop, read by the velocity loop.
+    val fingerXRef = remember { floatArrayOf(0f) }
     var peekRowWidth by remember { mutableStateOf(0) }
     val density = LocalDensity.current
     val peekScaleState: State<Float> = animateFloatAsState(
@@ -272,28 +276,45 @@ internal fun BoxBrowseContent(
                                 event = awaitPointerEvent()
                             }
                             val firstChange = event.changes.first { it.pressed }
+                            fingerXRef[0] = firstChange.position.x
                             var prevX = firstChange.position.x
 
-                            // Start long-press timer: 500 ms → activate fast-scroll
+                            // Long-press → activate jog-wheel: finger position relative to strip
+                            // centre drives continuous scroll. Further from centre = faster.
                             val longPressJob = scope.launch {
                                 delay(viewConfiguration.longPressTimeoutMillis)
                                 fastScroll = true
+                                while (true) {
+                                    withFrameMillis { }
+                                    val halfWidth = peekRowWidth / 2f
+                                    if (halfWidth <= 0f) continue
+                                    val offset = fingerXRef[0] - halfWidth
+                                    val deadZone = halfWidth * 0.10f   // 10% dead zone at centre
+                                    if (abs(offset) <= deadZone) continue
+                                    val normalised = ((abs(offset) - deadZone) / (halfWidth - deadZone)).coerceIn(0f, 1f)
+                                    // Max velocity: 8 pages/second at the strip edge (60 fps assumed)
+                                    val maxPxPerFrame = peekRowWidth.toFloat() * 8f / 60f
+                                    val scrollAmount = -sign(offset) * normalised * maxPxPerFrame
+                                    pagerState.scroll { scrollBy(scrollAmount) }
+                                }
                             }
 
                             // Track pointer until released
                             while (true) {
                                 event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.pressed } ?: break
+                                fingerXRef[0] = change.position.x
                                 val delta = change.position.x - prevX
                                 prevX = change.position.x
                                 // Cancel long-press if the user starts dragging before 500 ms
                                 if (!fastScroll && abs(delta) > viewConfiguration.touchSlop) {
                                     longPressJob.cancel()
                                 }
-                                if (abs(delta) > 0.5f) {
-                                    val multiplier = if (fastScroll) 3f else 1f
-                                    scope.launch { pagerState.scroll { scrollBy(-delta * multiplier) } }
+                                // 1× drag when not in fast-scroll mode
+                                if (!fastScroll && abs(delta) > 0.5f) {
+                                    scope.launch { pagerState.scroll { scrollBy(-delta) } }
                                 }
+                                // In fast-scroll mode scroll is driven by finger position, not delta
                             }
 
                             longPressJob.cancel()
