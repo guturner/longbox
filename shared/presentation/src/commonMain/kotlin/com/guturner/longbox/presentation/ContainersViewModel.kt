@@ -59,13 +59,15 @@ class ContainersViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContainersState(isLoading = true))
 
-    init {
+    fun refresh() {
         viewModelScope.launch {
             transient.update { it.copy(isLoading = true) }
             containers.refresh()
             transient.update { it.copy(isLoading = false) }
         }
     }
+
+    init { refresh() }
 
     fun createContainer(name: String, kind: ContainerKind) {
         viewModelScope.launch {
