@@ -25,15 +25,24 @@ class CollectionServiceTest {
     /** Minimal in-memory CollectionStore — only the operations CollectionService touches. */
     private class FakeStore : CollectionStore {
         val rows = mutableMapOf<UUID, CollectionEntry>()
-        // Track scanned codes to simulate copy-count de-dupe.
         private val codeToId = mutableMapOf<String, UUID>()
 
+        /** Force an entry into LOOKUP_FAILED state so rescan behaviour can be tested. */
+        fun setLookupFailed(id: UUID) {
+            rows[id] = rows[id]!!.copy(state = EntryState.LOOKUP_FAILED)
+        }
+
         override suspend fun insertPending(userId: UUID, code: String, addedAt: Instant, clientMutationId: String?): Pair<UUID, Boolean> {
-            val existing = codeToId[code]
-            if (existing != null) {
-                val entry = rows[existing]!!
-                rows[existing] = entry.copy(copyCount = entry.copyCount + 1)
-                return existing to true
+            val existingId = codeToId[code]
+            if (existingId != null) {
+                val entry = rows[existingId]!!
+                if (entry.state == EntryState.LOOKUP_FAILED) {
+                    // Mirror the production fix: reset to PENDING so the caller wakes the ScanWorker.
+                    rows[existingId] = entry.copy(state = EntryState.PENDING)
+                    return existingId to false
+                }
+                rows[existingId] = entry.copy(copyCount = entry.copyCount + 1)
+                return existingId to true
             }
             val id = UUID.randomUUID()
             rows[id] = CollectionEntry(EntryId(id.toString()), code, EntryState.PENDING, null, null, addedAt.toEpochMilli())
@@ -87,6 +96,27 @@ class CollectionServiceTest {
         assertEquals(1, events.recorded.size)
         val event = assertIs<EntryEvent.Removed>(events.recorded[0])
         assertEquals(entryId, event.entryId)
+    }
+
+    @Test
+    fun testLookupFailedRescanResetsToQueueAndFiresScannedEvent() = runTest {
+        val events = RecordingEventPublisher()
+        val store = FakeStore()
+        val service = buildService(store, events)
+
+        // First scan: new entry → ScanWorker fails to find it → LOOKUP_FAILED.
+        val firstResult = service.addScan(userId, "759606095582", "00111")
+        val entryId = UUID.fromString((firstResult as Outcome.Success).value.id.value)
+        store.setLookupFailed(entryId)
+        events.recorded.clear()
+
+        // Re-scan the same code: must fire Scanned (not CopyRescanned) so the ScanWorker retries.
+        val result = service.addScan(userId, "759606095582", "00111")
+
+        assertIs<Outcome.Success<*>>(result)
+        assertEquals(1, events.recorded.size)
+        assertIs<EntryEvent.Scanned>(events.recorded[0])
+        assertEquals(EntryState.PENDING, store.rows[entryId]?.state)
     }
 
     @Test

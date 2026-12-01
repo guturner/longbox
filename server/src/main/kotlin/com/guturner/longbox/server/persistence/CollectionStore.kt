@@ -71,8 +71,13 @@ class JdbcCollectionStore(
     /**
      * Idempotent on (user, clientMutationId): a replayed offline scan returns the id of the entry
      * created the first time instead of inserting a duplicate.
-     * De-dupe on (user, scanned_code): re-scanning the same code increments copy_count on the existing row.
-     * Returns (entryId, isCopyIncrement).
+     * De-dupe on (user, scanned_code):
+     *  - LOOKUP_FAILED entry: reset to PENDING (attempts = 0) so the ScanWorker retries. Also
+     *    deletes any negative cache row in catalog_upc for this UPC prefix so Metron is queried
+     *    fresh rather than returning a cached "not found" for up to 12 hours.
+     *  - Resolved or already-pending entry: increments copy_count.
+     * Returns (entryId, isCopyIncrement). isCopyIncrement is false for LOOKUP_FAILED resets
+     * so the caller wakes the ScanWorker just like a brand-new scan.
      */
     override suspend fun insertPending(userId: UUID, code: String, addedAt: Instant, clientMutationId: String?): Pair<UUID, Boolean> = db.transaction {
         if (clientMutationId != null) {
@@ -80,11 +85,27 @@ class JdbcCollectionStore(
                 .querySingle { it.getObject("id", UUID::class.java) }
                 ?.let { return@transaction it to false }
         }
-        val existing = prepare("select id from collection_entry where user_id = ? and scanned_code = ?", userId, code)
-            .querySingle { it.getObject("id", UUID::class.java) }
+        val existing = prepare(
+            "select id, status from collection_entry where user_id = ? and scanned_code = ?", userId, code,
+        ).querySingle { it.getObject("id", UUID::class.java) to it.getString("status") }
         if (existing != null) {
-            prepare("update collection_entry set copy_count = copy_count + 1 where id = ?", existing).update()
-            return@transaction existing to true
+            val (existingId, existingStatus) = existing
+            if (existingStatus == "LOOKUP_FAILED") {
+                // Reset so the ScanWorker picks it up again on the next poll.
+                prepare(
+                    "update collection_entry set status = 'PENDING', attempts = 0, next_attempt_at = now() where id = ?",
+                    existingId,
+                ).update()
+                // Clear any negative cache for every variant of this series UPC so Metron is
+                // queried fresh (not served a 12h-stale "not found" result).
+                prepare(
+                    "delete from catalog_upc where code like ? and issue_id is null",
+                    code.take(12) + "%",
+                ).update()
+                return@transaction existingId to false
+            }
+            prepare("update collection_entry set copy_count = copy_count + 1 where id = ?", existingId).update()
+            return@transaction existingId to true
         }
         val id = UUID.randomUUID()
         prepare(
