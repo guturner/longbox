@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // Walking in the front door is the usual "back online" moment: try to drain the outbox.
-        lifecycleScope.launch { app.graph.sync.syncNow() }
+        lifecycleScope.launch { app.graph.syncRepository.syncNow() }
         if (!updateCheckDone) {
             updateCheckDone = true
             lifecycleScope.launch { checkForUpdate() }

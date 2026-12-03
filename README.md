@@ -5,7 +5,11 @@
 [![Version](https://img.shields.io/github/v/release/guturner/longbox)](https://github.com/guturner/longbox/releases/latest)
 [![Coverage](https://codecov.io/gh/guturner/longbox/graph/badge.svg)](https://codecov.io/gh/guturner/longbox)
 
+---
 
+# **Longbox**
+
+**Your comic book collection on any screen, anywhere!**
 
 Scan comic barcodes with your phone, keep your collection in sync on Android, Windows and the web, and check "do I already own this?" in a shop with no signal.
 
@@ -134,18 +138,3 @@ Change `longbox.serverUrl` in `~/.gradle/gradle.properties` to your production U
 ## Deploying to Synology
 
 See [docs/SYNOLOGY.md](docs/SYNOLOGY.md) for step-by-step instructions including HTTPS setup, secrets, Watchtower auto-updates and the optional Tailscale integration.
-
-## Status
-
-All modules compile. Domain, presentation, data and server tests pass. Android and Desktop clients build and run. The web client (Kotlin/Wasm) is Beta per the KMP stability table — it compiles and runs but `compileCommonMainKotlinMetadata` has a pre-existing failure on `androidx.lifecycle.viewmodel.compose` that does not affect any per-target build.
-
-Release APK: `isMinifyEnabled = true` with no custom ProGuard rules. `kotlinx.serialization`'s serializer lookup relies on class names that R8 may rename, which will cause a launch crash in a minified release build. Add a `proguard-rules.pro` before shipping — see [docs/SECURITY.md](docs/SECURITY.md#known-gaps).
-
-Pending:
-- WorkManager so Android drains the outbox when the app isn't in the foreground.
-- ProGuard rules for `kotlinx.serialization`.
-- Optional Tailscale on the NAS for immediate sync while roaming.
-
-## Style notes
-
-Constructor injection with explicit wiring (no DI framework), `/api/v1` versioned routes, explicit `asX/asXDto` mappers (nullable instead of `Optional`), `// Given / When / Then` tests, and `kotlinx.coroutines.test.runTest` for all multiplatform tests (`runBlocking` compiles on JVM only). These carry over the patterns from `queuehaven` and `codex`, translated to idiomatic Kotlin.

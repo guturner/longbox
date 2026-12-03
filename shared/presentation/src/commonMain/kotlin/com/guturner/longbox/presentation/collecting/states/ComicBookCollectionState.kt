@@ -1,0 +1,35 @@
+package com.guturner.longbox.presentation.collecting.states
+
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.session.entities.SyncState
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionFacets
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.presentation.common.UiMessage
+
+data class ComicBookCollectionState(
+    val comicBookCollectionEntries: List<ComicBookCollectionEntry> = emptyList(),
+    val facets: ComicBookCollectionFacets = ComicBookCollectionFacets.EMPTY,
+    val query: ComicBookCollectionQuery = ComicBookCollectionQuery(),
+    val totalInCollection: Int = 0,
+    val pendingCount: Int = 0,
+    val isRefreshing: Boolean = false,
+    val message: UiMessage? = null,
+    val sync: SyncState = SyncState(isServerReachable = false, pendingChanges = 0, lastSyncedAtEpochMillis = null),
+    val userSortSpec: ComicBookCollectionSortSpec? = null,
+    val selectedEntries: List<ComicBookCollectionEntryId> = emptyList(),
+    val pendingMoveEntries: Set<ComicBookCollectionEntryId> = emptySet(),
+) {
+    val isInSelectionMode: Boolean get() = selectedEntries.isNotEmpty()
+    /** Banner shown below the filter row; null when everything is synced and reachable. */
+    val syncBanner: String?
+        get() = when {
+            !sync.isServerReachable && sync.pendingChanges > 0 ->
+                "Can't reach server · ${sync.pendingChanges} change(s) queued · open Tailscale to sync"
+            !sync.isServerReachable ->
+                "Can't reach server · showing cached library · open Tailscale to connect"
+            sync.pendingChanges > 0 -> "Syncing ${sync.pendingChanges} change(s)…"
+            else -> null
+        }
+}

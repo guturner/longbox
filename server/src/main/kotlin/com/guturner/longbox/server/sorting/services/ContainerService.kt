@@ -1,0 +1,132 @@
+package com.guturner.longbox.server.sorting.services
+
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.server.sorting.events.ContainerEvent
+import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
+import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
+import com.guturner.longbox.server.collecting.events.EntryEventPublisher
+import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import java.time.Instant
+import java.util.UUID
+
+class ContainerService(
+    private val store: ContainerStore,
+    private val entryEvents: EntryEventPublisher,
+    private val containerEvents: ContainerEventPublisher,
+    private val now: () -> Instant = Instant::now,
+) {
+
+    suspend fun list(userId: UUID): List<Container> = store.list(userId)
+
+    suspend fun create(
+        userId: UUID,
+        name: String,
+        kind: ContainerKind,
+        clientMutationId: String? = null,
+    ): Result<Container> {
+        if (name.isBlank() || name.length > 100) {
+            return Result.Failure(ApplicationError.Unexpected("name must be 1-100 chars"))
+        }
+        val id = UUID.randomUUID()
+        return runCatching { store.insert(userId, id, name.trim(), kind) }
+            .fold(
+                onSuccess = { container ->
+                    containerEvents.publish(ContainerEvent.Created(id, now(), container.name, kind.name))
+                    Result.Success(container)
+                },
+                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "insert failed")) },
+            )
+    }
+
+    suspend fun rename(userId: UUID, containerId: String, newName: String): Result<Container> {
+        val id = runCatching { UUID.fromString(containerId) }.getOrNull()
+            ?: return Result.Failure(ApplicationError.NotFound)
+        if (newName.isBlank() || newName.length > 100) {
+            return Result.Failure(ApplicationError.Unexpected("name must be 1-100 chars"))
+        }
+        val existing = store.find(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
+        return runCatching { store.rename(userId, id, newName.trim()) }
+            .fold(
+                onSuccess = { updated ->
+                    if (updated == null) return Result.Failure(ApplicationError.NotFound)
+                    containerEvents.publish(ContainerEvent.Renamed(id, now(), existing.name, newName.trim()))
+                    Result.Success(updated)
+                },
+                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "rename failed")) },
+            )
+    }
+
+    suspend fun reorderContainers(userId: UUID, containerIds: List<String>): Result<Unit> {
+        val ids = containerIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
+        if (ids.size != containerIds.size) return Result.Failure(ApplicationError.Unexpected("invalid container id in list"))
+        return runCatching { store.reorder(userId, ids) }
+            .fold(
+                onSuccess = { Result.Success(Unit) },
+                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "reorder failed")) },
+            )
+    }
+
+    suspend fun reorderEntries(userId: UUID, containerId: String, entryIds: List<String>): Result<Unit> {
+        val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
+            ?: return Result.Failure(ApplicationError.NotFound)
+        val ids = entryIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
+        if (ids.size != entryIds.size) return Result.Failure(ApplicationError.Unexpected("invalid entry id in list"))
+        return runCatching { store.reorderEntries(userId, cId, ids) }
+            .fold(
+                onSuccess = { Result.Success(Unit) },
+                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "reorderEntries failed")) },
+            )
+    }
+
+    suspend fun updateLabel(userId: UUID, containerId: String, label: ContainerLabel?): Result<Container> {
+        val id = runCatching { UUID.fromString(containerId) }.getOrNull()
+            ?: return Result.Failure(ApplicationError.NotFound)
+        return runCatching { store.updateLabel(userId, id, label) }
+            .fold(
+                onSuccess = { updated ->
+                    if (updated == null) return Result.Failure(ApplicationError.NotFound)
+                    Result.Success(updated)
+                },
+                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "updateLabel failed")) },
+            )
+    }
+
+    suspend fun delete(userId: UUID, containerId: String): Result<Unit> {
+        val id = runCatching { UUID.fromString(containerId) }.getOrNull()
+            ?: return Result.Failure(ApplicationError.NotFound)
+        return if (store.delete(userId, id)) {
+            containerEvents.publish(ContainerEvent.Deleted(id, now()))
+            Result.Success(Unit)
+        } else Result.Failure(ApplicationError.NotFound)
+    }
+
+    suspend fun moveComicBookCollectionEntry(userId: UUID, entryId: String, containerId: String): Result<ComicBookCollectionEntry> {
+        val eId = runCatching { UUID.fromString(entryId) }.getOrNull()
+            ?: return Result.Failure(ApplicationError.NotFound)
+        val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
+            ?: return Result.Failure(ApplicationError.NotFound)
+        val entry = store.moveEntry(userId, eId, cId) ?: return Result.Failure(ApplicationError.NotFound)
+        entryEvents.publish(
+            ComicBookCollectionEntryEvent.MovedToContainer(
+                entryId = eId,
+                occurredAt = now(),
+                containerId = cId,
+                containerKind = entry.state.name,
+            ),
+        )
+        return Result.Success(entry)
+    }
+
+    suspend fun removeComicBookCollectionEntryFromContainer(userId: UUID, entryId: String): Result<ComicBookCollectionEntry> {
+        val eId = runCatching { UUID.fromString(entryId) }.getOrNull()
+            ?: return Result.Failure(ApplicationError.NotFound)
+        val entry = store.removeFromContainer(userId, eId) ?: return Result.Failure(ApplicationError.NotFound)
+        entryEvents.publish(ComicBookCollectionEntryEvent.RemovedFromContainer(entryId = eId, occurredAt = now()))
+        return Result.Success(entry)
+    }
+}

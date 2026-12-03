@@ -1,0 +1,80 @@
+package com.guturner.longbox.server.collecting.services
+
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
+import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
+import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
+import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
+import com.guturner.longbox.server.collecting.events.EntryEventPublisher
+import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
+import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/** Application service for the collection. Re-validates every barcode: never trust the client. */
+class CollectionService(
+    private val store: ComicBookCollectionStore,
+    private val worker: ScanComicBookConsumer,
+    private val events: EntryEventPublisher,
+    private val now: () -> Instant = Instant::now,
+    private val containerStore: ContainerStore? = null,
+) {
+
+    suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = store.list(userId)
+
+    suspend fun queueAddScan(
+        userId: UUID,
+        barcode: String,
+        addOn: String?,
+        clientMutationId: String? = null,
+        scannedAtEpochMillis: Long? = null,
+        targetContainerId: String? = null,
+    ): Result<ComicBookCollectionEntry> {
+        val barcode = when (val parsed = ComicBookBarcode.parse(barcode, addOn)) {
+            is ComicBookBarcodeParseResult.Invalid -> return Result.Failure(ApplicationError.InvalidBarcode(parsed.error))
+            is ComicBookBarcodeParseResult.Valid -> parsed.barcode
+        }
+        // Abuse ceiling (OWASP API4:2023 unrestricted resource consumption); generous for a box-scanning session.
+        if (store.countToday(userId, now().minus(Duration.ofDays(1))) >= MAX_SCANS_PER_DAY) {
+            return Result.Failure(ApplicationError.RateLimited(retryAfterSeconds = 3_600))
+        }
+        if (clientMutationId != null && (clientMutationId.length > 64 || !clientMutationId.all { it.isLetterOrDigit() || it == '-' })) {
+            return Result.Failure(ApplicationError.Unexpected("bad clientMutationId"))
+        }
+        // Keep the time it was scanned in the shop, not the time the phone got home; reject clock nonsense.
+        val addedAt = scannedAtEpochMillis?.let(Instant::ofEpochMilli)
+            ?.takeIf { it.isBefore(now().plusSeconds(300)) && it.isAfter(now().minus(Duration.ofDays(365))) }
+            ?: now()
+        val (id, isCopyIncrement) = store.insertPending(userId, barcode.fullBarcode, addedAt, clientMutationId)
+        if (isCopyIncrement) {
+            val entry = store.find(userId, id)
+            val newCopyCount = entry?.copyCount ?: 1
+            events.publish(ComicBookCollectionEntryEvent.CopyRescanned(id, now(), newCopyCount))
+        } else {
+            events.publish(ComicBookCollectionEntryEvent.Scanned(id, now(), barcode.fullBarcode))
+            worker.wakeUp()
+        }
+        // Atomically assign the container requested by the client (best-effort: scan succeeds even if the
+        // container id is invalid or doesn't belong to this user — the entry just lands unorganised).
+        if (!isCopyIncrement && targetContainerId != null) {
+            val containerId = runCatching { UUID.fromString(targetContainerId) }.getOrNull()
+            if (containerId != null) containerStore?.moveEntry(userId, id, containerId)
+        }
+        return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.Unexpected("insert failed"))
+    }
+
+    suspend fun remove(userId: UUID, entryId: String): Result<Unit> {
+        val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
+        return if (store.delete(userId, id)) {
+            events.publish(ComicBookCollectionEntryEvent.Removed(id, now()))
+            Result.Success(Unit)
+        } else Result.Failure(ApplicationError.NotFound)
+    }
+
+    private companion object {
+        const val MAX_SCANS_PER_DAY = 2_000
+    }
+}

@@ -1,28 +1,28 @@
 package com.guturner.longbox.ui
 
-import com.guturner.longbox.data.local.KeyValueStore
-import com.guturner.longbox.data.local.StoreKeys
-import com.guturner.longbox.data.remote.LongboxApi
-import com.guturner.longbox.data.repository.ApiComicCatalog
-import com.guturner.longbox.data.repository.ApiSessionRepository
-import com.guturner.longbox.data.repository.KeyValueStorePullListRepository
-import com.guturner.longbox.data.repository.OfflineFirstCollectionRepository
-import com.guturner.longbox.data.repository.OfflineFirstContainerRepository
-import com.guturner.longbox.data.session.SessionTransport
-import com.guturner.longbox.domain.repository.Clock
-import com.guturner.longbox.domain.repository.ContainerRepository
-import com.guturner.longbox.domain.repository.PullListRepository
-import com.guturner.longbox.domain.repository.SyncController
-import com.guturner.longbox.domain.usecase.CheckOwnershipUseCase
-import com.guturner.longbox.domain.usecase.GetComicDetailUseCase
-import com.guturner.longbox.domain.usecase.GetCreatorUseCase
-import com.guturner.longbox.domain.usecase.GetStoryArcUseCase
-import com.guturner.longbox.domain.usecase.GetWeeklyReleasesUseCase
-import com.guturner.longbox.domain.usecase.ObserveLibraryUseCase
-import com.guturner.longbox.domain.usecase.RefreshCollectionUseCase
-import com.guturner.longbox.domain.usecase.RemoveFromCollectionUseCase
-import com.guturner.longbox.domain.usecase.ScanComicUseCase
-import com.guturner.longbox.domain.AppLogger
+import com.guturner.longbox.data.common.stores.KeyValueStore
+import com.guturner.longbox.data.common.constants.LocalStoreKeys
+import com.guturner.longbox.data.common.clients.LongboxApiClient
+import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogRepository
+import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
+import com.guturner.longbox.data.pulling.repositories.KeyValueStorePullListRepository
+import com.guturner.longbox.data.collecting.repositories.OfflineFirstComicBookCollectionRepository
+import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
+import com.guturner.longbox.data.session.entities.SessionTransport
+import com.guturner.longbox.domain.collecting.entities.Clock
+import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.pulling.repositories.PullListRepository
+import com.guturner.longbox.domain.session.repositories.SyncRepository
+import com.guturner.longbox.domain.collecting.usecases.CheckComicBookOwnershipUseCase
+import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
+import com.guturner.longbox.domain.crediting.usecases.LookupComicBookCreatorInCatalogUseCase
+import com.guturner.longbox.domain.sorting.usecases.LookupStoryArcInCatalogUseCase
+import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
+import com.guturner.longbox.domain.collecting.usecases.ViewComicBookCollectionUseCase
+import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
+import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
+import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
+import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.ui.components.CoverSize
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +44,7 @@ class AppGraph(
     val clock: Clock,
     val nowMillis: () -> Long,
 ) {
-    private val api = LongboxApi(engine, baseUrl, transport)
+    private val api = LongboxApiClient(engine, baseUrl, transport)
 
     private val _coverSize = MutableStateFlow(CoverSize.MEDIUM)
     internal val coverSize: StateFlow<CoverSize> = _coverSize.asStateFlow()
@@ -55,10 +55,10 @@ class AppGraph(
     init {
         AppLogger.nowMillis = nowMillis
         appScope.launch {
-            localStore.read(StoreKeys.COVER_SIZE)
+            localStore.read(LocalStoreKeys.COVER_SIZE)
                 ?.let { name -> CoverSize.entries.find { it.name == name } }
                 ?.let { _coverSize.value = it }
-            localStore.read(StoreKeys.THEME_MODE)
+            localStore.read(LocalStoreKeys.THEME_MODE)
                 ?.let { name -> ThemeMode.entries.find { it.name == name } }
                 ?.let { _themeMode.value = it }
         }
@@ -66,29 +66,29 @@ class AppGraph(
 
     internal fun setCoverSize(size: CoverSize) {
         _coverSize.value = size
-        appScope.launch { localStore.write(StoreKeys.COVER_SIZE, size.name) }
+        appScope.launch { localStore.write(LocalStoreKeys.COVER_SIZE, size.name) }
     }
 
     internal fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
-        appScope.launch { localStore.write(StoreKeys.THEME_MODE, mode.name) }
+        appScope.launch { localStore.write(LocalStoreKeys.THEME_MODE, mode.name) }
     }
 
-    private val offlineFirst = OfflineFirstCollectionRepository(api, localStore, appScope, nowMillis)
+    private val offlineFirst = OfflineFirstComicBookCollectionRepository(api, localStore, appScope, nowMillis)
     val collectionRepository = offlineFirst
-    val sync: SyncController = offlineFirst
+    val syncRepository: SyncRepository = offlineFirst
     val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis)
-    val catalog = ApiComicCatalog(api, offlineFirst)
-    val sessionRepository = ApiSessionRepository(api, transport)
+    private val comicBookCatalogRepository = LongboxApiComicBookCatalogRepository(api, offlineFirst)
+    val sessionRepository = LongboxApiSessionRepository(api, transport)
 
-    val observeLibrary = ObserveLibraryUseCase(collectionRepository)
-    val refreshCollection = RefreshCollectionUseCase(collectionRepository)
-    val removeFromCollection = RemoveFromCollectionUseCase(collectionRepository)
-    val scanComic = ScanComicUseCase(collectionRepository)
-    val checkOwnership = CheckOwnershipUseCase(collectionRepository)
-    val getComic = GetComicDetailUseCase(catalog)
-    val getCreator = GetCreatorUseCase(catalog)
-    val getStoryArc = GetStoryArcUseCase(catalog)
-    val getWeeklyReleases = GetWeeklyReleasesUseCase(catalog, clock)
+    val viewComicBookCollection = ViewComicBookCollectionUseCase(collectionRepository)
+    val refreshComicBookCollection = RefreshComicBookCollectionUseCase(collectionRepository)
+    val removeComicBookFromCollection = RemoveComicBookFromCollectionUseCase(collectionRepository)
+    val queueComicBookScan = QueueComicBookScanUseCase(collectionRepository)
+    val checkComicBookOwnership = CheckComicBookOwnershipUseCase(collectionRepository)
+    val lookupComicBookInCatalog = LookupComicBookInCatalogUseCase(comicBookCatalogRepository)
+    val lookupComicBookCreatorInCatalog = LookupComicBookCreatorInCatalogUseCase(comicBookCatalogRepository)
+    val lookupStoryArcInCatalog = LookupStoryArcInCatalogUseCase(comicBookCatalogRepository)
+    val lookupWeeklyPullList = LookupWeeklyPullListUseCase(comicBookCatalogRepository, clock)
     val pullList: PullListRepository = KeyValueStorePullListRepository(localStore, appScope, nowMillis)
 }

@@ -4,9 +4,9 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
-import com.guturner.longbox.data.local.KeyValueStore
-import com.guturner.longbox.data.session.StoredTokens
-import com.guturner.longbox.data.session.TokenStore
+import com.guturner.longbox.data.common.stores.KeyValueStore
+import com.guturner.longbox.data.common.stores.TokenStore
+import com.guturner.longbox.data.session.entities.StoredTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
