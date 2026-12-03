@@ -14,7 +14,7 @@ sealed interface PendingChange {
     data class QueueComicBookScan(
         override val id: String,
         override val createdAtEpochMillis: Long,
-        val barcode: String,
+        @SerialName("code") val barcode: String,
         val addOn: String?,
         /** If set, the entry is moved to this container immediately after the scan is confirmed by the server. */
         val targetContainerId: String? = null

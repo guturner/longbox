@@ -23,8 +23,10 @@ object ComicBookCollectionEntryMapper {
 
     fun asComicBookCollectionEntry(dto: ComicBookCollectionEntryDto): ComicBookCollectionEntry? {
         val state = when (dto.state) {
+            "LOOKUP_FAILED" -> ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED
             "PENDING" -> ComicBookCollectionEntryLifecycleState.PENDING
             "IN_BOX" -> ComicBookCollectionEntryLifecycleState.IN_BOX
+            "IN_STACK" -> ComicBookCollectionEntryLifecycleState.IN_STACK
             "DELETED" -> ComicBookCollectionEntryLifecycleState.DELETED
             else -> return null
         }
