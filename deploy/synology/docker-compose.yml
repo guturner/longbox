@@ -1,7 +1,7 @@
 # Synology DS923+ · Container Manager → Project → Create → upload this file.
 # Folder layout on the NAS (create first):  /volume1/docker/longbox/{pgdata,backups,secrets}
 #   secrets/db_password, secrets/metron_password  -> one value per file, chmod 600
-#   .env (next to this file)                       -> non-secret settings, see .env.example
+#   .env (next to this file)                      -> non-secret settings, see .env.example
 name: longbox
 
 services:

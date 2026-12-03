@@ -2,10 +2,9 @@
 # Set up wireless ADB debugging for Longbox development.
 #
 # Two workflows:
-#   1) USB → wireless   Device is on USB. Script switches it to TCP mode, then
-#                       you can unplug.
-#   2) Already paired   Device is already in wireless debug mode (Developer Options
-#                       → Wireless debugging → IP address and port).
+#   1) USB → wireless   Device is on USB. Script switches it to TCP mode, then you can unplug.
+#   2) Already paired   Device is already in wireless debug mode (Developer Options → Wireless debugging → IP
+#                       address and port).
 #
 # Requires: adb in PATH (Android SDK Platform Tools).
 set -euo pipefail

@@ -29,33 +29,35 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.guturner.longbox.domain.library.LibraryFilter
-import com.guturner.longbox.domain.model.ComicId
-import com.guturner.longbox.domain.model.Container
-import com.guturner.longbox.domain.model.CreatorId
-import com.guturner.longbox.domain.model.PullListEntry
-import com.guturner.longbox.domain.model.StoryArcId
-import com.guturner.longbox.presentation.ComicDetailViewModel
-import com.guturner.longbox.presentation.ContainersState
-import com.guturner.longbox.presentation.ContainersViewModel
-import com.guturner.longbox.presentation.CreatorViewModel
-import com.guturner.longbox.presentation.LibraryViewModel
-import com.guturner.longbox.presentation.PullListViewModel
-import com.guturner.longbox.presentation.ReleasesViewModel
-import com.guturner.longbox.presentation.ScanMode
-import com.guturner.longbox.presentation.ScanViewModel
-import com.guturner.longbox.presentation.SessionPhase
-import com.guturner.longbox.presentation.SessionViewModel
-import com.guturner.longbox.presentation.StoryArcViewModel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
+import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
+import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
+import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
+import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
+import com.guturner.longbox.presentation.pulling.views.PullListViewModel
+import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewModel
+import com.guturner.longbox.presentation.scanning.constants.ScanMode
+import com.guturner.longbox.presentation.scanning.views.ScanViewModel
+import com.guturner.longbox.presentation.session.constants.SessionPhase
+import com.guturner.longbox.presentation.session.views.SessionViewModel
+import com.guturner.longbox.presentation.sorting.states.ContainerState
+import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
+import com.guturner.longbox.ui.collecting.ComicBookCollectionScreen
+import com.guturner.longbox.ui.collecting.ComicBookDetailScreen
 import com.guturner.longbox.ui.components.CenteredMessage
-import com.guturner.longbox.ui.components.CoverSize
-import com.guturner.longbox.ui.containers.ContainersScreen
-import com.guturner.longbox.ui.detail.ComicDetailScreen
-import com.guturner.longbox.ui.detail.CreatorScreen
-import com.guturner.longbox.ui.detail.StoryArcScreen
-import com.guturner.longbox.ui.library.LibraryScreen
-import com.guturner.longbox.ui.scan.ManualEntryDialog
-import com.guturner.longbox.ui.scan.ScanScreen
+import com.guturner.longbox.ui.crediting.CreatorScreen
+import com.guturner.longbox.ui.pulling.PullListScreen
+import com.guturner.longbox.ui.pulling.ReleasesScreen
+import com.guturner.longbox.ui.scanning.ManualEntryDialog
+import com.guturner.longbox.ui.scanning.ScanScreen
+import com.guturner.longbox.ui.session.SignInScreen
+import com.guturner.longbox.ui.sorting.ContainersScreen
+import com.guturner.longbox.ui.sorting.StoryArcScreen
 import kotlinx.serialization.Serializable
 
 @Serializable internal data object LibraryRoute
@@ -112,13 +114,13 @@ private fun SignedInApp(
     // "Go home" means back to the library list (used by deep screens like Creator/StoryArc).
     val goHome: () -> Unit = { nav.popBackStack(LibraryRoute, inclusive = false) }
     // Activity/window-scoped so filters survive navigating into details and back.
-    val library: LibraryViewModel = viewModel {
-        LibraryViewModel(graph.observeLibrary, graph.refreshCollection, graph.removeFromCollection, graph.sync, graph.containerRepository)
+    val comicBookCollectionViewModel: ComicBookCollectionViewModel = viewModel {
+        ComicBookCollectionViewModel(graph.viewComicBookCollection, graph.refreshComicBookCollection, graph.removeComicBookFromCollection, graph.syncRepository, graph.containerRepository)
     }
-    val containersVm: ContainersViewModel = viewModel { ContainersViewModel(graph.containerRepository, graph.collectionRepository.observeEntries()) }
-    val containersState: ContainersState by containersVm.state.collectAsStateWithLifecycle()
-    val pullListVm: PullListViewModel = viewModel { PullListViewModel(graph.pullList, graph.collectionRepository, graph.getWeeklyReleases, graph.clock) }
-    val manualScan: ScanViewModel = viewModel(key = "manual-scan") { ScanViewModel(graph.scanComic, graph.checkOwnership, graph.nowMillis, containerRepository = graph.containerRepository) }
+    val containersVm: ContainerViewModel = viewModel { ContainerViewModel(graph.containerRepository, graph.collectionRepository.observeComicBookCollectionEntries()) }
+    val containersState: ContainerState by containersVm.state.collectAsStateWithLifecycle()
+    val pullListVm: PullListViewModel = viewModel { PullListViewModel(graph.pullList, graph.collectionRepository, graph.lookupWeeklyPullList, graph.clock) }
+    val manualScan: ScanViewModel = viewModel(key = "manual-scan") { ScanViewModel(graph.queueComicBookScan, graph.checkComicBookOwnership, graph.nowMillis, containerRepository = graph.containerRepository) }
     var showManualEntry by remember { mutableStateOf(false) }
     var activeContainer by remember { mutableStateOf<Container?>(null) }
     val coverSize by graph.coverSize.collectAsStateWithLifecycle()
@@ -129,14 +131,14 @@ private fun SignedInApp(
                 viewModel = containersVm,
                 onFilterByContainer = { container ->
                     activeContainer = container
-                    library.showOnly(LibraryFilter(containerIds = setOf(container.id)))
+                    comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(containerIds = setOf(container.id)))
                     nav.navigate(LibraryRoute)
                 },
                 coverSize = coverSize,
                 onCoverSizeChange = graph::setCoverSize,
                 onBrowseAll = {
                     activeContainer = null
-                    library.clearFilters()
+                    comicBookCollectionViewModel.clearFilters()
                     nav.navigate(LibraryRoute)
                 },
                 onOpenReleases = { nav.navigate(ReleasesRoute) },
@@ -148,8 +150,8 @@ private fun SignedInApp(
             )
         }
         composable<LibraryRoute> {
-            LibraryScreen(
-                viewModel = library,
+            ComicBookCollectionScreen(
+                viewModel = comicBookCollectionViewModel,
                 activeContainer = activeContainer,
                 onBack = { nav.popBackStack() },
                 onOpenComic = { nav.navigate(ComicRoute(it.value)) },
@@ -162,42 +164,42 @@ private fun SignedInApp(
             )
         }
         composable<ComicRoute> { entry ->
-            val id = ComicId(entry.toRoute<ComicRoute>().id)
-            val vm = viewModel(key = "comic-${id.value}") { ComicDetailViewModel(id, graph.getComic, graph.collectionRepository) }
-            ComicDetailScreen(
+            val id = ComicBookId(entry.toRoute<ComicRoute>().id)
+            val vm = viewModel(key = "comic-${id.value}") { ComicBookDetailViewModel(id, graph.lookupComicBookInCatalog, graph.collectionRepository) }
+            ComicBookDetailScreen(
                 viewModel = vm,
                 onGoHome = goHome,
                 onOpenCreator = { nav.navigate(CreatorRoute(it.value)) },
                 onOpenStoryArc = { nav.navigate(StoryArcRoute(it.id.value)) },
-                onRemoveCopy = library::remove,
+                onRemoveCopy = comicBookCollectionViewModel::remove,
                 onAddSeriesToPullList = pullListVm::addSeries,
                 containers = containersState.containers,
-                onMoveToContainer = library::moveToContainer,
-                onRemoveFromContainer = library::removeFromContainer,
-                onCreateAndMove = { entryId, name, kind -> library.createContainerAndMove(name, kind, entryId) },
+                onMoveToContainer = comicBookCollectionViewModel::moveToContainer,
+                onRemoveFromContainer = comicBookCollectionViewModel::removeFromContainer,
+                onCreateAndMove = { entryId, name, kind -> comicBookCollectionViewModel.createContainerAndMove(name, kind, entryId) },
             )
         }
         composable<CreatorRoute> { entry ->
-            val id = CreatorId(entry.toRoute<CreatorRoute>().id)
-            val vm = viewModel(key = "creator-${id.value}") { CreatorViewModel(id, graph.getCreator) }
+            val id = ComicBookCreatorId(entry.toRoute<CreatorRoute>().id)
+            val vm = viewModel(key = "creator-${id.value}") { CreatorViewModel(id, graph.lookupComicBookCreatorInCatalog) }
             CreatorScreen(
                 viewModel = vm,
                 onGoHome = goHome,
-                onShowAsWriter = { library.showOnly(LibraryFilter(writerIds = setOf(id))); goHome() },
-                onShowAsArtist = { library.showOnly(LibraryFilter(artistIds = setOf(id))); goHome() },
+                onShowAsWriter = { comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(writerIds = setOf(id))); goHome() },
+                onShowAsArtist = { comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(artistIds = setOf(id))); goHome() },
             )
         }
         composable<StoryArcRoute> { entry ->
             val id = StoryArcId(entry.toRoute<StoryArcRoute>().id)
-            val vm = viewModel(key = "arc-${id.value}") { StoryArcViewModel(id, graph.getStoryArc) }
+            val vm = viewModel(key = "arc-${id.value}") { StoryArcViewModel(id, graph.lookupStoryArcInCatalog) }
             StoryArcScreen(
                 viewModel = vm,
                 onGoHome = goHome,
-                onShowInLibrary = { library.showOnly(LibraryFilter(storyArcIds = setOf(id))); goHome() },
+                onShowInLibrary = { comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(storyArcIds = setOf(id))); goHome() },
             )
         }
         composable<ReleasesRoute> {
-            val vm = viewModel { ReleasesViewModel(graph.getWeeklyReleases, graph.collectionRepository, graph.clock) }
+            val vm = viewModel { ComicBookReleaseWeekViewModel(graph.lookupWeeklyPullList, graph.collectionRepository, graph.clock) }
             ReleasesScreen(vm, onGoHome = goHome, coverSize = coverSize, onCoverSizeChange = graph::setCoverSize)
         }
         composable<PullListRoute> {
@@ -209,9 +211,9 @@ private fun SignedInApp(
         composable<ScanRoute> { entry ->
             val scanner = platform.scanner ?: return@composable
             val route = entry.toRoute<ScanRoute>()
-            val initialContainerId = route.containerId?.let { com.guturner.longbox.domain.model.ContainerId(it) }
+            val initialContainerId = route.containerId?.let { ContainerId(it) }
             val vm = viewModel(key = "scan-${route.check}-${route.containerId}") {
-                ScanViewModel(graph.scanComic, graph.checkOwnership, graph.nowMillis, if (route.check) ScanMode.CHECK else ScanMode.ADD, graph.containerRepository, initialContainerId)
+                ScanViewModel(graph.queueComicBookScan, graph.checkComicBookOwnership, graph.nowMillis, if (route.check) ScanMode.CHECK else ScanMode.ADD, graph.containerRepository, initialContainerId)
             }
             ScanScreen(vm, scanner, onClose = { nav.popBackStack() })
         }
@@ -224,7 +226,7 @@ private fun SignedInApp(
         if (container != null) {
             onContainerNavConsumed()
             activeContainer = container
-            library.showOnly(LibraryFilter(containerIds = setOf(container.id)))
+            comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(containerIds = setOf(container.id)))
             nav.navigate(LibraryRoute) {
                 popUpTo(ContainersRoute) { inclusive = false }
                 launchSingleTop = true

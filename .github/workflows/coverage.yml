@@ -1,3 +1,7 @@
+# Triggered by any push to the main branch.
+#
+# Secrets required (GitHub Repo Settings → Secrets → Actions):
+#   CODECOV_TOKEN — see https://app.codecov.io/github/<username>
 name: Coverage
 
 on:
@@ -33,6 +37,7 @@ jobs:
       - name: Configure Android SDK
         run: echo "sdk.dir=${ANDROID_SDK_ROOT}" > local.properties
 
+      # ── Produces XML and HTML reports ─────────────────────────
       - name: Generate coverage reports
         run: |
           ./gradlew :koverXmlReport :koverHtmlReport

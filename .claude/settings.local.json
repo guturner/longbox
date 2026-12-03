@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./gradlew :shared:ui:compileKotlinAndroid:*)",
+      "Bash(./gradlew :shared:ui:tasks:*)",
+      "Bash(./gradlew :androidApp:compileDebugKotlin:*)",
+      "Bash(./gradlew :desktopApp:compileKotlinDesktop:*)",
+      "Bash(./gradlew :webApp:compileKotlinWasmJs:*)",
+      "Bash(./gradlew :server:compileKotlin:*)"
+    ]
+  }
+}

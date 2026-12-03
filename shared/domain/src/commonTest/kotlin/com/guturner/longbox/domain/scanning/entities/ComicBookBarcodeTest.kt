@@ -1,0 +1,102 @@
+package com.guturner.longbox.domain.scanning.entities
+
+import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeError
+import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ComicBookBarcodeTest {
+
+    // UPC from Metron's API docs example: 75960609558200111
+    private val upc = "759606095582"
+
+    @Test
+    fun testParseUpcWithSeparateAddOn() {
+        // Given / When
+        val result = ComicBookBarcode.parse(upc, "00111")
+
+        // Then
+        val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode
+        assertEquals("75960609558200111", barcode.fullBarcode)
+        assertEquals(1, barcode.issueNumberHint)
+        assertEquals(1, barcode.coverVariant)
+        assertEquals(1, barcode.printing)
+        assertTrue(barcode.isCoverA)
+    }
+
+    @Test
+    fun testParseSingle17DigitString() {
+        // Given / When
+        val result = ComicBookBarcode.parse("75960609558215023")
+
+        // Then
+        val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode
+        assertEquals("15023", barcode.supplement)
+        assertEquals(150, barcode.issueNumberHint)
+        assertEquals(2, barcode.coverVariant)
+        assertEquals(3, barcode.printing)
+        assertFalse(barcode.isCoverA)
+    }
+
+    @Test
+    fun testParseAcceptsEan13WithLeadingZero() {
+        // Given / When
+        val result = ComicBookBarcode.parse("0$upc", "00111")
+
+        // Then
+        val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode
+        assertEquals(upc, barcode.upc)
+    }
+
+    @Test
+    fun testParseVariantNormalisesToCoverAKeepingPrinting() {
+        // Given / When
+        val result = ComicBookBarcode.parse(upc, "00132")
+
+        // Then
+        val variant = assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode
+        assertEquals("00112", variant.asCoverA().supplement)
+    }
+
+    @Test
+    fun testParseRejectsBadCheckDigit() {
+        // Given / When
+        val result = ComicBookBarcode.parse("759606095583", "00111")
+
+        // Then
+        assertEquals(ComicBookBarcodeError.INVALID_CHECK_DIGIT, assertIs<ComicBookBarcodeParseResult.Invalid>(result).error)
+    }
+
+    @Test
+    fun testParseRejectsWrongLength() {
+        // Given / When
+        val result = ComicBookBarcode.parse("12345")
+
+        // Then
+        assertEquals(ComicBookBarcodeError.INVALID_LENGTH, assertIs<ComicBookBarcodeParseResult.Invalid>(result).error)
+    }
+
+    @Test
+    fun testParseTwoDigitPeriodicalAddOnIsIgnored() {
+        // Given / When
+        val result = ComicBookBarcode.parse(upc, "07")
+
+        // Then
+        val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode
+        assertNull(barcode.supplement)
+        assertTrue(barcode.isCoverA)
+    }
+
+    @Test
+    fun testParseRejectsNonNumeric() {
+        // Given / When
+        val result = ComicBookBarcode.parse("75960609558X", null)
+
+        // Then
+        assertEquals(ComicBookBarcodeError.NON_NUMERIC, assertIs<ComicBookBarcodeParseResult.Invalid>(result).error)
+    }
+}

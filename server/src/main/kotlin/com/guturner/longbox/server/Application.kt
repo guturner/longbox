@@ -1,27 +1,27 @@
 package com.guturner.longbox.server
 
-import com.guturner.longbox.contract.CSRF_HEADER
-import com.guturner.longbox.contract.ErrorDto
-import com.guturner.longbox.domain.usecase.ResolveBarcodeUseCase
-import com.guturner.longbox.server.api.collectionRoutes
-import com.guturner.longbox.server.api.containerRoutes
-import com.guturner.longbox.server.api.configureSecurity
-import com.guturner.longbox.server.api.authRoutes
-import com.guturner.longbox.server.api.imageProxyRoutes
-import com.guturner.longbox.server.auth.GoogleApiIdentityVerifier
-import com.guturner.longbox.server.auth.TokenService
-import com.guturner.longbox.server.catalog.CachedMetronCatalog
-import com.guturner.longbox.server.collection.CollectionService
-import com.guturner.longbox.server.collection.ContainerService
-import com.guturner.longbox.server.collection.ScanWorker
-import com.guturner.longbox.server.config.AppConfig
-import com.guturner.longbox.server.metron.MetronClient
-import com.guturner.longbox.server.metron.MetronRateLimiter
-import com.guturner.longbox.server.events.AppEventBus
-import com.guturner.longbox.server.persistence.AuthStore
-import com.guturner.longbox.server.persistence.JdbcCollectionStore
-import com.guturner.longbox.server.persistence.JdbcContainerStore
-import com.guturner.longbox.server.persistence.Database
+import com.guturner.longbox.contract.common.CSRF_HEADER
+import com.guturner.longbox.contract.common.ApplicationErrorDto
+import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
+import com.guturner.longbox.server.collecting.rest.comicBookCollectionRoutes
+import com.guturner.longbox.server.sorting.rest.containerRoutes
+import com.guturner.longbox.server.common.configureSecurity
+import com.guturner.longbox.server.session.rest.authRoutes
+import com.guturner.longbox.server.collecting.rest.imageProxyRoutes
+import com.guturner.longbox.server.session.entities.GoogleApiIdentityVerifier
+import com.guturner.longbox.server.session.services.TokenService
+import com.guturner.longbox.server.collecting.clients.metron.entities.CachedMetronCatalog
+import com.guturner.longbox.server.collecting.services.CollectionService
+import com.guturner.longbox.server.sorting.services.ContainerService
+import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
+import com.guturner.longbox.server.common.AppConfig
+import com.guturner.longbox.server.collecting.clients.metron.MetronClient
+import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
+import com.guturner.longbox.server.collecting.events.AppEventBus
+import com.guturner.longbox.server.session.persistence.AuthStore
+import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
+import com.guturner.longbox.server.sorting.persistence.JdbcContainerStore
+import com.guturner.longbox.server.common.Database
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -81,7 +81,7 @@ fun Application.module(config: AppConfig) {
     val collectionStore = JdbcCollectionStore(db)
     val containerStore = JdbcContainerStore(db)
     val eventBus = AppEventBus()
-    val worker = ScanWorker(collectionStore, ResolveBarcodeUseCase(catalog), eventBus)
+    val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus)
     val collection = CollectionService(collectionStore, worker, eventBus, containerStore = containerStore)
     val containerService = ContainerService(containerStore, eventBus, eventBus)
 
@@ -120,11 +120,11 @@ fun Application.module(config: AppConfig) {
     }
     install(StatusPages) {
         exception<BadRequestException> { call, _ ->
-            call.respond(HttpStatusCode.BadRequest, ErrorDto("bad_request", "Malformed request"))
+            call.respond(HttpStatusCode.BadRequest, ApplicationErrorDto("bad_request", "Malformed request"))
         }
         exception<Throwable> { call, cause ->
             log.error("Unhandled error", cause)
-            call.respond(HttpStatusCode.InternalServerError, ErrorDto("internal", "Something went wrong"))
+            call.respond(HttpStatusCode.InternalServerError, ApplicationErrorDto("internal", "Something went wrong"))
         }
     }
     if (config.allowedWebOrigins.isNotEmpty()) {
@@ -147,7 +147,7 @@ fun Application.module(config: AppConfig) {
             else call.respond(HttpStatusCode.ServiceUnavailable, mapOf("status" to "database unavailable"))
         }
         authRoutes(tokens, authStore)
-        collectionRoutes(collection, catalog)
+        comicBookCollectionRoutes(collection, catalog)
         containerRoutes(containerService)
         imageProxyRoutes(imageClient, allowedHosts = IMAGE_HOSTS)
 

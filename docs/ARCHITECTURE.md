@@ -111,7 +111,7 @@ import io.ktor.http.takeFrom
 url.takeFrom("https://example.com/api/...")
 ```
 
-Fixed in `ApiRepositories.kt` and `OfflineFirstCollectionRepository.kt`.
+Fixed in `ApiRepositories.kt` and `OfflineFirstComicBookCollectionRepository.kt`.
 
 ### `compileCommonMainKotlinMetadata` failure
 

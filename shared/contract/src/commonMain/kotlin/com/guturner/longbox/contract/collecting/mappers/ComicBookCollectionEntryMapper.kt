@@ -1,0 +1,44 @@
+package com.guturner.longbox.contract.collecting.mappers
+
+import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
+import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper.asComicBook
+import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper.asComicBookDto
+import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+
+object ComicBookCollectionEntryMapper {
+    fun asComicBookCollectionEntryDto(entry: ComicBookCollectionEntry): ComicBookCollectionEntryDto = ComicBookCollectionEntryDto(
+        id = entry.id.value,
+        scannedBarcode = entry.scannedBarcode,
+        state = entry.state.name,
+        comicBook = entry.comicBook?.let(::asComicBookDto),
+        ownedCoverName = entry.ownedCoverName,
+        addedAtEpochMillis = entry.addedAtEpochMillis,
+        copyCount = entry.copyCount,
+        containerId = entry.containerId?.value,
+        containerName = entry.containerName,
+    )
+
+    fun asComicBookCollectionEntry(dto: ComicBookCollectionEntryDto): ComicBookCollectionEntry? {
+        val state = when (dto.state) {
+            "PENDING" -> ComicBookCollectionEntryLifecycleState.PENDING
+            "IN_BOX" -> ComicBookCollectionEntryLifecycleState.IN_BOX
+            "DELETED" -> ComicBookCollectionEntryLifecycleState.DELETED
+            else -> return null
+        }
+
+        return ComicBookCollectionEntry(
+            id = ComicBookCollectionEntryId(dto.id),
+            scannedBarcode = dto.scannedBarcode,
+            state = state,
+            comicBook = dto.comicBook?.let(::asComicBook),
+            ownedCoverName = dto.ownedCoverName,
+            addedAtEpochMillis = dto.addedAtEpochMillis,
+            copyCount = dto.copyCount,
+            containerId = dto.containerId?.let(::ContainerId),
+            containerName = dto.containerName,
+        )
+    }
+}

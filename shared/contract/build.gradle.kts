@@ -1,4 +1,4 @@
-// Interface-adapter ring: the HTTP contract between :server and the clients.
+// Clean Architecture interface-adapter ring: the HTTP contract between :server and the clients.
 // One definition on both sides means the wire format can't drift.
 plugins {
     alias(libs.plugins.kotlin.multiplatform)

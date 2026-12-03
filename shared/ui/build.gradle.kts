@@ -50,3 +50,7 @@ tasks.register<Sync>("assembleAndroidMainComposeResources") {
     into(layout.buildDirectory.dir("generated/compose/resourceGenerator/assembledResources/androidMain/composeResources/longbox.shared.ui.generated.resources"))
     dependsOn("prepareComposeResourcesTaskForCommonMain")
 }
+
+// No Compose UI tests in this module; :webApp is the wasm executable.
+tasks.matching { it.name == "checkComposeUiTestConfigurationForWasmJs" }
+    .configureEach { enabled = false }
