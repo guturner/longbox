@@ -20,7 +20,11 @@ interface ContainerRepository {
     suspend fun deleteContainer(id: ContainerId): Result<Unit>
     suspend fun moveComicBookCollectionEntryToContainer(comicBookCollectionEntryId: ComicBookCollectionEntryId, containerId: ContainerId): Result<ComicBookCollectionEntry>
     suspend fun removeComicBookCollectionEntryFromContainer(comicBookCollectionEntryId: ComicBookCollectionEntryId): Result<ComicBookCollectionEntry>
-    /** Locally-stored sparse grid layout. Each index is one slot; null = empty. */
+    /**
+     * The account's shelf layout, the same on every device: each index is one slot, null = empty.
+     * Derived from each container's [Container.sortOrder] (its 1-based slot).
+     */
     fun observeContainerSlotMap(): Flow<List<String?>>
+    /** Shows [map] at once and saves it for the account; if the server can't be reached it's saved on the next refresh. */
     suspend fun updateContainerSlotMap(map: List<String?>)
 }

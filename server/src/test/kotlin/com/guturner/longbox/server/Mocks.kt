@@ -16,6 +16,7 @@ import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.sorting.entities.StoryArc
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
 import com.guturner.longbox.server.collecting.persistence.QueuedScan
@@ -125,15 +126,23 @@ class MockContainerStore : ContainerStore {
     /** (userId, entryId, containerId) for every moveEntry call, including ones that find nothing. */
     val moves = mutableListOf<Triple<UUID, UUID, UUID>>()
     val reorders = mutableListOf<List<UUID>>()
+    /** The slots of every updateLayout call that reached the store. */
+    val layouts = mutableListOf<List<UUID?>>()
     val entryReorders = mutableListOf<Pair<UUID?, List<UUID>>>()
     var writeFailure: RuntimeException? = null
     /** When true, moving or unsorting an unknown entry treats it as an unsorted stack entry; when false, it's not found. */
     var createMissingEntries = true
 
-    /** Adds a container owned by [userId], as if created earlier. */
-    fun givenContainer(userId: UUID, name: String = "Container", kind: ContainerKind = ContainerKind.STACK, label: ContainerLabel? = null): Container {
+    /** Adds a container owned by [userId], as if created earlier; by default it takes the next shelf slot. */
+    fun givenContainer(
+        userId: UUID,
+        name: String = "Container",
+        kind: ContainerKind = ContainerKind.STACK,
+        label: ContainerLabel? = null,
+        sortOrder: Int = owners.values.count { it == userId } + 1,
+    ): Container {
         val id = UUID.randomUUID()
-        val container = Container(ContainerId(id.toString()), name, kind, entryCount = 0, createdAtEpochMillis = 0, label = label)
+        val container = Container(ContainerId(id.toString()), name, kind, entryCount = 0, createdAtEpochMillis = 0, label = label, sortOrder = sortOrder)
         containers[id] = container
         owners[id] = userId
         return container
@@ -163,6 +172,15 @@ class MockContainerStore : ContainerStore {
         containerIds.forEachIndexed { index, id ->
             if (owners[id] == userId) containers[id] = containers.getValue(id).copy(sortOrder = index + 1)
         }
+    }
+
+    override suspend fun updateLayout(userId: UUID, slots: List<UUID?>, onlyIfUnarranged: Boolean): List<Container> {
+        writeFailure?.let { throw it }
+        layouts += slots
+        val current = containers.filterKeys { owners[it] == userId }.map { (id, c) -> id to c.sortOrder }
+        if (onlyIfUnarranged && !ShelfLayout.isInCreationOrder(current)) return list(userId)
+        ShelfLayout.assign(current, slots).forEach { (id, slot) -> containers[id] = containers.getValue(id).copy(sortOrder = slot) }
+        return list(userId).sortedBy { it.sortOrder }
     }
 
     override suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>) {

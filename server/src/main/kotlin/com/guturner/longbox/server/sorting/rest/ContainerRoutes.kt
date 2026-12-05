@@ -9,6 +9,7 @@ import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryTo
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
+import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.contract.sorting.mappers.ContainerMapper
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
@@ -47,6 +48,14 @@ fun Route.containerRoutes(containers: ContainerService) {
                     val request = call.receive<ReorderContainersRequest>()
                     when (val result = containers.reorderContainers(call.userId(), request.containerIds)) {
                         is Result.Success -> call.respond(HttpStatusCode.NoContent)
+                        is Result.Failure -> call.respondError(result.error)
+                    }
+                }
+
+                put("layout") {
+                    val request = call.receive<UpdateContainerLayoutRequest>()
+                    when (val result = containers.updateLayout(call.userId(), request.slots, request.onlyIfUnarranged)) {
+                        is Result.Success -> call.respond(ContainerListResponse(result.value.map(ContainerMapper::asContainerDto)))
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }

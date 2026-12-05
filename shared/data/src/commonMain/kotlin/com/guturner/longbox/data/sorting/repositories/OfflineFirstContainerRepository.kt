@@ -11,11 +11,13 @@ import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryTo
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
+import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.contract.sorting.mappers.ContainerMapper
 import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
 import com.guturner.longbox.data.sorting.entities.CachedContainers
+import com.guturner.longbox.data.sorting.entities.PendingShelfLayout
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
@@ -25,6 +27,7 @@ import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import io.ktor.client.call.body
 import io.ktor.client.request.setBody
@@ -50,6 +53,10 @@ import kotlinx.serialization.builtins.serializer
  *
  * Container creation is offline-capable; rename, delete, move, and remove-from-container
  * require the server to be reachable (they're low-frequency operations during shelf organization).
+ *
+ * The shelf layout belongs to the account, not the device: each container's [ContainerDto.sortOrder]
+ * is its 1-based shelf slot. Moves show at once and are saved to the server; one made while the
+ * server is unreachable is kept as a pending layout and saved on the next refresh.
  */
 class OfflineFirstContainerRepository(
     private val apiClient: LongboxApiClient,
@@ -61,32 +68,34 @@ class OfflineFirstContainerRepository(
     private val json = apiClient.json
     private val cache = MutableStateFlow<CachedContainers?>(null)
     private val cacheMutex = Mutex()
-    private val slotMap = MutableStateFlow<List<String?>>(emptyList())
+    /** A layout the server hasn't confirmed yet; it wins over the server's until it's saved. */
+    private var pendingLayout: PendingShelfLayout? = null
 
-    init {
-        scope.launch {
-            cache.value = store.read(LocalStoreKeys.CONTAINERS)?.let {
-                runCatching {
-                    json.decodeFromString(CachedContainers.serializer(), it)
-                }.getOrNull()
-            }
+    private val layoutMutex = Mutex()
 
-            val stored = store.read(LocalStoreKeys.SLOT_MAP)?.let {
-                runCatching {
-                    json.decodeFromString(ListSerializer(String.serializer().nullable), it)
-                }.getOrNull()
-            }
+    private val loaded = scope.launch {
+        cache.value = store.read(LocalStoreKeys.CONTAINERS)?.let {
+            runCatching {
+                json.decodeFromString(CachedContainers.serializer(), it)
+            }.getOrNull()
+        }
 
-            if (stored != null) {
-                slotMap.value = stored
-            } else {
-                // First install / migration: build a dense list from cached containers sorted by (sortOrder, id)
-                val ids = cache.value?.containers.orEmpty()
-                    .sortedWith(compareBy({ it.sortOrder }, { it.id }))
-                    .map { it.id }
-                slotMap.value = ids
-                persistSlotMap()
+        pendingLayout = store.read(LocalStoreKeys.PENDING_SHELF_LAYOUT)?.let {
+            runCatching { json.decodeFromString(PendingShelfLayout.serializer(), it) }.getOrNull()
+        }
+
+        // Before layouts synced, each device kept its own under LEGACY_SLOT_MAP. Carry it over
+        // once: it's saved only if nobody has arranged the account's shelves yet, so the first
+        // device to update keeps its layout and the rest pick that one up.
+        store.read(LocalStoreKeys.LEGACY_SLOT_MAP)?.let { legacy ->
+            val slots = runCatching {
+                json.decodeFromString(ListSerializer(String.serializer().nullable), legacy)
+            }.getOrNull()
+            if (slots != null && pendingLayout == null) {
+                savePendingLayout(PendingShelfLayout(slots, onlyIfUnarranged = true))
+                cache.value?.let { persistCache(it.copy(containers = withLayout(it.containers, slots))) }
             }
+            store.delete(LocalStoreKeys.LEGACY_SLOT_MAP)
         }
     }
 
@@ -96,10 +105,24 @@ class OfflineFirstContainerRepository(
         }
 
     override suspend fun refreshContainers(): Result<Unit> {
+        loaded.join()
+        val pending = pendingLayout
+        if (pending != null) {
+            val pushed = pushLayout(pending)
+            // Saving it returns the account's containers, so there's nothing left to fetch;
+            // and if the server can't be reached, the fetch would fail the same way.
+            if (pushed is Result.Success) return pushed
+            if (pushed is Result.Failure && pushed.error is ApplicationError.Offline) return pushed
+        }
+
         val result = apiClient.get<ContainerListResponse> { url.takeFrom("$API_V1/containers") }
         return when (result) {
             is Result.Success -> {
-                persistCache(CachedContainers(result.value.containers, nowMillis()))
+                cacheMutex.withLock {
+                    // A layout still waiting to be saved stays on screen rather than snapping back.
+                    val containers = pendingLayout?.let { withLayout(result.value.containers, it.slots) } ?: result.value.containers
+                    persistCache(CachedContainers(containers, nowMillis()))
+                }
                 Result.Success(Unit)
             }
             is Result.Failure -> result
@@ -126,14 +149,10 @@ class OfflineFirstContainerRepository(
                         return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
                     }
 
+                // The server put it in the account's first empty shelf slot.
                 cacheMutex.withLock {
                     cache.value?.let { persistCache(it.copy(containers = it.containers + dto)) }
                         ?: persistCache(CachedContainers(listOf(dto), nowMillis()))
-                    val current = slotMap.value.toMutableList()
-                    val firstNull = current.indexOfFirst { it == null }
-                    if (firstNull >= 0) current[firstNull] = dto.id else current.add(dto.id)
-                    slotMap.value = current
-                    persistSlotMap()
                 }
 
                 ContainerMapper.asContainer(dto)?.let { Result.Success(it) }
@@ -258,13 +277,9 @@ class OfflineFirstContainerRepository(
 
         return when (result) {
             is Result.Success -> {
+                // Its shelf slot simply becomes empty.
                 cacheMutex.withLock {
                     cache.value?.let { persistCache(it.copy(containers = it.containers.filterNot { c -> c.id == id.value })) }
-                    val current = slotMap.value.toMutableList()
-                    val slot = current.indexOfFirst { it == id.value }
-                    if (slot >= 0) current[slot] = null
-                    slotMap.value = current
-                    persistSlotMap()
                 }
                 Result.Success(Unit)
             }
@@ -321,15 +336,82 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override fun observeContainerSlotMap(): Flow<List<String?>> = slotMap.asStateFlow()
+    override fun observeContainerSlotMap(): Flow<List<String?>> =
+        cache.asStateFlow().map { cached ->
+            // Oldest first, so if two ever claim one slot the same one wins on every device.
+            ShelfLayout.grid(cached?.containers.orEmpty().sortedBy { it.createdAtEpochMillis }.map { it.id to it.sortOrder })
+        }
 
     override suspend fun updateContainerSlotMap(map: List<String?>) {
-        slotMap.value = map
-        persistSlotMap()
+        loaded.join()
+        val pending = PendingShelfLayout(map, onlyIfUnarranged = false)
+        cacheMutex.withLock {
+            savePendingLayout(pending)
+            cache.value?.let { persistCache(it.copy(containers = withLayout(it.containers, map))) }
+        }
+        val pushed = pushLayout(pending)
+        // Never going to be accepted: put the shelves back the way the server has them.
+        if ((pushed as? Result.Failure)?.error is ApplicationError.InvalidInput) refreshContainers()
     }
 
-    private suspend fun persistSlotMap() {
-        store.write(LocalStoreKeys.SLOT_MAP, json.encodeToString(ListSerializer(String.serializer().nullable), slotMap.value))
+    /**
+     * Saves [pending] to the server and caches the account's containers it returns. On failure the
+     * layout stays pending for the next refresh, unless the server will never accept it.
+     */
+    private suspend fun pushLayout(pending: PendingShelfLayout): Result<Unit> = layoutMutex.withLock {
+        // One save at a time, in order, so an older layout can never land after a newer one.
+        // A layout a newer move has already replaced needn't be sent at all.
+        if (pendingLayout != pending) return@withLock Result.Success(Unit)
+
+        val result = apiClient.send {
+            method = HttpMethod.Put
+            url.takeFrom("$API_V1/containers/layout")
+            contentType(ContentType.Application.Json)
+            setBody(UpdateContainerLayoutRequest(pending.slots, pending.onlyIfUnarranged))
+        }
+
+        when (result) {
+            is Result.Success -> {
+                val saved = try { result.value.body<ContainerListResponse>() }
+                    catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        return@withLock Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
+                    }
+                cacheMutex.withLock {
+                    // A newer move may have replaced this layout while the request was out; leave
+                    // that one pending (and on screen) for its own request.
+                    if (pendingLayout == pending) {
+                        clearPendingLayout()
+                        persistCache(CachedContainers(saved.containers, nowMillis()))
+                    }
+                }
+                Result.Success(Unit)
+            }
+
+            is Result.Failure -> {
+                if (result.error is ApplicationError.InvalidInput) {
+                    cacheMutex.withLock { if (pendingLayout == pending) clearPendingLayout() }
+                }
+                result
+            }
+        }
+    }
+
+    /** [containers] with the slots [layout] gives them, placed the way the server will place them. */
+    private fun withLayout(containers: List<ContainerDto>, layout: List<String?>): List<ContainerDto> {
+        val current = containers.sortedBy { it.createdAtEpochMillis }.map { it.id to it.sortOrder }
+        val slots = ShelfLayout.assign(current, layout)
+        return containers.map { dto -> slots[dto.id]?.let { dto.copy(sortOrder = it) } ?: dto }
+    }
+
+    private suspend fun savePendingLayout(value: PendingShelfLayout) {
+        store.write(LocalStoreKeys.PENDING_SHELF_LAYOUT, json.encodeToString(PendingShelfLayout.serializer(), value))
+        pendingLayout = value
+    }
+
+    private suspend fun clearPendingLayout() {
+        store.delete(LocalStoreKeys.PENDING_SHELF_LAYOUT)
+        pendingLayout = null
     }
 
     private suspend fun persistCache(value: CachedContainers) {

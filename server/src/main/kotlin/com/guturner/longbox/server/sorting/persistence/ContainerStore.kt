@@ -7,6 +7,7 @@ import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.instant
 import com.guturner.longbox.server.common.prepare
@@ -15,6 +16,7 @@ import com.guturner.longbox.server.common.querySingle
 import com.guturner.longbox.server.common.update
 import com.guturner.longbox.server.sorting.mappers.ComicBookCollectionEntryMapper.asComicBookCollectionEntry
 import kotlinx.serialization.json.Json
+import java.sql.Connection
 import java.sql.ResultSet
 import java.time.Instant
 import java.util.UUID
@@ -25,8 +27,15 @@ interface ContainerStore {
     suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container
     suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container?
     suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container?
-    /** Reassigns container sort_order based on the caller-supplied list order (1-based). */
+    /** Puts the given containers in shelf slots 1..n, in the order given (see [updateLayout]). */
     suspend fun reorder(userId: UUID, containerIds: List<UUID>)
+    /**
+     * Saves the shelf layout ([slots]: index i is slot i, null is empty) as each container's
+     * 1-based sort_order, placing any container it leaves out per [ShelfLayout.assign]. With
+     * [onlyIfUnarranged], nothing changes unless the shelves are still in creation order.
+     * Returns the user's containers as they now stand.
+     */
+    suspend fun updateLayout(userId: UUID, slots: List<UUID?>, onlyIfUnarranged: Boolean = false): List<Container>
     /** Reassigns entry sort_order within a container based on caller-supplied order (1-based). */
     suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>)
     suspend fun delete(userId: UUID, containerId: UUID): Boolean
@@ -39,7 +48,9 @@ class JdbcContainerStore(
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : ContainerStore {
 
-    override suspend fun list(userId: UUID): List<Container> = db.transaction {
+    override suspend fun list(userId: UUID): List<Container> = db.transaction { listContainers(userId) }
+
+    private fun Connection.listContainers(userId: UUID): List<Container> =
         prepare(
             """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
@@ -53,7 +64,6 @@ class JdbcContainerStore(
             """.trimIndent(),
             userId,
         ).queryList(::asContainer)
-    }
 
     override suspend fun find(userId: UUID, containerId: UUID): Container? = db.transaction {
         prepare(
@@ -71,9 +81,14 @@ class JdbcContainerStore(
     }
 
     override suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container = db.transaction {
+        // sort_order is the 1-based shelf slot, so a new container takes the first empty slot.
+        // There are at most n containers, so one of slots 1..n+1 is always free.
         val nextOrder = prepare(
-            "select coalesce(max(sort_order), 0) + 1 from container where user_id = ?",
-            userId,
+            """
+            select min(s) from generate_series(1, (select count(*) + 1 from container where user_id = ?)) s
+            where not exists (select 1 from container where user_id = ? and sort_order = s)
+            """.trimIndent(),
+            userId, userId,
         ).querySingle { it.getInt(1) } ?: 1
         prepare(
             "insert into container (id, user_id, name, kind, sort_order) values (?, ?, ?, ?, ?)",
@@ -127,18 +142,31 @@ class JdbcContainerStore(
         ).querySingle(::asContainer)
     }
 
-    override suspend fun reorder(userId: UUID, containerIds: List<UUID>) = db.transaction {
-        // (user_id, sort_order) is a unique index, checked row by row, so writing the final slots
-        // directly collides with a row that hasn't moved yet. Park the rows at negative slots first
-        // (never used by real rows), then flip them positive in one statement.
-        containerIds.forEachIndexed { index, id ->
-            prepare(
-                "update container set sort_order = ? where id = ? and user_id = ?",
-                -(index + 1), id, userId,
-            ).update()
+    // The listed containers fill slots 1..n in order; with gaps now meaning empty shelf slots,
+    // containers left out are placed like any other layout save rather than left to collide.
+    override suspend fun reorder(userId: UUID, containerIds: List<UUID>) {
+        updateLayout(userId, containerIds)
+    }
+
+    override suspend fun updateLayout(userId: UUID, slots: List<UUID?>, onlyIfUnarranged: Boolean): List<Container> = db.transaction {
+        // Locked in creation order: the order isInCreationOrder checks, and the tie-break for assign.
+        val current = prepare(
+            "select id, sort_order from container where user_id = ? order by created_at, id for update",
+            userId,
+        ).queryList { it.getObject("id", UUID::class.java) to it.getInt("sort_order") }
+
+        if (onlyIfUnarranged && !ShelfLayout.isInCreationOrder(current)) return@transaction listContainers(userId)
+
+        val assigned = ShelfLayout.assign(current, slots)
+        // (user_id, sort_order) is unique and checked row by row, so park every row at a distinct
+        // negative slot (never used by real rows) before writing the final ones.
+        current.forEachIndexed { index, (id, _) ->
+            prepare("update container set sort_order = ? where id = ? and user_id = ?", -(index + 1), id, userId).update()
         }
-        prepare("update container set sort_order = -sort_order where user_id = ? and sort_order < 0", userId).update()
-        Unit
+        assigned.forEach { (id, slot) ->
+            prepare("update container set sort_order = ? where id = ? and user_id = ?", slot, id, userId).update()
+        }
+        listContainers(userId)
     }
 
     override suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>) = db.transaction {

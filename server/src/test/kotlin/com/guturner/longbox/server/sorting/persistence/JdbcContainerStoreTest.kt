@@ -177,6 +177,78 @@ class JdbcContainerStoreTest {
     }
 
     @Test
+    fun testInsertFillsTheFirstEmptyShelfSlot() = runTest {
+        // Given — a gap at slot 1
+        val a = givenContainer("A")
+        store.updateLayout(owner, listOf(null, a.uuid))
+
+        // When
+        val b = givenContainer("B")
+
+        // Then
+        assertEquals(1, b.sortOrder)
+        assertEquals(listOf("B" to 1, "A" to 2), store.list(owner).map { it.name to it.sortOrder })
+    }
+
+    @Test
+    fun testUpdateLayoutSavesSlotsWithGaps() = runTest {
+        // Given
+        val a = givenContainer("A")
+        val b = givenContainer("B")
+        val c = givenContainer("C")
+
+        // When — every container lands on a slot another one held
+        val result = store.updateLayout(owner, listOf(c.uuid, null, a.uuid, null, null, null, b.uuid))
+
+        // Then
+        assertEquals(listOf("C" to 1, "A" to 3, "B" to 7), result.map { it.name to it.sortOrder })
+        assertEquals(result, store.list(owner))
+    }
+
+    @Test
+    fun testUpdateLayoutPlacesContainersItLeavesOut() = runTest {
+        // Given — "New" was created on another device after this layout was read
+        val a = givenContainer("A")
+        val b = givenContainer("B")
+        val new = givenContainer("New")
+
+        // When — b is dropped on New's slot
+        store.updateLayout(owner, listOf(a.uuid, null, b.uuid))
+
+        // Then
+        assertEquals(listOf("A" to 1, "New" to 2, "B" to 3), store.list(owner).map { it.name to it.sortOrder })
+        assertEquals(2, store.find(owner, new.uuid)?.sortOrder)
+    }
+
+    @Test
+    fun testUpdateLayoutIgnoresAnotherUsersContainers() = runTest {
+        // Given
+        val mine = givenContainer("Mine")
+        val theirs = givenContainer("Theirs", userId = stranger)
+
+        // When
+        store.updateLayout(owner, listOf(theirs.uuid, mine.uuid))
+
+        // Then
+        assertEquals(1, store.find(stranger, theirs.uuid)?.sortOrder)
+        assertEquals(2, store.find(owner, mine.uuid)?.sortOrder)
+    }
+
+    @Test
+    fun testUpdateLayoutOnlyIfUnarranged() = runTest {
+        // Given
+        val a = givenContainer("A")
+        val b = givenContainer("B")
+
+        // When — the first carried-over layout applies, the second finds the shelves arranged
+        store.updateLayout(owner, listOf(b.uuid, a.uuid), onlyIfUnarranged = true)
+        store.updateLayout(owner, listOf(null, a.uuid, b.uuid), onlyIfUnarranged = true)
+
+        // Then
+        assertEquals(listOf("B" to 1, "A" to 2), store.list(owner).map { it.name to it.sortOrder })
+    }
+
+    @Test
     fun testReorderEntriesNumbersThemInTheGivenOrder() = runTest {
         // Given
         val box = givenContainer("Long Box 1")
