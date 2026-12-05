@@ -4,6 +4,7 @@ import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeries
+import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
@@ -19,8 +20,10 @@ import com.guturner.longbox.domain.sorting.entities.StoryArc
 import com.guturner.longbox.domain.sorting.entities.StoryArcRef
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronArc
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronCreator
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronGeneric
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssue
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssueListItem
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronSeriesListItem
 
 /** Metron DTO -> domain. Anti-corruption layer: Metron's shape stops here. */
 object MetronMapper {
@@ -79,6 +82,20 @@ object MetronMapper {
         storyArcs = emptyList(),
         upc = null,
     )
+
+    fun asPublisher(dto: MetronGeneric) = ComicBookPublisher(PublisherId(dto.id), dto.name)
+
+    /** Returns null when Metron leaves the publisher out, since a pull list entry needs one. */
+    fun asSeriesSummary(item: MetronSeriesListItem): ComicBookSeriesSummary? {
+        val publisher = item.publisher?.let(::asPublisher) ?: return null
+        return ComicBookSeriesSummary(
+            id = ComicBookSeriesId(item.id),
+            displayName = item.series,
+            publisher = publisher,
+            yearBegan = item.yearBegan,
+            issueCount = item.issueCount,
+        )
+    }
 
     fun asCreator(dto: MetronCreator) = ComicBookCreator(
         id = ComicBookCreatorId(dto.id),

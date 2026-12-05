@@ -1,0 +1,51 @@
+package com.guturner.longbox.contract.collecting.mappers
+
+import com.guturner.longbox.contract.collecting.dtos.ComicBookSeriesSummaryDto
+import com.guturner.longbox.contract.collecting.dtos.SeriesSearchResponse
+import com.guturner.longbox.contract.crediting.dtos.ComicBookPublisherDto
+import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.PublisherId
+import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class CatalogSearchMapperTest {
+
+    private val image = ComicBookPublisher(PublisherId(7), "Image")
+    private val saga = ComicBookSeriesSummary(ComicBookSeriesId(500), "Saga (2012)", image, yearBegan = 2012, issueCount = 72)
+
+    @Test
+    fun testPublisherRoundTrips() {
+        // When
+        val dto = CatalogSearchMapper.asComicBookPublisherDto(image)
+
+        // Then
+        assertEquals(ComicBookPublisherDto(7, "Image"), dto)
+        assertEquals(image, CatalogSearchMapper.asComicBookPublisher(dto))
+    }
+
+    @Test
+    fun testSeriesSummaryRoundTrips() {
+        // When
+        val dto = CatalogSearchMapper.asComicBookSeriesSummaryDto(saga)
+
+        // Then
+        assertEquals(ComicBookSeriesSummaryDto(500, "Saga (2012)", ComicBookPublisherDto(7, "Image"), 2012, 72), dto)
+        assertEquals(saga, CatalogSearchMapper.asComicBookSeriesSummary(dto))
+    }
+
+    @Test
+    fun testSeriesSummaryWithoutOptionalFieldsDecodes() {
+        // Given
+        val json = """{"series":[{"id":500,"displayName":"Saga (2012)","publisher":{"id":7,"name":"Image"}}]}"""
+
+        // When
+        val response = Json.decodeFromString(SeriesSearchResponse.serializer(), json)
+
+        // Then
+        val summary = CatalogSearchMapper.asComicBookSeriesSummary(response.series.single())
+        assertEquals(ComicBookSeriesSummary(ComicBookSeriesId(500), "Saga (2012)", image), summary)
+    }
+}

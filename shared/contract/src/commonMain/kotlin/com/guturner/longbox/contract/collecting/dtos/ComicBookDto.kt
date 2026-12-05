@@ -23,6 +23,12 @@ data class ComicBookDto(
     val upc: String? = null,
 )
 
+/**
+ * Most `publisher` parameters one `GET /api/v1/releases` accepts; each is a Metron request on a cold
+ * cache. Clients with more split the week into several calls.
+ */
+const val MAX_RELEASE_PUBLISHERS = 20
+
 @Serializable
 data class ReleasesResponse(
     val from: String,

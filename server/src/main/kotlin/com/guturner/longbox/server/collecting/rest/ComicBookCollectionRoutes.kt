@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.collecting.rest
 
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
+import com.guturner.longbox.contract.collecting.dtos.MAX_RELEASE_PUBLISHERS
 import com.guturner.longbox.contract.collecting.dtos.ReleasesResponse
 import com.guturner.longbox.contract.collecting.mappers.ComicBookCollectionEntryMapper
 import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper
@@ -94,7 +95,17 @@ fun Route.comicBookCollectionRoutes(
                             ApplicationErrorDto("bad_request", "from/to must be ISO dates at most 2 weeks apart"),
                         )
                     }
-                    call.respondOutcome(catalog.findComicBookReleasesInRange(from, to)) { comics ->
+                    val publishers = call.request.queryParameters.getAll("publisher").orEmpty()
+                        .map(String::trim)
+                        .filter(String::isNotEmpty)
+                        .toSet()
+                    if (publishers.size > MAX_RELEASE_PUBLISHERS || publishers.any { it.length > MAX_SEARCH_QUERY_LENGTH }) {
+                        return@get call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApplicationErrorDto("bad_request", "at most $MAX_RELEASE_PUBLISHERS publishers per request"),
+                        )
+                    }
+                    call.respondOutcome(catalog.findComicBookReleasesInRange(from, to, publishers)) { comics ->
                         ReleasesResponse(from.toString(), to.toString(), comics.map(ComicBookMapper::asComicBookDto))
                     }
                 }

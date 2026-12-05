@@ -1,8 +1,9 @@
 package com.guturner.longbox.ui.pulling
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,19 +11,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -37,9 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.common.ComicBookId
-import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.presentation.common.Loadable
+import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
+import com.guturner.longbox.presentation.pulling.views.PullListEdit
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
 import com.guturner.longbox.presentation.pulling.views.UpcScanResult
 import com.guturner.longbox.ui.LocalPlatform
@@ -52,21 +56,63 @@ import kotlinx.coroutines.launch
 
 private val MONTH_ABBR = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun PullListScreen(
     viewModel: PullListViewModel,
+    builderViewModel: PullListBuilderViewModel,
     onGoHome: () -> Unit,
     coverSize: CoverSize,
     onCoverSizeChange: (CoverSize) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showAddPublisher by remember { mutableStateOf(false) }
+    val builderState by builderViewModel.state.collectAsStateWithLifecycle()
+    var editing by remember { mutableStateOf(false) }
+    var building by remember { mutableStateOf(false) }
+    val startBuilding = {
+        builderViewModel.start()
+        building = true
+    }
     var menuOpen by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val platform = LocalPlatform.current
     var scanning by remember { mutableStateOf(false) }
+
+    var menuComicId by remember { mutableStateOf<ComicBookId?>(null) }
+
+    fun toggleSkip(
+        comic: ComicBook,
+        skipped: Boolean,
+    ) {
+        viewModel.toggleSkip(comic.id)
+        if (!skipped) {
+            scope.launch {
+                val result = snackbar.showSnackbar(
+                    message = "Skipped \"${comic.displayTitle}\"",
+                    actionLabel = "Undo",
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    viewModel.toggleSkip(comic.id)
+                }
+            }
+        } else {
+            // Inline Undo: dismiss the pending snackbar to prevent double-toggle
+            snackbar.currentSnackbarData?.dismiss()
+        }
+    }
+
+    /** Applies a pull list edit, then offers to undo it. */
+    fun offerUndo(
+        excluded: String,
+        edit: suspend () -> PullListEdit?,
+    ) {
+        scope.launch {
+            val applied = edit() ?: return@launch
+            val result = snackbar.showSnackbar(message = "No longer pulling $excluded", actionLabel = "Undo")
+            if (result == SnackbarResult.ActionPerformed) viewModel.undo(applied)
+        }
+    }
 
     val wed = state.week.wednesday
     val dateLabel = "${MONTH_ABBR[wed.month - 1]} ${wed.day}"
@@ -92,16 +138,16 @@ internal fun PullListScreen(
                     if (platform.scanner != null) {
                         TextButton(onClick = { scanning = true }) { Text("Scan") }
                     }
-                    TextButton(onClick = { menuOpen = true }) { Text("More") }
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
-                            text = { Text("+ Publisher") },
+                            text = { Text("Edit") },
                             onClick = {
                                 menuOpen = false
-                                showAddPublisher = true
+                                editing = true
                             },
                         )
-                        androidx.compose.material3.HorizontalDivider()
+                        HorizontalDivider()
                         CoverSize.entries.forEach { size ->
                             DropdownMenuItem(
                                 text = { Text("Covers: ${size.label}") },
@@ -134,7 +180,7 @@ internal fun PullListScreen(
                 is Loadable.Ready -> {
                     if (comics.value.isEmpty() && state.entries.isEmpty()) {
                         CenteredMessage(
-                            "Your pull list is empty.\nAdd publishers or series you plan to buy each week.",
+                            "Your pull list is empty.\nOpen the menu and choose Edit to add the publishers and titles you buy each week.",
                             Modifier.weight(1f),
                         )
                     } else if (comics.value.isEmpty()) {
@@ -150,6 +196,11 @@ internal fun PullListScreen(
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
+                                        .combinedClickable(
+                                            onLongClickLabel = "Exclude from pull list",
+                                            onLongClick = { menuComicId = comic.id },
+                                            onClick = {},
+                                        )
                                         .alpha(if (skipped) 0.4f else 1f)
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -166,24 +217,7 @@ internal fun PullListScreen(
                                     }
                                     if (!checked) {
                                         TextButton(
-                                            onClick = {
-                                                val id: ComicBookId = comic.id
-                                                viewModel.toggleSkip(id)
-                                                if (!skipped) {
-                                                    scope.launch {
-                                                        val result = snackbar.showSnackbar(
-                                                            message = "Skipped \"${comic.displayTitle}\"",
-                                                            actionLabel = "Undo",
-                                                        )
-                                                        if (result == SnackbarResult.ActionPerformed) {
-                                                            viewModel.toggleSkip(id)
-                                                        }
-                                                    }
-                                                } else {
-                                                    // Inline Undo: dismiss the pending snackbar to prevent double-toggle
-                                                    snackbar.currentSnackbarData?.dismiss()
-                                                }
-                                            },
+                                            onClick = { toggleSkip(comic, skipped) },
                                         ) { Text(if (skipped) "Undo" else "Skip") }
                                     }
                                     if (!skipped) {
@@ -192,6 +226,15 @@ internal fun PullListScreen(
                                             onCheckedChange = { viewModel.toggleCheck(comic.id) },
                                         )
                                     }
+                                    PullListComicMenu(
+                                        comicBook = comic,
+                                        expanded = menuComicId == comic.id,
+                                        canExcludeIssue = !checked && !skipped,
+                                        onDismiss = { menuComicId = null },
+                                        onExcludeIssue = { toggleSkip(comic, false) },
+                                        onExcludeSeries = { offerUndo(comic.series.displayName) { viewModel.excludeSeries(comic) } },
+                                        onExcludePublisher = { offerUndo(comic.publisher.name) { viewModel.excludePublisher(comic) } },
+                                    )
                                 }
                                 HorizontalDivider()
                             }
@@ -200,41 +243,25 @@ internal fun PullListScreen(
                 }
             }
 
-            // Pull list entries summary at the bottom
-            if (state.entries.isNotEmpty()) {
-                val publishers = state.entries.filterIsInstance<PullListEntry.ByPublisher>()
-                val series = state.entries.filterIsInstance<PullListEntry.BySeries>()
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        buildString {
-                            if (publishers.isNotEmpty()) append("${publishers.size} publisher(s)")
-                            if (publishers.isNotEmpty() && series.isNotEmpty()) append(" · ")
-                            if (series.isNotEmpty()) append("${series.size} series")
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    )
-                    TextButton(onClick = { showAddPublisher = true }) { Text("Edit") }
-                }
-            }
-
             MetronAttribution(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
     }
 
-    if (showAddPublisher) {
-        ManagePullListDialog(
+    if (editing) {
+        PullListEditor(
             entries = state.entries,
-            knownPublishers = state.knownPublishers,
-            seriesInCollection = state.seriesInCollection,
-            onAddPublisher = { viewModel.addPublisher(it) },
-            onAddSeries = { viewModel.addSeries(it) },
-            onRemove = { viewModel.remove(it) },
-            onDismiss = { showAddPublisher = false },
+            onAdd = startBuilding,
+            onRemove = viewModel::remove,
+            onIncludeAgain = viewModel::includeAgain,
+            onClose = { editing = false },
+        )
+    }
+
+    if (building) {
+        PullListBuilderDialog(
+            state = builderState,
+            actions = builderViewModel.actions(),
+            onDismiss = { building = false },
         )
     }
 
@@ -259,106 +286,4 @@ internal fun PullListScreen(
             onClose = { scanning = false },
         )
     }
-}
-
-@Composable
-private fun ManagePullListDialog(
-    entries: List<PullListEntry>,
-    knownPublishers: List<String>,
-    seriesInCollection: List<PullListEntry.BySeries>,
-    onAddPublisher: (String) -> Unit,
-    onAddSeries: (PullListEntry.BySeries) -> Unit,
-    onRemove: (PullListEntry) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var publisherSearch by remember { mutableStateOf("") }
-    var seriesSearch by remember { mutableStateOf("") }
-    val existingPublishers = entries.filterIsInstance<PullListEntry.ByPublisher>().map { it.publisherName }.toSet()
-    val existingSeriesIds = entries.filterIsInstance<PullListEntry.BySeries>().map { it.comicBookSeriesId }.toSet()
-    val availablePublishers = knownPublishers.filter { it !in existingPublishers }
-    val availableSeries = seriesInCollection
-        .filter { it.comicBookSeriesId !in existingSeriesIds }
-        .let { list -> if (seriesSearch.isBlank()) list else list.filter { it.seriesName.contains(seriesSearch.trim(), ignoreCase = true) } }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Manage pull list") },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        text = {
-            Column {
-                // Current entries
-                val currentPublishers = entries.filterIsInstance<PullListEntry.ByPublisher>()
-                val currentSeries = entries.filterIsInstance<PullListEntry.BySeries>()
-                if (currentPublishers.isNotEmpty() || currentSeries.isNotEmpty()) {
-                    (currentPublishers + currentSeries).forEach { entry ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(entry.displayName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { onRemove(entry) }) { Text("Remove") }
-                        }
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                }
-
-                // Add publisher
-                Text("Add publisher", style = MaterialTheme.typography.labelMedium)
-                if (availablePublishers.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
-                    ) {
-                        availablePublishers.forEach { name ->
-                            SuggestionChip(onClick = { onAddPublisher(name) }, label = { Text(name) })
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = publisherSearch,
-                    onValueChange = { publisherSearch = it },
-                    singleLine = true,
-                    placeholder = { Text("Other publisher…") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (publisherSearch.isNotBlank() && publisherSearch !in knownPublishers && publisherSearch !in existingPublishers) {
-                    TextButton(
-                        onClick = {
-                            onAddPublisher(publisherSearch.trim())
-                            publisherSearch = ""
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Add \"${publisherSearch.trim()}\"")
-                    }
-                }
-
-                // Add series from collection
-                if (seriesInCollection.isNotEmpty()) {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Text("Add series from your collection", style = MaterialTheme.typography.labelMedium)
-                    OutlinedTextField(
-                        value = seriesSearch,
-                        onValueChange = { seriesSearch = it },
-                        singleLine = true,
-                        placeholder = { Text("Search series…") },
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    )
-                    if (availableSeries.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        ) {
-                            availableSeries.take(12).forEach { series ->
-                                SuggestionChip(onClick = { onAddSeries(series) }, label = { Text(series.seriesName) })
-                            }
-                        }
-                    }
-                }
-            }
-        },
-    )
 }

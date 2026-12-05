@@ -1,6 +1,7 @@
 package com.guturner.longbox.ui
 
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogRepository
+import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogSearchRepository
 import com.guturner.longbox.data.collecting.repositories.OfflineFirstComicBookCollectionRepository
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
@@ -10,6 +11,7 @@ import com.guturner.longbox.data.session.entities.SessionTransport
 import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
 import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
 import com.guturner.longbox.domain.collecting.entities.Clock
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.usecases.CheckComicBookOwnershipUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
@@ -79,6 +81,7 @@ class AppGraph(
     val syncRepository: SyncRepository = offlineFirst
     val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis)
     private val comicBookCatalogRepository = LongboxApiComicBookCatalogRepository(api, offlineFirst)
+    val catalogSearchRepository: ComicBookCatalogSearchRepository = LongboxApiComicBookCatalogSearchRepository(api)
     val sessionRepository = LongboxApiSessionRepository(api, transport)
 
     val viewComicBookCollection = ViewComicBookCollectionUseCase(collectionRepository)

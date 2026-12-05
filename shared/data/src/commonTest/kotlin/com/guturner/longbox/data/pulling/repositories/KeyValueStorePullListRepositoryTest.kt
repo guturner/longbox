@@ -7,6 +7,7 @@ import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
+import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -110,6 +111,56 @@ class KeyValueStorePullListRepositoryTest {
         assertEquals(2, entries.size)
         assertTrue(dcEntry in entries)
         assertTrue(batmanEntry in entries)
+    }
+
+    @Test
+    fun testRangesAndExclusionsPersistAcrossRestart() = runTest {
+        // Given
+        val store = InMemoryKeyValueStore()
+        val dcWithoutBatman = PullListEntry.ByPublisher("DC Comics", listOf(SeriesExclusion(ComicBookSeriesId(10), "Batman (2016)")))
+        val batmanRun = PullListEntry.BySeries(ComicBookSeriesId(10), "Batman (2016)", "DC Comics", fromIssue = "125", toIssue = "150")
+        val batmanOnward = PullListEntry.BySeries(ComicBookSeriesId(10), "Batman (2016)", "DC Comics", fromIssue = "151")
+        val r1 = repo(store)
+
+        // When
+        listOf(dcWithoutBatman, batmanRun, batmanOnward).forEach { r1.addToPullList(it) }
+        val r2 = repo(store)
+
+        // Then
+        assertEquals(listOf(dcWithoutBatman, batmanRun, batmanOnward), r2.observePullList().first())
+    }
+
+    @Test
+    fun testListsSavedBeforeRangesAndExclusionsStillLoad() = runTest {
+        // Given: the JSON an earlier version wrote, without the newer fields
+        val store = InMemoryKeyValueStore()
+        store.write(
+            "pull-list-v1",
+            """{"entries":[{"type":"publisher","name":"DC Comics"},{"type":"series","id":10,"name":"Batman (2016)","publisherName":"DC Comics"}]}""",
+        )
+
+        // When
+        val entries = repo(store).observePullList().first()
+
+        // Then: whole publisher, whole series, as before
+        assertEquals(listOf(dcEntry, batmanEntry), entries)
+    }
+
+    @Test
+    fun testEntriesWithoutRangesOrExclusionsAreSavedInTheOriginalShape() = runTest {
+        // Given
+        val store = InMemoryKeyValueStore()
+        val r = repo(store)
+
+        // When
+        r.addToPullList(dcEntry)
+        r.addToPullList(batmanEntry)
+
+        // Then: nothing an older version would trip over
+        assertEquals(
+            """{"entries":[{"type":"publisher","name":"DC Comics"},{"type":"series","id":10,"name":"Batman (2016)","publisherName":"DC Comics"}]}""",
+            store.read("pull-list-v1"),
+        )
     }
 
     @Test

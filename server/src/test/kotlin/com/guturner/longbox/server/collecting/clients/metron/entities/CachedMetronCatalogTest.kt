@@ -1,10 +1,14 @@
 package com.guturner.longbox.server.collecting.clients.metron.entities
 
+import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.cachedBarcodes
@@ -21,6 +25,7 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Parameters
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
@@ -46,6 +51,9 @@ class CachedMetronCatalogTest {
     /** Paths of every request sent to Metron, in order. */
     private val requests = mutableListOf<String>()
 
+    /** Query parameters of every request sent to Metron, in order. */
+    private val requestParameters = mutableListOf<Parameters>()
+
     /** Set to make Metron answer every request with this status. */
     private var metronStatus: HttpStatusCode? = null
 
@@ -65,6 +73,7 @@ class CachedMetronCatalogTest {
             HttpClient(
                 MockEngine { request ->
                     requests += request.url.encodedPath
+                    requestParameters += request.url.parameters
                     metron(request)
                 },
             ) {
@@ -87,6 +96,10 @@ class CachedMetronCatalogTest {
             path == "/api/creator/$CREATOR_ID/" -> ok("""{"id":$CREATOR_ID,"name":"Scott Snyder","birth":"1976-01-01"}""")
 
             path == "/api/arc/$ARC_ID/" -> ok("""{"id":$ARC_ID,"name":"The Zoo","desc":"Batman's first arc."}""")
+
+            path == "/api/publisher/" -> ok(PUBLISHERS_JSON)
+
+            path == "/api/series/" -> ok(SERIES_JSON)
 
             else -> respond("""{"detail":"Not found."}""", HttpStatusCode.NotFound, JSON_HEADERS)
         }
@@ -272,12 +285,207 @@ class CachedMetronCatalogTest {
         assertEquals(listOf("/api/arc/$ARC_ID/"), requests)
     }
 
+    @Test
+    fun testFindReleasesAsksMetronOncePerRequestedPublisher() = runTest {
+        // Given
+        val catalog = catalog()
+
+        // When
+        val result = catalog.findComicBookReleasesInRange(FROM, TO, setOf("Image", "Boom! Studios"))
+
+        // Then
+        assertEquals(listOf("Image", "Boom! Studios"), requestParameters.map { it["publisher_name"] })
+        assertEquals(listOf("2024-10-02", "2024-10-02"), requestParameters.map { it["store_date_range_after"] })
+        val comics = result.successValue()
+        assertEquals(listOf(ComicBookId(ISSUE_ID)), comics.map { it.id }) // the same issue twice is reported once
+        assertEquals("Image", comics.single().publisher.name)
+    }
+
+    @Test
+    fun testFindReleasesWithoutPublishersUsesTheDefaults() = runTest {
+        // Given
+        val catalog = catalog()
+
+        // When
+        catalog.findComicBookReleasesInRange(FROM, TO).successValue()
+
+        // Then
+        assertEquals(DEFAULT_PULL_LIST_PUBLISHERS.toList(), requestParameters.map { it["publisher_name"] })
+    }
+
+    @Test
+    fun testFindReleasesCachesEachPublisherSeparately() = runTest {
+        // Given
+        val catalog = catalog()
+        catalog.findComicBookReleasesInRange(FROM, TO, setOf("Image"))
+        requestParameters.clear()
+
+        // When
+        catalog.findComicBookReleasesInRange(FROM, TO, setOf("Image", "Oni Press"))
+
+        // Then: only the publisher not seen yet goes to Metron
+        assertEquals(listOf("Oni Press"), requestParameters.map { it["publisher_name"] })
+    }
+
+    @Test
+    fun testFindReleasesRefreshesAfterSixHours() = runTest {
+        // Given
+        val catalog = catalog()
+        catalog.findComicBookReleasesInRange(FROM, TO, setOf("Image"))
+        now = now.plus(Duration.ofHours(7))
+
+        // When
+        catalog.findComicBookReleasesInRange(FROM, TO, setOf("Image"))
+
+        // Then
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun testFindReleasesMetronDownFails() = runTest {
+        // Given
+        metronStatus = HttpStatusCode.InternalServerError
+
+        // When
+        val result = catalog().findComicBookReleasesInRange(FROM, TO, setOf("Image"))
+
+        // Then
+        assertIs<Result.Failure>(result)
+    }
+
+    @Test
+    fun testSearchPublishersSortsByNameAndCachesCaseInsensitively() = runTest {
+        // Given
+        val catalog = catalog()
+
+        // When
+        val first = catalog.searchPublishers(" Image ")
+        val second = catalog.searchPublishers("image")
+
+        // Then
+        assertEquals(listOf("Image", "Image Comics (UK)"), first.successValue().map { it.name })
+        assertEquals(PublisherId(7), first.successValue().first().id)
+        assertEquals(first, second)
+        assertEquals(listOf("/api/publisher/"), requests)
+        assertEquals("Image", requestParameters.single()["name"])
+    }
+
+    @Test
+    fun testSearchPublishersIgnoresQueriesShorterThanTwoCharacters() = runTest {
+        // When
+        val result = catalog().searchPublishers(" i ")
+
+        // Then
+        assertEquals(emptyList(), result.successValue())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun testSearchSeriesMapsResultsAndDropsOnesWithoutAPublisher() = runTest {
+        // When
+        val result = catalog().searchSeries("saga")
+
+        // Then
+        val series = result.successValue()
+        assertEquals(listOf(ComicBookSeriesId(500)), series.map { it.id })
+        assertEquals("Saga (2012)", series.single().displayName)
+        assertEquals("Image", series.single().publisher.name)
+        assertEquals(2012, series.single().yearBegan)
+        assertEquals(72, series.single().issueCount)
+        assertEquals("saga", requestParameters.single()["name"])
+        assertEquals(null, requestParameters.single()["publisher_id"])
+    }
+
+    @Test
+    fun testSearchSeriesWithinAPublisherCanBrowseWithoutAQuery() = runTest {
+        // Given
+        val catalog = catalog()
+
+        // When
+        catalog.searchSeries("", PublisherId(7)).successValue()
+        catalog.searchSeries("  ", PublisherId(7)).successValue()
+
+        // Then: one request, filtered by publisher, with no name
+        val parameters = requestParameters.single()
+        assertEquals("7", parameters["publisher_id"])
+        assertEquals(null, parameters["name"])
+    }
+
+    @Test
+    fun testSearchSeriesWithoutAPublisherNeedsAQuery() = runTest {
+        // When
+        val result = catalog().searchSeries("s")
+
+        // Then
+        assertEquals(emptyList(), result.successValue())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun testSearchFailuresAreNotCached() = runTest {
+        // Given
+        val catalog = catalog()
+        metronStatus = HttpStatusCode.InternalServerError
+        assertIs<Result.Failure>(catalog.searchSeries("saga"))
+        metronStatus = null
+
+        // When
+        val result = catalog.searchSeries("saga")
+
+        // Then
+        assertEquals(1, result.successValue().size)
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun testSearchResultsExpireAfterTwelveHours() = runTest {
+        // Given
+        val catalog = catalog()
+        catalog.searchPublishers("image")
+        now = now.plus(Duration.ofHours(13))
+
+        // When
+        catalog.searchPublishers("image")
+
+        // Then
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun testSearchCacheIsClearedOnceItIsFull() = runTest {
+        // Given
+        val catalog = catalog()
+        repeat(500) { catalog.searchPublishers("query $it") }
+        requests.clear()
+
+        // When: the 501st query evicts everything, so an early query has to be fetched again
+        catalog.searchPublishers("query 500")
+        catalog.searchPublishers("query 0")
+
+        // Then
+        assertEquals(2, requests.size)
+    }
+
     private companion object {
         const val BARCODE = "76194138548000111"
         const val ISSUE_ID = 140_000L
         const val CREATOR_ID = 10L
         const val ARC_ID = 77L
         val JSON_HEADERS = headersOf(HttpHeaders.ContentType, "application/json")
+        val FROM = CalendarDate(2024, 10, 2)
+        val TO = CalendarDate(2024, 10, 8)
+
+        val PUBLISHERS_JSON = """
+            {"count":2,"next":null,"results":[
+             {"id":8,"name":"Image Comics (UK)","modified":"2024-01-01T00:00:00Z"},
+             {"id":7,"name":"Image","modified":"2024-01-01T00:00:00Z"}]}
+        """.trimIndent()
+
+        val SERIES_JSON = """
+            {"count":2,"next":null,"results":[
+             {"id":500,"series":"Saga (2012)","year_began":2012,"issue_count":72,"publisher":{"id":7,"name":"Image"}},
+             {"id":501,"series":"Saga Companion (2024)"}]}
+        """.trimIndent()
 
         /** Released in 2024, so the long 30-day issue TTL applies. */
         val ISSUE_JSON = """

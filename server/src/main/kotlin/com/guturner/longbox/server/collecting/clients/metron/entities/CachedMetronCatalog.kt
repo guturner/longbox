@@ -8,7 +8,9 @@ import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
 import com.guturner.longbox.contract.sorting.mappers.StoryArcMapper
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
@@ -44,9 +46,13 @@ class CachedMetronCatalog(
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val now: () -> Instant = Instant::now,
 ) : ComicBookCatalogRepository,
+    ComicBookCatalogSearchRepository,
     ComicBookBarcodeRepository {
 
+    /** Keyed by date range and publisher, so pull lists sharing a publisher share its fetch. */
     private val releasesCache = ConcurrentHashMap<String, Pair<Instant, List<ComicBook>>>()
+    private val publisherSearchCache = ConcurrentHashMap<String, Pair<Instant, List<ComicBookPublisher>>>()
+    private val seriesSearchCache = ConcurrentHashMap<String, Pair<Instant, List<ComicBookSeriesSummary>>>()
 
     override suspend fun findComicBookByBarcode(barcode: String): Result<ComicBook?> {
         val cached = db.transaction {
@@ -112,25 +118,66 @@ class CachedMetronCatalog(
     override suspend fun findComicBookReleasesInRange(
         from: CalendarDate,
         to: CalendarDate,
+        publisherNames: Set<String>,
     ): Result<List<ComicBook>> {
-        val key = "$from..$to"
-        releasesCache[key]?.let { (at, comics) -> if (at.isAfter(now().minus(RELEASES_TTL))) return Result.Success(comics) }
-
         val all = mutableListOf<ComicBook>()
-        for (publisherName in DEFAULT_PULL_LIST_PUBLISHERS) {
-            when (val page = metron.releases(from.toString(), to.toString(), publisherName)) {
-                is Result.Failure -> return page
-
-                is Result.Success -> {
-                    // Metron list results omit the publisher; the id is unknown here, the name is what we filtered on.
-                    val publisher = ComicBookPublisher(PublisherId(0), publisherName)
-                    all += page.value.map { MetronMapper.asReleaseComic(it, publisher) }
-                }
+        for (publisherName in publisherNames.ifEmpty { DEFAULT_PULL_LIST_PUBLISHERS }) {
+            when (val releases = releasesFor(from, to, publisherName)) {
+                is Result.Failure -> return releases
+                is Result.Success -> all += releases.value
             }
         }
-        val distinct = all.distinctBy { it.id }
-        releasesCache[key] = now() to distinct
-        return Result.Success(distinct)
+        return Result.Success(all.distinctBy { it.id })
+    }
+
+    override suspend fun searchPublishers(query: String): Result<List<ComicBookPublisher>> {
+        val name = query.trim()
+        if (name.length < MIN_SEARCH_LENGTH) return Result.Success(emptyList())
+        return cachedSearch(publisherSearchCache, name.lowercase()) {
+            metron.publishers(name).map { publishers -> publishers.map(MetronMapper::asPublisher).sortedBy { it.name.lowercase() } }
+        }
+    }
+
+    override suspend fun searchSeries(
+        query: String,
+        publisherId: PublisherId?,
+    ): Result<List<ComicBookSeriesSummary>> {
+        val name = query.trim()
+        // Within one publisher an empty query browses its series; catalog-wide it would be everything.
+        if (publisherId == null && name.length < MIN_SEARCH_LENGTH) return Result.Success(emptyList())
+        return cachedSearch(seriesSearchCache, "${publisherId?.value}|${name.lowercase()}") {
+            metron.series(name, publisherId?.value).map { items -> items.mapNotNull(MetronMapper::asSeriesSummary) }
+        }
+    }
+
+    private suspend fun releasesFor(
+        from: CalendarDate,
+        to: CalendarDate,
+        publisherName: String,
+    ): Result<List<ComicBook>> {
+        val key = "$from..$to|$publisherName"
+        releasesCache[key]?.let { (at, comics) -> if (at.isAfter(now().minus(RELEASES_TTL))) return Result.Success(comics) }
+
+        return metron.releases(from.toString(), to.toString(), publisherName).map { items ->
+            // Metron list results omit the publisher; the id is unknown here, the name is what we filtered on.
+            val publisher = ComicBookPublisher(PublisherId(0), publisherName)
+            items.map { MetronMapper.asReleaseComic(it, publisher) }.also { releasesCache[key] = now() to it }
+        }
+    }
+
+    /** Search results change slowly and each miss spends Metron's rate limit, so keep them for a while. */
+    private suspend fun <T> cachedSearch(
+        cache: ConcurrentHashMap<String, Pair<Instant, List<T>>>,
+        key: String,
+        fetch: suspend () -> Result<List<T>>,
+    ): Result<List<T>> {
+        cache[key]?.let { (at, results) -> if (at.isAfter(now().minus(SEARCH_TTL))) return Result.Success(results) }
+        return fetch().also { result ->
+            if (result is Result.Success) {
+                if (cache.size >= MAX_CACHED_SEARCHES) cache.clear() // crude bound; a cold search is one request
+                cache[key] = now() to result.value
+            }
+        }
     }
 
     private suspend fun fetchAndStoreIssue(id: Long): Result<ComicBook?> = when (val result = metron.issue(id)) {
@@ -226,6 +273,9 @@ class CachedMetronCatalog(
         val ISSUE_TTL: Duration = Duration.ofDays(30)
         val REFERENCE_TTL: Duration = Duration.ofDays(30)
         val RELEASES_TTL: Duration = Duration.ofHours(6)
+        val SEARCH_TTL: Duration = Duration.ofHours(12)
+        const val MIN_SEARCH_LENGTH = 2
+        const val MAX_CACHED_SEARCHES = 500
     }
 }
 

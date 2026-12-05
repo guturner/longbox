@@ -273,6 +273,39 @@ class ComicBookCollectionRoutesTest {
         assertEquals("2024-10-12", releases.to)
         assertEquals(listOf(1L, 2L), releases.comics.map { it.id })
         assertEquals(listOf(CalendarDate(2024, 10, 6) to CalendarDate(2024, 10, 12)), catalog.requestedRanges)
+        assertEquals(listOf(emptySet<String>()), catalog.requestedPublishers) // no publishers: the catalog's defaults
+    }
+
+    @Test
+    fun testReleasesForChosenPublishers() = testApplication {
+        // Given
+        api()
+
+        // When
+        val response = signedIn().get("$API_V1/releases?from=2024-10-06&to=2024-10-12&publisher=Image&publisher=%20Oni%20Press%20&publisher=Image&publisher=")
+
+        // Then: trimmed, deduplicated, blanks dropped
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(listOf(setOf("Image", "Oni Press")), catalog.requestedPublishers)
+    }
+
+    @Test
+    fun testReleasesRejectTooManyOrOverlongPublishers() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+        val week = "$API_V1/releases?from=2024-10-06&to=2024-10-12"
+
+        // When
+        val tooMany = client.get(week + (1..21).joinToString("") { "&publisher=P$it" })
+        val overlong = client.get("$week&publisher=" + "x".repeat(101))
+        val twenty = client.get(week + (1..20).joinToString("") { "&publisher=P$it" })
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, tooMany.status)
+        assertEquals(HttpStatusCode.BadRequest, overlong.status)
+        assertEquals(HttpStatusCode.OK, twenty.status)
+        assertEquals(1, catalog.requestedPublishers.size)
     }
 
     @Test

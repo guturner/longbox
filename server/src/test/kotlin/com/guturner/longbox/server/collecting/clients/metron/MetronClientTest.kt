@@ -4,8 +4,10 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronArc
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronCreator
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronGeneric
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssue
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssueListItem
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronSeriesListItem
 import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
 import com.guturner.longbox.server.common.MetronConfig
 import io.ktor.client.HttpClient
@@ -362,5 +364,51 @@ class MetronClientTest {
 
         // Then: no half-complete week
         assertEquals(Result.Failure(ApplicationError.Unexpected("Metron HTTP 503")), result)
+    }
+
+    @Test
+    fun testPublishersSearchesByNameOnOnePage() = runTest {
+        // Given
+        metron = { ok("""{"count":1,"next":"https://metron.cloud/api/publisher/?page=2","results":[{"id":7,"name":"Image"}]}""") }
+
+        // When
+        val result = client().publishers("Image")
+
+        // Then: the next page isn't followed; a type-ahead only needs the best matches
+        assertEquals(listOf(MetronGeneric(7, "Image")), assertIs<Result.Success<List<MetronGeneric>>>(result).value)
+        assertEquals("https://metron.cloud/api/publisher/?name=Image", requests.single().url.toString())
+    }
+
+    @Test
+    fun testSeriesSearchesByNameAndPublisher() = runTest {
+        // Given
+        val saga = """{"id":500,"series":"Saga (2012)","year_began":2012,"issue_count":72,"publisher":{"id":7,"name":"Image"}}"""
+        metron = { ok("""{"count":1,"next":null,"results":[$saga]}""") }
+
+        // When
+        val result = client().series("Saga", publisherId = 7)
+
+        // Then
+        val series = assertIs<Result.Success<List<MetronSeriesListItem>>>(result).value.single()
+        assertEquals(MetronSeriesListItem(500, "Saga (2012)", 2012, 72, MetronGeneric(7, "Image")), series)
+        assertEquals("https://metron.cloud/api/series/?name=Saga&publisher_id=7", requests.single().url.toString())
+    }
+
+    @Test
+    fun testSeriesWithBlankNameOnlyFiltersByPublisher() = runTest {
+        // When
+        client().series(" ", publisherId = 7)
+
+        // Then
+        assertEquals("https://metron.cloud/api/series/?publisher_id=7", requests.single().url.toString())
+    }
+
+    @Test
+    fun testSeriesWithoutPublisherOnlyFiltersByName() = runTest {
+        // When
+        client().series("Saga")
+
+        // Then
+        assertEquals("https://metron.cloud/api/series/?name=Saga", requests.single().url.toString())
     }
 }

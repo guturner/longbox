@@ -4,16 +4,20 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
+import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
@@ -58,6 +62,9 @@ class MockComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList
     /** Weeks passed to [findComicBookReleasesInRange], in call order. */
     val requestedWeeks = mutableListOf<ComicBookReleaseWeek>()
 
+    /** Publisher sets passed to [findComicBookReleasesInRange], in the same order as [requestedWeeks]. */
+    val requestedPublishers = mutableListOf<Set<String>>()
+
     /** Per-week releases; weeks without an entry get [comicBooks]. */
     val comicBooksByWeekStart = mutableMapOf<CalendarDate, List<ComicBook>>()
     val gatesByWeekStart = mutableMapOf<CalendarDate, CompletableDeferred<Unit>>()
@@ -78,8 +85,10 @@ class MockComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList
     override suspend fun findComicBookReleasesInRange(
         from: CalendarDate,
         to: CalendarDate,
+        publisherNames: Set<String>,
     ): Result<List<ComicBook>> {
         requestedWeeks += ComicBookReleaseWeek(from, to)
+        requestedPublishers += publisherNames
         gatesByWeekStart[from]?.await()
         releasesError?.let { return Result.Failure(it) }
         return Result.Success(comicBooksByWeekStart[from] ?: comicBooks)
@@ -89,6 +98,35 @@ class MockComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList
         lookupGate?.await()
         lookupError?.let { return Result.Failure(it) }
         return find()?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
+    }
+}
+
+/** Type-ahead catalog search over in-memory lists, matching names case-insensitively. */
+class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
+    val publishers = mutableListOf<ComicBookPublisher>()
+    val series = mutableListOf<ComicBookSeriesSummary>()
+
+    /** Queries passed to [searchPublishers] and [searchSeries], in call order. */
+    val publisherQueries = mutableListOf<String>()
+    val seriesQueries = mutableListOf<Pair<String, PublisherId?>>()
+
+    var searchError: ApplicationError? = null
+
+    override suspend fun searchPublishers(query: String): Result<List<ComicBookPublisher>> {
+        publisherQueries += query
+        searchError?.let { return Result.Failure(it) }
+        return Result.Success(publishers.filter { it.name.contains(query, ignoreCase = true) })
+    }
+
+    override suspend fun searchSeries(
+        query: String,
+        publisherId: PublisherId?,
+    ): Result<List<ComicBookSeriesSummary>> {
+        seriesQueries += query to publisherId
+        searchError?.let { return Result.Failure(it) }
+        return Result.Success(
+            series.filter { it.displayName.contains(query, ignoreCase = true) && (publisherId == null || it.publisher.id == publisherId) },
+        )
     }
 }
 

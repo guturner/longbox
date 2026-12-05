@@ -4,9 +4,11 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronArc
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronCreator
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronGeneric
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssue
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssueListItem
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronPage
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronSeriesListItem
 import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
 import com.guturner.longbox.server.common.MetronConfig
 import io.ktor.client.HttpClient
@@ -62,6 +64,22 @@ class MetronClient(
         maxPages = 5,
     )
 
+    /** Publishers whose name contains [name]; the first page is plenty for a type-ahead. */
+    suspend fun publishers(name: String): Result<List<MetronGeneric>> = getList("publisher/", mapOf("name" to name), maxPages = 1)
+
+    /** Series whose name contains [name], optionally limited to one publisher. A blank [name] isn't sent. */
+    suspend fun series(
+        name: String,
+        publisherId: Long? = null,
+    ): Result<List<MetronSeriesListItem>> = getList(
+        "series/",
+        buildMap {
+            if (name.isNotBlank()) put("name", name)
+            if (publisherId != null) put("publisher_id", publisherId.toString())
+        },
+        maxPages = 1,
+    )
+
     private suspend inline fun <reified T> getOne(path: String): Result<T?> = when (val response = send(Url(BASE + path))) {
         is Result.Failure -> response
 
@@ -71,20 +89,20 @@ class MetronClient(
         }
     }
 
-    private suspend fun getList(
+    private suspend inline fun <reified T> getList(
         path: String,
         params: Map<String, String>,
         maxPages: Int,
-    ): Result<List<MetronIssueListItem>> {
+    ): Result<List<T>> {
         var url: Url? = URLBuilder(BASE + path).apply {
             params.forEach { (k, v) -> parameters.append(k, v) }
         }.build()
-        val results = mutableListOf<MetronIssueListItem>()
+        val results = mutableListOf<T>()
         var pages = 0
         while (url != null && pages < maxPages) {
             val response = send(url)
             if (response is Result.Failure) return response
-            val page = (response as Result.Success).value.body<MetronPage<MetronIssueListItem>>()
+            val page = (response as Result.Success).value.body<MetronPage<T>>()
             results += page.results
             url = page.next?.let(::Url)?.takeIf { it.host == METRON_HOST && it.protocol.name == "https" }
             pages++

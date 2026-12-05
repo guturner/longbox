@@ -32,11 +32,17 @@ class LookupWeeklyPullListUseCaseTest {
 
     private val week = ComicBookReleaseWeek.containing(CalendarDate(2024, 10, 2))
 
+    private val requestedPublishers = mutableListOf<Set<String>>()
+
     private fun mockComicBookCatalogRepository(comics: List<ComicBook>): ComicBookCatalogRepository = object : ComicBookCatalogRepository {
         override suspend fun findComicBookReleasesInRange(
             from: CalendarDate,
             to: CalendarDate,
-        ) = Result.Success(comics)
+            publisherNames: Set<String>,
+        ): Result<List<ComicBook>> {
+            requestedPublishers += publisherNames
+            return Result.Success(comics)
+        }
         override suspend fun findComicBookById(id: ComicBookId) = Result.Success(comics.first { it.id == id })
         override suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator> = error("not needed")
         override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> = error("not needed")
@@ -63,6 +69,23 @@ class LookupWeeklyPullListUseCaseTest {
         assertTrue("Marvel" in names)
         assertTrue("Dynamite Entertainment" in names)
         assertTrue("Image Comics" !in names)
+    }
+
+    @Test
+    fun testRequestedPublishersArePassedToTheCatalog() = runTest {
+        // Given
+        val mockLookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
+            mockComicBookCatalogRepository(listOf(dcComic, imageComic)),
+            clock,
+        )
+
+        // When
+        val result = mockLookupWeeklyPullListUseCase(week, publishers = setOf("Image Comics"))
+
+        // Then
+        assertEquals(listOf(setOf("Image Comics")), requestedPublishers)
+        assertTrue(result is Result.Success)
+        assertEquals(listOf(imageComic.id), result.value.map { it.id })
     }
 
     @Test

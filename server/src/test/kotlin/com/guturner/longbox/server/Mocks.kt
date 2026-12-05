@@ -4,14 +4,18 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
+import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
@@ -432,6 +436,7 @@ class MockComicBookCatalogRepository : ComicBookCatalogRepository {
     /** Every week's releases. */
     var releases = emptyList<ComicBook>()
     val requestedRanges = mutableListOf<Pair<CalendarDate, CalendarDate>>()
+    val requestedPublishers = mutableListOf<Set<String>>()
     var error: ApplicationError? = null
 
     override suspend fun findComicBookById(id: ComicBookId): Result<ComicBook> = find { comicBooks.firstOrNull { it.id == id } }
@@ -440,13 +445,39 @@ class MockComicBookCatalogRepository : ComicBookCatalogRepository {
     override suspend fun findComicBookReleasesInRange(
         from: CalendarDate,
         to: CalendarDate,
+        publisherNames: Set<String>,
     ): Result<List<ComicBook>> {
         requestedRanges += from to to
+        requestedPublishers += publisherNames
         return error?.let { Result.Failure(it) } ?: Result.Success(releases)
     }
 
     private fun <T : Any> find(lookUp: () -> T?): Result<T> {
         error?.let { return Result.Failure(it) }
         return lookUp()?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
+    }
+}
+
+/** Catalog search over in-memory lists, matching names case-insensitively. Set [error] to make every search fail. */
+class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
+    val publishers = mutableListOf<ComicBookPublisher>()
+    val series = mutableListOf<ComicBookSeriesSummary>()
+    val publisherQueries = mutableListOf<String>()
+    val seriesQueries = mutableListOf<Pair<String, PublisherId?>>()
+    var error: ApplicationError? = null
+
+    override suspend fun searchPublishers(query: String): Result<List<ComicBookPublisher>> {
+        publisherQueries += query
+        return error?.let { Result.Failure(it) } ?: Result.Success(publishers.filter { it.name.contains(query, ignoreCase = true) })
+    }
+
+    override suspend fun searchSeries(
+        query: String,
+        publisherId: PublisherId?,
+    ): Result<List<ComicBookSeriesSummary>> {
+        seriesQueries += query to publisherId
+        return error?.let { Result.Failure(it) } ?: Result.Success(
+            series.filter { it.displayName.contains(query, ignoreCase = true) && (publisherId == null || it.publisher.id == publisherId) },
+        )
     }
 }

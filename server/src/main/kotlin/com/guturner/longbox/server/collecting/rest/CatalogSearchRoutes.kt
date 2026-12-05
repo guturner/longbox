@@ -1,0 +1,55 @@
+package com.guturner.longbox.server.collecting.rest
+
+import com.guturner.longbox.contract.collecting.dtos.PublisherSearchResponse
+import com.guturner.longbox.contract.collecting.dtos.SeriesSearchResponse
+import com.guturner.longbox.contract.collecting.mappers.CatalogSearchMapper
+import com.guturner.longbox.contract.common.API_V1
+import com.guturner.longbox.contract.common.ApplicationErrorDto
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
+import com.guturner.longbox.domain.common.PublisherId
+import com.guturner.longbox.server.common.SESSION_AUTH
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.auth.authenticate
+import io.ktor.server.plugins.ratelimit.rateLimit
+import io.ktor.server.response.respond
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
+import io.ktor.server.routing.route
+
+/** Longest search text accepted; Metron names are far shorter, and this keeps junk off its API. */
+internal const val MAX_SEARCH_QUERY_LENGTH = 100
+
+/** Type-ahead search over the catalog, for building pull list entries. */
+fun Route.catalogSearchRoutes(search: ComicBookCatalogSearchRepository) {
+    authenticate(SESSION_AUTH) {
+        rateLimit(API_RATE_LIMIT) {
+            route("$API_V1/catalog") {
+                get("publishers") {
+                    val query = call.searchQuery() ?: return@get call.respondBadSearch()
+                    call.respondOutcome(search.searchPublishers(query)) { publishers ->
+                        PublisherSearchResponse(publishers.map(CatalogSearchMapper::asComicBookPublisherDto))
+                    }
+                }
+
+                get("series") {
+                    val query = call.searchQuery() ?: return@get call.respondBadSearch()
+                    val publisherParameter = call.request.queryParameters["publisherId"]
+                    val publisherId = publisherParameter?.let { it.toLongOrNull() ?: return@get call.respondBadSearch() }
+                    call.respondOutcome(search.searchSeries(query, publisherId?.let(::PublisherId))) { series ->
+                        SeriesSearchResponse(series.map(CatalogSearchMapper::asComicBookSeriesSummaryDto))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The trimmed `q` parameter (empty when absent), or null when it's too long to be a real name. */
+private fun ApplicationCall.searchQuery(): String? =
+    request.queryParameters["q"].orEmpty().trim().takeIf { it.length <= MAX_SEARCH_QUERY_LENGTH }
+
+private suspend fun ApplicationCall.respondBadSearch() = respond(
+    HttpStatusCode.BadRequest,
+    ApplicationErrorDto("bad_request", "q must be at most $MAX_SEARCH_QUERY_LENGTH characters and publisherId a number"),
+)
