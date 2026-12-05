@@ -1,21 +1,16 @@
 package com.guturner.longbox.server.collecting.services
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
-import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
-import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeError
-import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
-import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.server.MockComicBookBarcodeRepository
+import com.guturner.longbox.server.MockComicBookCollectionStore
+import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.RecordingEventPublisher
-import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
-import com.guturner.longbox.server.collecting.persistence.QueuedScan
 import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import kotlinx.coroutines.test.TestScope
@@ -34,89 +29,10 @@ class CollectionServiceTest {
     private val otherUserId = UUID.randomUUID()
     private val now = Instant.parse("2026-12-04T12:00:00Z")
 
-    /**
-     * In-memory CollectionStore scoped by user, like the JDBC store's `where user_id = ?`.
-     * Records inserts and the rate-limit query so tests can check what the service passed through.
-     */
-    private class FakeStore : ComicBookCollectionStore {
-        data class Insert(val userId: UUID, val code: String, val addedAt: Instant, val clientMutationId: String?)
-
-        val rows = mutableMapOf<UUID, ComicBookCollectionEntry>()
-        private val owners = mutableMapOf<UUID, UUID>()
-        private val idsByUserAndCode = mutableMapOf<Pair<UUID, String>, UUID>()
-
-        val inserts = mutableListOf<Insert>()
-        var scansToday = 0
-        val countTodaySince = mutableListOf<Instant>()
-        var queuePolls = 0
-        /** Simulates the row vanishing between insert and read-back (e.g. a concurrent delete). */
-        var loseRowsAfterInsert = false
-
-        /** Force an entry into LOOKUP_FAILED state so rescan behaviour can be tested. */
-        fun setLookupFailed(id: UUID) {
-            rows[id] = rows[id]!!.copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED)
-        }
-
-        override suspend fun insertPending(userId: UUID, code: String, addedAt: Instant, clientMutationId: String?): Pair<UUID, Boolean> {
-            inserts += Insert(userId, code, addedAt, clientMutationId)
-            val existingId = idsByUserAndCode[userId to code]
-            if (existingId != null) {
-                val entry = rows[existingId]!!
-                if (entry.state == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED) {
-                    // Mirror the production behaviour: reset to PENDING so the caller wakes the consumer.
-                    rows[existingId] = entry.copy(state = ComicBookCollectionEntryLifecycleState.PENDING)
-                    return existingId to false
-                }
-                rows[existingId] = entry.copy(copyCount = entry.copyCount + 1)
-                return existingId to true
-            }
-            val id = UUID.randomUUID()
-            rows[id] = ComicBookCollectionEntry(ComicBookCollectionEntryId(id.toString()), code, ComicBookCollectionEntryLifecycleState.PENDING, null, null, addedAt.toEpochMilli())
-            owners[id] = userId
-            idsByUserAndCode[userId to code] = id
-            return id to false
-        }
-
-        override suspend fun find(userId: UUID, entryId: UUID): ComicBookCollectionEntry? =
-            if (loseRowsAfterInsert || owners[entryId] != userId) null else rows[entryId]
-        override suspend fun delete(userId: UUID, entryId: UUID): Boolean {
-            if (owners[entryId] != userId) return false
-            owners.remove(entryId)
-            return rows.remove(entryId) != null
-        }
-        override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> =
-            rows.filterKeys { owners[it] == userId }.values.toList()
-        override suspend fun countToday(userId: UUID, since: Instant): Int { countTodaySince += since; return scansToday }
-        override suspend fun claimNextDue(now: Instant, maxNotFoundRetries: Int): QueuedScan? { queuePolls++; return null }
-        override suspend fun ping(): Boolean = true
-        override suspend fun markResolved(entryId: UUID, issueId: Long, ownedCoverName: String?) {}
-        override suspend fun markNotFound(entryId: UUID, retryAt: Instant) {}
-        override suspend fun reschedule(entryId: UUID, retryAt: Instant, countAttempt: Boolean) {}
-    }
-
-    /** Records container assignments; everything else is out of scope for CollectionService. */
-    private class FakeContainerStore : ContainerStore {
-        val moves = mutableListOf<Triple<UUID, UUID, UUID>>()
-
-        override suspend fun moveEntry(userId: UUID, entryId: UUID, containerId: UUID): ComicBookCollectionEntry? {
-            moves += Triple(userId, entryId, containerId)
-            return null
-        }
-        override suspend fun list(userId: UUID): List<Container> = error("not needed")
-        override suspend fun find(userId: UUID, containerId: UUID): Container? = error("not needed")
-        override suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container = error("not needed")
-        override suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container? = error("not needed")
-        override suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container? = error("not needed")
-        override suspend fun reorder(userId: UUID, containerIds: List<UUID>) = error("not needed")
-        override suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>) = error("not needed")
-        override suspend fun delete(userId: UUID, containerId: UUID): Boolean = error("not needed")
-        override suspend fun removeFromContainer(userId: UUID, entryId: UUID): ComicBookCollectionEntry? = error("not needed")
-    }
-
-    private val store = FakeStore()
-    private val containerStore = FakeContainerStore()
+    private val store = MockComicBookCollectionStore()
+    private val containerStore = MockContainerStore()
     private val events = RecordingEventPublisher()
-    private val noOpLookup = object : ComicBookBarcodeRepository { override suspend fun findComicBookByBarcode(barcode: String) = Result.Success<ComicBook?>(null) }
+    private val noOpLookup = MockComicBookBarcodeRepository()
     private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(noOpLookup), events, now = { now })
 
     private fun buildService(containerStore: ContainerStore? = null) =
@@ -261,7 +177,7 @@ class CollectionServiceTest {
         val result = service.queueAddScan(userId, "759606095582", "00111", clientMutationId = "a".repeat(65))
 
         // Then
-        assertEquals(Result.Failure(ApplicationError.Unexpected("bad clientMutationId")), result)
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Invalid clientMutationId.")), result)
         assertTrue(store.inserts.isEmpty())
     }
 
@@ -273,7 +189,7 @@ class CollectionServiceTest {
         // When / Then: only letters, digits and dashes
         for (bad in listOf("abc_def", "abc def", "abc';--", "abc/def")) {
             val result = service.queueAddScan(userId, "759606095582", "00111", clientMutationId = bad)
-            assertEquals(Result.Failure(ApplicationError.Unexpected("bad clientMutationId")), result, "\"$bad\" must be rejected")
+            assertEquals(Result.Failure(ApplicationError.InvalidInput("Invalid clientMutationId.")), result, "\"$bad\" must be rejected")
         }
         assertTrue(store.inserts.isEmpty())
     }

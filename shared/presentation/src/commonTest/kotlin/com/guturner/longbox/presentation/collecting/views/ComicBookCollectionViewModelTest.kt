@@ -9,10 +9,8 @@ import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
-import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.session.entities.SyncState
-import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
@@ -23,12 +21,12 @@ import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.MockContainerRepository
+import com.guturner.longbox.presentation.MockSyncRepository
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -43,16 +41,10 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class ComicBookCollectionViewModelTest {
 
-    /** Starts at home (server reachable, nothing queued); tests flip it to simulate roaming. */
-    private class MutableSyncRepository : SyncRepository {
-        override val state = MutableStateFlow(SyncState(isServerReachable = true, pendingChanges = 0, lastSyncedAtEpochMillis = null))
-        override suspend fun syncNow(): Result<Unit> = Result.Success(Unit)
-    }
-
     private val mainDispatcher = UnconfinedTestDispatcher()
     private val comicBookCollectionRepository = MockComicBookCollectionRepository()
     private val containerRepository = MockContainerRepository()
-    private val syncRepository = MutableSyncRepository()
+    private val syncRepository = MockSyncRepository()
     private lateinit var viewModel: ComicBookCollectionViewModel
 
     private val dcComicBook = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)

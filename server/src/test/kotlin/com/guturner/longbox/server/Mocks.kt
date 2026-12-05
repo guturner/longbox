@@ -1,0 +1,308 @@
+package com.guturner.longbox.server
+
+import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
+import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
+import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.StoryArc
+import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
+import com.guturner.longbox.server.collecting.persistence.QueuedScan
+import com.guturner.longbox.server.session.entities.GoogleIdentityVerifier
+import com.guturner.longbox.server.session.entities.VerifiedGoogleUser
+import com.guturner.longbox.server.session.persistence.AppUser
+import com.guturner.longbox.server.session.persistence.AuthStore
+import com.guturner.longbox.server.session.persistence.StoredToken
+import com.guturner.longbox.server.session.persistence.TokenKind
+import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import java.time.Instant
+import java.util.Base64
+import java.util.UUID
+
+/*
+ * Shared test doubles for the server. Stores are in-memory and scoped by user, like the JDBC
+ * stores' `where user_id = ?`, so tests catch a service passing the wrong user through. Every
+ * write is recorded; set an error field to make the next call fail.
+ */
+
+/**
+ * The collection store: per-user entries for the service, and the scan queue for the consumer.
+ * [queue] is what claimNextDue hands out, in order; every outcome written back is recorded.
+ */
+class MockComicBookCollectionStore : ComicBookCollectionStore {
+    data class Insert(val userId: UUID, val code: String, val addedAt: Instant, val clientMutationId: String?)
+    data class Resolved(val entryId: UUID, val issueId: Long, val ownedCoverName: String?)
+    data class NotFound(val entryId: UUID, val retryAt: Instant)
+    data class Rescheduled(val entryId: UUID, val retryAt: Instant, val countAttempt: Boolean)
+
+    val rows = mutableMapOf<UUID, ComicBookCollectionEntry>()
+    private val owners = mutableMapOf<UUID, UUID>()
+    private val idsByUserAndCode = mutableMapOf<Pair<UUID, String>, UUID>()
+
+    val inserts = mutableListOf<Insert>()
+    var scansToday = 0
+    val countTodaySince = mutableListOf<Instant>()
+    /** Simulates the row vanishing between insert and read-back (e.g. a concurrent delete). */
+    var loseRowsAfterInsert = false
+
+    val queue = ArrayDeque<QueuedScan>()
+    var queuePolls = 0
+    /** Number of upcoming claimNextDue calls that throw, as a dropped DB connection would. */
+    var failingPolls = 0
+    val resolved = mutableListOf<Resolved>()
+    val notFound = mutableListOf<NotFound>()
+    val rescheduled = mutableListOf<Rescheduled>()
+
+    /** Force an entry into LOOKUP_FAILED state so rescan behaviour can be tested. */
+    fun setLookupFailed(id: UUID) {
+        rows[id] = rows[id]!!.copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED)
+    }
+
+    override suspend fun insertPending(userId: UUID, code: String, addedAt: Instant, clientMutationId: String?): Pair<UUID, Boolean> {
+        inserts += Insert(userId, code, addedAt, clientMutationId)
+        val existingId = idsByUserAndCode[userId to code]
+        if (existingId != null) {
+            val entry = rows[existingId]!!
+            if (entry.state == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED) {
+                // Mirror the production behaviour: reset to PENDING so the caller wakes the consumer.
+                rows[existingId] = entry.copy(state = ComicBookCollectionEntryLifecycleState.PENDING)
+                return existingId to false
+            }
+            rows[existingId] = entry.copy(copyCount = entry.copyCount + 1)
+            return existingId to true
+        }
+        val id = UUID.randomUUID()
+        rows[id] = Fixtures.comicBookCollectionEntry(id, code, addedAt = addedAt)
+        owners[id] = userId
+        idsByUserAndCode[userId to code] = id
+        return id to false
+    }
+
+    override suspend fun find(userId: UUID, entryId: UUID): ComicBookCollectionEntry? =
+        if (loseRowsAfterInsert || owners[entryId] != userId) null else rows[entryId]
+    override suspend fun delete(userId: UUID, entryId: UUID): Boolean {
+        if (owners[entryId] != userId) return false
+        owners.remove(entryId)
+        return rows.remove(entryId) != null
+    }
+    override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> =
+        rows.filterKeys { owners[it] == userId }.values.toList()
+    override suspend fun countToday(userId: UUID, since: Instant): Int { countTodaySince += since; return scansToday }
+    override suspend fun ping(): Boolean = true
+
+    override suspend fun claimNextDue(now: Instant, maxNotFoundRetries: Int): QueuedScan? {
+        queuePolls++
+        if (failingPolls > 0) { failingPolls--; error("connection reset") }
+        return queue.removeFirstOrNull()
+    }
+    override suspend fun markResolved(entryId: UUID, issueId: Long, ownedCoverName: String?) { resolved += Resolved(entryId, issueId, ownedCoverName) }
+    override suspend fun markNotFound(entryId: UUID, retryAt: Instant) { notFound += NotFound(entryId, retryAt) }
+    override suspend fun reschedule(entryId: UUID, retryAt: Instant, countAttempt: Boolean) { rescheduled += Rescheduled(entryId, retryAt, countAttempt) }
+}
+
+/**
+ * The container store, scoped by user. Moving an entry into a box makes it IN_BOX and into a stack
+ * IN_STACK, as the JDBC store does — except a scan still waiting on the catalog, which keeps its
+ * PENDING or LOOKUP_FAILED status. Set [writeFailure] to make every write throw, as a database
+ * error would.
+ */
+class MockContainerStore : ContainerStore {
+    val containers = mutableMapOf<UUID, Container>()
+    private val owners = mutableMapOf<UUID, UUID>()
+    val entries = mutableMapOf<UUID, ComicBookCollectionEntry>()
+
+    /** (userId, entryId, containerId) for every moveEntry call, including ones that find nothing. */
+    val moves = mutableListOf<Triple<UUID, UUID, UUID>>()
+    val reorders = mutableListOf<List<UUID>>()
+    val entryReorders = mutableListOf<Pair<UUID?, List<UUID>>>()
+    var writeFailure: RuntimeException? = null
+    /** When true, moving or unsorting an unknown entry treats it as an unsorted stack entry; when false, it's not found. */
+    var createMissingEntries = true
+
+    /** Adds a container owned by [userId], as if created earlier. */
+    fun givenContainer(userId: UUID, name: String = "Container", kind: ContainerKind = ContainerKind.STACK, label: ContainerLabel? = null): Container {
+        val id = UUID.randomUUID()
+        val container = Container(ContainerId(id.toString()), name, kind, entryCount = 0, createdAtEpochMillis = 0, label = label)
+        containers[id] = container
+        owners[id] = userId
+        return container
+    }
+
+    override suspend fun list(userId: UUID): List<Container> = containers.filterKeys { owners[it] == userId }.values.toList()
+
+    override suspend fun find(userId: UUID, containerId: UUID): Container? = owned(userId, containerId)
+
+    override suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container {
+        writeFailure?.let { throw it }
+        val container = Container(ContainerId(containerId.toString()), name, kind, entryCount = 0, createdAtEpochMillis = 0)
+        containers[containerId] = container
+        owners[containerId] = userId
+        return container
+    }
+
+    override suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container? =
+        update(userId, containerId) { it.copy(name = newName) }
+
+    override suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container? =
+        update(userId, containerId) { it.copy(label = label) }
+
+    override suspend fun reorder(userId: UUID, containerIds: List<UUID>) {
+        writeFailure?.let { throw it }
+        reorders += containerIds
+        containerIds.forEachIndexed { index, id ->
+            if (owners[id] == userId) containers[id] = containers.getValue(id).copy(sortOrder = index + 1)
+        }
+    }
+
+    override suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>) {
+        writeFailure?.let { throw it }
+        entryReorders += containerId to entryIds
+    }
+
+    override suspend fun delete(userId: UUID, containerId: UUID): Boolean {
+        if (owners[containerId] != userId) return false
+        owners.remove(containerId)
+        return containers.remove(containerId) != null
+    }
+
+    override suspend fun moveEntry(userId: UUID, entryId: UUID, containerId: UUID): ComicBookCollectionEntry? {
+        moves += Triple(userId, entryId, containerId)
+        val container = find(userId, containerId) ?: return null
+        val entry = entryOrNull(entryId) ?: return null
+        val state = when {
+            entry.state.isAwaitingLookup() -> entry.state
+            container.kind == ContainerKind.STACK -> ComicBookCollectionEntryLifecycleState.IN_STACK
+            else -> ComicBookCollectionEntryLifecycleState.IN_BOX
+        }
+        val updated = entry.copy(state = state, containerId = container.id, containerName = container.name)
+        entries[entryId] = updated
+        return updated
+    }
+
+    override suspend fun removeFromContainer(userId: UUID, entryId: UUID): ComicBookCollectionEntry? {
+        val entry = entryOrNull(entryId) ?: return null
+        val state = if (entry.state.isAwaitingLookup()) entry.state else ComicBookCollectionEntryLifecycleState.IN_STACK
+        val updated = entry.copy(state = state, containerId = null, containerName = null)
+        entries[entryId] = updated
+        return updated
+    }
+
+    private fun ComicBookCollectionEntryLifecycleState.isAwaitingLookup() =
+        this == ComicBookCollectionEntryLifecycleState.PENDING || this == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED
+
+    private fun entryOrNull(entryId: UUID): ComicBookCollectionEntry? =
+        entries[entryId] ?: if (createMissingEntries) Fixtures.comicBookCollectionEntry(entryId, state = ComicBookCollectionEntryLifecycleState.IN_STACK) else null
+
+    private fun owned(userId: UUID, containerId: UUID): Container? = containers[containerId]?.takeIf { owners[containerId] == userId }
+
+    private fun update(userId: UUID, containerId: UUID, change: (Container) -> Container): Container? {
+        writeFailure?.let { throw it }
+        val existing = owned(userId, containerId) ?: return null
+        return change(existing).also { containers[containerId] = it }
+    }
+}
+
+/** Metron lookups by full barcode. Unlisted barcodes aren't in the catalog yet; [throwingFor] simulates a client bug. */
+class MockComicBookBarcodeRepository : ComicBookBarcodeRepository {
+    val responses = mutableMapOf<String, Result<ComicBook?>>()
+    val throwingFor = mutableSetOf<String>()
+    val requested = mutableListOf<String>()
+
+    override suspend fun findComicBookByBarcode(barcode: String): Result<ComicBook?> {
+        requested += barcode
+        if (barcode in throwingFor) error("unexpected response shape")
+        return responses[barcode] ?: Result.Success(null)
+    }
+}
+
+/**
+ * Users and hashed tokens in memory. [markUsed] is atomic like the SQL `where used_at is null`,
+ * so presenting a refresh token twice is detected the same way.
+ */
+class MockAuthStore : AuthStore {
+    val users = mutableMapOf<String, AppUser>()
+    /** Tokens by Base64 of their hash; the raw token never reaches the store. */
+    val tokens = mutableMapOf<String, StoredToken>()
+    val revokedFamilies = mutableListOf<UUID>()
+
+    fun tokenFor(hash: ByteArray): StoredToken? = tokens[key(hash)]
+
+    override suspend fun upsertUser(googleSub: String, email: String, displayName: String?): AppUser {
+        val user = users[googleSub]?.copy(email = email, displayName = displayName) ?: AppUser(UUID.randomUUID(), email, displayName)
+        users[googleSub] = user
+        return user
+    }
+    override suspend fun user(id: UUID): AppUser? = users.values.firstOrNull { it.id == id }
+    override suspend fun insertToken(hash: ByteArray, userId: UUID, kind: TokenKind, familyId: UUID, expiresAt: Instant): Int {
+        tokens[key(hash)] = StoredToken(userId, kind, familyId, expiresAt, usedAt = null, revokedAt = null)
+        return 1
+    }
+    override suspend fun findToken(hash: ByteArray): StoredToken? = tokens[key(hash)]
+    override suspend fun markUsed(hash: ByteArray, now: Instant): Boolean {
+        val token = tokens[key(hash)] ?: return false
+        if (token.usedAt != null) return false
+        tokens[key(hash)] = token.copy(usedAt = now)
+        return true
+    }
+    override suspend fun revokeFamily(familyId: UUID, now: Instant): Int {
+        revokedFamilies += familyId
+        var count = 0
+        tokens.replaceAll { _, token ->
+            if (token.familyId == familyId && token.revokedAt == null) { count++; token.copy(revokedAt = now) } else token
+        }
+        return count
+    }
+    override suspend fun deleteExpired(now: Instant): Int {
+        val expired = tokens.filterValues { it.expiresAt.isBefore(now) }.keys
+        expired.forEach(tokens::remove)
+        return expired.size
+    }
+
+    private fun key(hash: ByteArray) = Base64.getEncoder().encodeToString(hash)
+}
+
+/** Google sign-in without calling Google: only ID tokens listed in [identities] verify. */
+class MockGoogleIdentityVerifier : GoogleIdentityVerifier {
+    val identities = mutableMapOf<String, VerifiedGoogleUser>()
+    val verified = mutableListOf<String>()
+
+    override suspend fun verify(idToken: String): VerifiedGoogleUser? {
+        verified += idToken
+        return identities[idToken]
+    }
+}
+
+/** Catalog lookups by id and by week. Unknown ids are NotFound; set [error] to make every lookup fail. */
+class MockComicBookCatalogRepository : ComicBookCatalogRepository {
+    val comicBooks = mutableListOf<ComicBook>()
+    val creators = mutableListOf<ComicBookCreator>()
+    val storyArcs = mutableListOf<StoryArc>()
+    /** Every week's releases. */
+    var releases = emptyList<ComicBook>()
+    val requestedRanges = mutableListOf<Pair<CalendarDate, CalendarDate>>()
+    var error: ApplicationError? = null
+
+    override suspend fun findComicBookById(id: ComicBookId): Result<ComicBook> = find { comicBooks.firstOrNull { it.id == id } }
+    override suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator> = find { creators.firstOrNull { it.id == id } }
+    override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> = find { storyArcs.firstOrNull { it.id == id } }
+    override suspend fun findComicBookReleasesInRange(from: CalendarDate, to: CalendarDate): Result<List<ComicBook>> {
+        requestedRanges += from to to
+        return error?.let { Result.Failure(it) } ?: Result.Success(releases)
+    }
+
+    private fun <T : Any> find(lookUp: () -> T?): Result<T> {
+        error?.let { return Result.Failure(it) }
+        return lookUp()?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
+    }
+}

@@ -12,6 +12,7 @@ plugins {
 
 dependencies {
     kover(project(":shared:domain"))
+    kover(project(":shared:contract"))
     kover(project(":shared:presentation"))
     kover(project(":server"))
     // Android app: the total report covers every build variant, so it runs both

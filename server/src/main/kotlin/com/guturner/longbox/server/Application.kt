@@ -18,7 +18,7 @@ import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.collecting.clients.metron.MetronClient
 import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
 import com.guturner.longbox.server.collecting.events.AppEventBus
-import com.guturner.longbox.server.session.persistence.AuthStore
+import com.guturner.longbox.server.session.persistence.JdbcAuthStore
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
 import com.guturner.longbox.server.sorting.persistence.JdbcContainerStore
 import com.guturner.longbox.server.common.Database
@@ -76,7 +76,7 @@ fun Application.module(config: AppConfig) {
     val db = Database.connect(config.database)
     val metron = MetronClient(config.metron, MetronRateLimiter(config.metron.requestsPerMinute, config.metron.requestsPerDay))
     val catalog = CachedMetronCatalog(db, metron)
-    val authStore = AuthStore(db)
+    val authStore = JdbcAuthStore(db)
     val tokens = TokenService(authStore, GoogleApiIdentityVerifier(config.auth.googleClientIds), config.auth)
     val collectionStore = JdbcCollectionStore(db)
     val containerStore = JdbcContainerStore(db)

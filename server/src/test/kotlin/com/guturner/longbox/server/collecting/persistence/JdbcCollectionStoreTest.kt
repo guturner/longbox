@@ -1,0 +1,359 @@
+package com.guturner.longbox.server.collecting.persistence
+
+import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.server.Fixtures
+import com.guturner.longbox.server.TestDatabase
+import com.guturner.longbox.server.cachedBarcodes
+import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.entryRow
+import com.guturner.longbox.server.givenCachedBarcode
+import com.guturner.longbox.server.givenCatalogIssue
+import com.guturner.longbox.server.givenUser
+import com.guturner.longbox.server.rowCount
+import com.guturner.longbox.server.sorting.persistence.JdbcContainerStore
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** [JdbcCollectionStore] against a real, migrated Postgres. Skipped when Docker isn't running. */
+class JdbcCollectionStoreTest {
+
+    private lateinit var db: Database
+    private lateinit var store: JdbcCollectionStore
+    private lateinit var containers: JdbcContainerStore
+    private lateinit var owner: UUID
+    private lateinit var stranger: UUID
+
+    private val addedAt = Instant.parse("2026-12-04T12:00:00Z")
+    /**
+     * Comfortably after the database's now(), which insertPending uses for next_attempt_at.
+     * Millisecond precision, so it survives Postgres's microsecond timestamps unchanged.
+     */
+    private val later get() = Instant.now().truncatedTo(ChronoUnit.MILLIS).plusSeconds(60)
+
+    @BeforeTest
+    fun setUp() {
+        db = TestDatabase.clean()
+        store = JdbcCollectionStore(db)
+        containers = JdbcContainerStore(db)
+        runBlocking {
+            owner = db.givenUser("guy@example.com")
+            stranger = db.givenUser("stranger@example.com")
+        }
+    }
+
+    // ── insertPending ────────────────────────────────────────────────────────
+
+    @Test
+    fun testInsertPendingCreatesAPendingEntry() = runTest {
+        // When
+        val (entryId, isCopy) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // Then
+        assertFalse(isCopy)
+        val entry = assertNotNull(store.find(owner, entryId))
+        assertEquals(BARCODE, entry.scannedBarcode)
+        assertEquals(ComicBookCollectionEntryLifecycleState.PENDING, entry.state)
+        assertEquals(addedAt.toEpochMilli(), entry.addedAtEpochMillis)
+        assertEquals(1, entry.copyCount)
+        assertNull(entry.comicBook)
+        assertNull(entry.containerId)
+    }
+
+    @Test
+    fun testInsertPendingReplayedMutationReturnsTheOriginalEntry() = runTest {
+        // Given
+        val (first, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-1")
+
+        // When
+        val (replayed, isCopy) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-1")
+
+        // Then
+        assertEquals(first, replayed)
+        assertFalse(isCopy)
+        assertEquals(1, store.list(owner).single().copyCount)
+    }
+
+    @Test
+    fun testInsertPendingSameMutationIdFromAnotherUserIsSeparate() = runTest {
+        // Given
+        val (mine, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-1")
+
+        // When
+        val (theirs, _) = store.insertPending(stranger, BARCODE, addedAt, clientMutationId = "m-1")
+
+        // Then
+        assertTrue(mine != theirs)
+        assertEquals(1, store.list(owner).size)
+        assertEquals(1, store.list(stranger).size)
+    }
+
+    @Test
+    fun testInsertPendingSameBarcodeAddsACopy() = runTest {
+        // Given
+        val (first, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-1")
+
+        // When
+        val (second, isCopy) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-2")
+
+        // Then
+        assertEquals(first, second)
+        assertTrue(isCopy)
+        assertEquals(2, store.find(owner, first)!!.copyCount)
+    }
+
+    @Test
+    fun testInsertPendingRescanOfFailedLookupRetriesIt() = runTest {
+        // Given
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        store.markNotFound(entryId, retryAt = later.plusSeconds(3_600))
+
+        // When
+        val (rescanned, isCopy) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // Then
+        assertEquals(entryId, rescanned)
+        assertFalse(isCopy)
+        val row = db.entryRow(entryId)
+        assertEquals("PENDING", row.status)
+        assertEquals(0, row.attempts)
+        assertTrue(row.nextAttemptAt.isBefore(later), "due again straight away")
+        assertEquals(1, store.find(owner, entryId)!!.copyCount)
+    }
+
+    @Test
+    fun testInsertPendingRescanOfFailedLookupClearsOnlyThatSeriesNegativeCache() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 7))
+        db.givenCachedBarcode(BARCODE, issueId = null)
+        db.givenCachedBarcode("${BARCODE}00211", issueId = null)
+        db.givenCachedBarcode("${BARCODE}00311", issueId = 7)
+        db.givenCachedBarcode(OTHER_BARCODE, issueId = null)
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        store.markNotFound(entryId, retryAt = later)
+
+        // When
+        store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // Then
+        assertEquals(mapOf("${BARCODE}00311" to 7L, OTHER_BARCODE to null), db.cachedBarcodes())
+    }
+
+    // ── Reads are scoped to the owner ────────────────────────────────────────
+
+    @Test
+    fun testListReturnsOnlyTheOwnersEntriesInScanOrder() = runTest {
+        // Given
+        val (first, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        val (second, _) = store.insertPending(owner, OTHER_BARCODE, addedAt.plusSeconds(1), clientMutationId = null)
+        store.insertPending(stranger, BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        val entries = store.list(owner)
+
+        // Then
+        assertEquals(listOf(first.toString(), second.toString()), entries.map { it.id.value })
+    }
+
+    @Test
+    fun testFindAnotherUsersEntryReturnsNull() = runTest {
+        // Given
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        val found = store.find(stranger, entryId)
+
+        // Then
+        assertNull(found)
+    }
+
+    @Test
+    fun testDeleteRemovesOnlyTheOwnersEntry() = runTest {
+        // Given
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        val deletedByStranger = store.delete(stranger, entryId)
+        val deletedByOwner = store.delete(owner, entryId)
+
+        // Then
+        assertFalse(deletedByStranger)
+        assertTrue(deletedByOwner)
+        assertEquals(0, db.rowCount("collection_entry"))
+    }
+
+    @Test
+    fun testCountTodayCountsTheUsersScansSinceTheCutoff() = runTest {
+        // Given
+        store.insertPending(owner, BARCODE, addedAt.minusSeconds(60), clientMutationId = null)
+        store.insertPending(owner, OTHER_BARCODE, addedAt, clientMutationId = null)
+        store.insertPending(stranger, OTHER_BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        val count = store.countToday(owner, since = addedAt)
+
+        // Then
+        assertEquals(1, count)
+    }
+
+    @Test
+    fun testPingReturnsTrue() = runTest {
+        // When / Then
+        assertTrue(store.ping())
+    }
+
+    // ── The scan worker's queue ──────────────────────────────────────────────
+
+    @Test
+    fun testClaimNextDueClaimsAPendingScanOnce() = runTest {
+        // Given
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        val now = later
+
+        // When
+        val claimed = store.claimNextDue(now, maxNotFoundRetries = 3)
+        val claimedAgain = store.claimNextDue(now, maxNotFoundRetries = 3)
+
+        // Then
+        assertEquals(QueuedScan(entryId, BARCODE, 0, ComicBookCollectionEntryLifecycleState.PENDING), claimed)
+        assertNull(claimedAgain, "the claim pushes the scan out so a second worker doesn't take it")
+        assertEquals(now.plusSeconds(120), db.entryRow(entryId).nextAttemptAt)
+    }
+
+    @Test
+    fun testClaimNextDueSkipsScansNotYetDue() = runTest {
+        // Given
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        store.reschedule(entryId, retryAt = later.plusSeconds(3_600), countAttempt = false)
+
+        // When
+        val claimed = store.claimNextDue(later, maxNotFoundRetries = 3)
+
+        // Then
+        assertNull(claimed)
+    }
+
+    @Test
+    fun testClaimNextDueRetriesFailedLookupsUntilTheLimit() = runTest {
+        // Given
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        val retryAt = later
+        store.markNotFound(entryId, retryAt)
+
+        // When
+        val underLimit = store.claimNextDue(retryAt, maxNotFoundRetries = 2)
+        store.markNotFound(entryId, retryAt)
+        val atLimit = store.claimNextDue(retryAt, maxNotFoundRetries = 2)
+
+        // Then
+        assertEquals(QueuedScan(entryId, BARCODE, 1, ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED), underLimit)
+        assertNull(atLimit)
+        assertEquals(2, db.entryRow(entryId).attempts)
+    }
+
+    @Test
+    fun testRescheduleCountsAnAttemptOnlyWhenAsked() = runTest {
+        // Given
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        val retryAt = later
+
+        // When
+        store.reschedule(entryId, retryAt, countAttempt = false)
+        store.reschedule(entryId, retryAt, countAttempt = true)
+
+        // Then
+        val row = db.entryRow(entryId)
+        assertEquals(1, row.attempts)
+        assertEquals(retryAt, row.nextAttemptAt)
+        assertEquals("PENDING", row.status)
+    }
+
+    // ── markResolved ─────────────────────────────────────────────────────────
+
+    @Test
+    fun testMarkResolvedUnsortedEntryGoesToTheStack() = runTest {
+        // Given
+        val comic = Fixtures.comicBook(id = 140_000)
+        db.givenCatalogIssue(comic)
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        store.markResolved(entryId, issueId = 140_000, ownedCoverName = "Cover B")
+
+        // Then
+        val entry = store.find(owner, entryId)!!
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, entry.state)
+        assertEquals(ComicBookId(140_000), entry.comicBook?.id)
+        assertEquals("Batman #1", entry.comicBook?.displayTitle)
+        assertEquals("Cover B", entry.ownedCoverName)
+        assertEquals(1, db.entryRow(entryId).attempts)
+    }
+
+    @Test
+    fun testMarkResolvedScanFiledIntoABoxEndsUpInTheBox() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val box = containers.insert(owner, UUID.randomUUID(), "Long Box 1", ContainerKind.LONG_BOX)
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        containers.moveEntry(owner, entryId, UUID.fromString(box.id.value))
+
+        // When
+        store.markResolved(entryId, issueId = 140_000, ownedCoverName = null)
+
+        // Then
+        val entry = store.find(owner, entryId)!!
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_BOX, entry.state)
+        assertEquals(box.id, entry.containerId)
+        assertEquals("Long Box 1", entry.containerName)
+    }
+
+    @Test
+    fun testMarkResolvedScanFiledIntoAStackStaysInTheStack() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val stack = containers.insert(owner, UUID.randomUUID(), "To Read", ContainerKind.STACK)
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        containers.moveEntry(owner, entryId, UUID.fromString(stack.id.value))
+
+        // When
+        store.markResolved(entryId, issueId = 140_000, ownedCoverName = null)
+
+        // Then
+        val entry = store.find(owner, entryId)!!
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, entry.state)
+        assertEquals(ContainerId(stack.id.value), entry.containerId)
+    }
+
+    @Test
+    fun testMarkNotFoundFailsTheLookupAndSchedulesARetry() = runTest {
+        // Given
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        val retryAt = later.plusSeconds(3_600)
+
+        // When
+        store.markNotFound(entryId, retryAt)
+
+        // Then
+        assertEquals(ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED, store.find(owner, entryId)!!.state)
+        val row = db.entryRow(entryId)
+        assertEquals(1, row.attempts)
+        assertEquals(retryAt, row.nextAttemptAt)
+    }
+
+    private companion object {
+        const val BARCODE = "761941385480"
+        const val OTHER_BARCODE = "75960609558200111"
+    }
+}

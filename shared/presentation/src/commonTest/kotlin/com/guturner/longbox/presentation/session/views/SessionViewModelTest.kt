@@ -1,15 +1,13 @@
 package com.guturner.longbox.presentation.session.views
 
 import com.guturner.longbox.domain.common.ApplicationError
-import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.session.repositories.SessionRepository
+import com.guturner.longbox.presentation.MockSessionRepository
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.session.constants.SessionPhase
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -23,40 +21,8 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class SessionViewModelTest {
 
-    /**
-     * Behaves like the token-backed session repository: restoring signs in when a saved session
-     * exists, sign-in succeeds unless [signInError] is set, and every call is recorded. Set
-     * [restoreGate] to hold the startup restore in flight.
-     */
-    private class RecordingSessionRepository : SessionRepository {
-        override val isSignedIn = MutableStateFlow(false)
-        var hasSavedSession = false
-        var restoreGate: CompletableDeferred<Unit>? = null
-        var signInError: ApplicationError? = null
-        var restoreCount = 0
-        var signOutCount = 0
-        val signInIdTokens = mutableListOf<String>()
-
-        override suspend fun restoreSession(): Boolean {
-            restoreCount++
-            restoreGate?.await()
-            if (hasSavedSession) isSignedIn.value = true
-            return hasSavedSession
-        }
-        override suspend fun signInWithGoogle(idToken: String): Result<Unit> {
-            signInIdTokens += idToken
-            signInError?.let { return Result.Failure(it) }
-            isSignedIn.value = true
-            return Result.Success(Unit)
-        }
-        override suspend fun signOut() {
-            signOutCount++
-            isSignedIn.value = false
-        }
-    }
-
     private val mainDispatcher = UnconfinedTestDispatcher()
-    private val sessionRepository = RecordingSessionRepository()
+    private val sessionRepository = MockSessionRepository()
 
     @BeforeTest
     fun setup() { Dispatchers.setMain(mainDispatcher) }

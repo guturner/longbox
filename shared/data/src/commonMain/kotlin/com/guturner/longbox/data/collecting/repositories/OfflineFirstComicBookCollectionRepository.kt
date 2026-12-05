@@ -201,7 +201,7 @@ class OfflineFirstComicBookCollectionRepository(
 
                     is Result.Failure -> when (result.error) {
                         // Permanent: the server will never accept it. Drop it rather than block the queue.
-                        is ApplicationError.InvalidBarcode, ApplicationError.NotFound -> {
+                        is ApplicationError.InvalidBarcode, is ApplicationError.InvalidInput, ApplicationError.NotFound -> {
                             AppLogger.warn("Sync", "Outbox change ${change.id} dropped permanently: ${result.error}")
                             done += change.id
                         }

@@ -30,7 +30,7 @@ class ContainerService(
         clientMutationId: String? = null,
     ): Result<Container> {
         if (name.isBlank() || name.length > 100) {
-            return Result.Failure(ApplicationError.Unexpected("name must be 1-100 chars"))
+            return Result.Failure(ApplicationError.InvalidInput(NAME_LENGTH_MESSAGE))
         }
         val id = UUID.randomUUID()
         return runCatching { store.insert(userId, id, name.trim(), kind) }
@@ -47,7 +47,7 @@ class ContainerService(
         val id = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
         if (newName.isBlank() || newName.length > 100) {
-            return Result.Failure(ApplicationError.Unexpected("name must be 1-100 chars"))
+            return Result.Failure(ApplicationError.InvalidInput(NAME_LENGTH_MESSAGE))
         }
         val existing = store.find(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
         return runCatching { store.rename(userId, id, newName.trim()) }
@@ -63,7 +63,7 @@ class ContainerService(
 
     suspend fun reorderContainers(userId: UUID, containerIds: List<String>): Result<Unit> {
         val ids = containerIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
-        if (ids.size != containerIds.size) return Result.Failure(ApplicationError.Unexpected("invalid container id in list"))
+        if (ids.size != containerIds.size) return Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists."))
         return runCatching { store.reorder(userId, ids) }
             .fold(
                 onSuccess = { Result.Success(Unit) },
@@ -75,7 +75,7 @@ class ContainerService(
         val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
         val ids = entryIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
-        if (ids.size != entryIds.size) return Result.Failure(ApplicationError.Unexpected("invalid entry id in list"))
+        if (ids.size != entryIds.size) return Result.Failure(ApplicationError.InvalidInput("One of those comics no longer exists."))
         return runCatching { store.reorderEntries(userId, cId, ids) }
             .fold(
                 onSuccess = { Result.Success(Unit) },
@@ -110,13 +110,14 @@ class ContainerService(
             ?: return Result.Failure(ApplicationError.NotFound)
         val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
+        val container = store.find(userId, cId) ?: return Result.Failure(ApplicationError.NotFound)
         val entry = store.moveEntry(userId, eId, cId) ?: return Result.Failure(ApplicationError.NotFound)
         entryEvents.publish(
             ComicBookCollectionEntryEvent.MovedToContainer(
                 entryId = eId,
                 occurredAt = now(),
                 containerId = cId,
-                containerKind = entry.state.name,
+                containerKind = container.kind.name,
             ),
         )
         return Result.Success(entry)
@@ -130,3 +131,5 @@ class ContainerService(
         return Result.Success(entry)
     }
 }
+
+private const val NAME_LENGTH_MESSAGE = "Names must be 1 to 100 characters."

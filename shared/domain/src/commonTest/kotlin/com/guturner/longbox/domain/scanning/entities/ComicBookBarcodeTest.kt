@@ -99,4 +99,80 @@ class ComicBookBarcodeTest {
         // Then
         assertEquals(ComicBookBarcodeError.NON_NUMERIC, assertIs<ComicBookBarcodeParseResult.Invalid>(result).error)
     }
+
+    @Test
+    fun testParseRejectsNonNumericAddOn() {
+        // Given / When
+        val result = ComicBookBarcode.parse(upc, "0011A")
+
+        // Then
+        assertEquals(ComicBookBarcodeError.NON_NUMERIC, assertIs<ComicBookBarcodeParseResult.Invalid>(result).error)
+    }
+
+    @Test
+    fun testParseRejectsAddOnThatIsNeitherTwoNorFiveDigits() {
+        // Given / When
+        val result = ComicBookBarcode.parse(upc, "001")
+
+        // Then
+        assertEquals(ComicBookBarcodeError.INVALID_SUPPLEMENT, assertIs<ComicBookBarcodeParseResult.Invalid>(result).error)
+    }
+
+    @Test
+    fun testParseIgnoresSpacesAndDashes() {
+        // Given / When: as typed by hand from the printed digits
+        val result = ComicBookBarcode.parse("7 59606-09558 2", " 00111 ")
+
+        // Then
+        assertEquals("75960609558200111", assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode.fullBarcode)
+    }
+
+    @Test
+    fun testBlankAddOnMeansNoAddOn() {
+        // Given / When
+        val result = ComicBookBarcode.parse(upc, "  ")
+
+        // Then
+        val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode
+        assertNull(barcode.supplement)
+        assertEquals(upc, barcode.fullBarcode)
+    }
+
+    @Test
+    fun testBarcodeWithoutAddOnHasNoIssueHints() {
+        // Given / When
+        val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse(upc)).barcode
+
+        // Then: treated as Cover A, and asking for Cover A changes nothing
+        assertNull(barcode.issueNumberHint)
+        assertNull(barcode.coverVariant)
+        assertNull(barcode.printing)
+        assertTrue(barcode.isCoverA)
+        assertEquals(barcode, barcode.asCoverA())
+    }
+
+    @Test
+    fun testCoverAIsItsOwnCoverA() {
+        // Given
+        val coverA = ComicBookBarcode(upc, "00111")
+
+        // When / Then
+        assertEquals(coverA, coverA.asCoverA())
+    }
+
+    @Test
+    fun testToStringSeparatesTheAddOn() {
+        // When / Then: shown the way it's printed on the cover
+        assertEquals("759606095582 00111", ComicBookBarcode(upc, "00111").toString())
+        assertEquals(upc, ComicBookBarcode(upc, null).toString())
+    }
+
+    @Test
+    fun testCheckDigitRequiresTwelveDigits() {
+        // When / Then
+        assertTrue(ComicBookBarcode.hasValidCheckDigit(upc))
+        assertFalse(ComicBookBarcode.hasValidCheckDigit("75960609558"))
+        assertFalse(ComicBookBarcode.hasValidCheckDigit("7596060955821"))
+        assertFalse(ComicBookBarcode.hasValidCheckDigit("75960609558X"))
+    }
 }

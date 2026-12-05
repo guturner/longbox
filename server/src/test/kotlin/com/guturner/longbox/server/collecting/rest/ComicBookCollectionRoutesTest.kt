@@ -1,0 +1,318 @@
+package com.guturner.longbox.server.collecting.rest
+
+import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
+import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
+import com.guturner.longbox.contract.collecting.dtos.ComicBookDto
+import com.guturner.longbox.contract.collecting.dtos.ReleasesResponse
+import com.guturner.longbox.contract.common.API_V1
+import com.guturner.longbox.contract.common.ApplicationErrorDto
+import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
+import com.guturner.longbox.contract.scanning.dtos.ScanRequest
+import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
+import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
+import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeError
+import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
+import com.guturner.longbox.domain.sorting.entities.StoryArc
+import com.guturner.longbox.server.Fixtures
+import com.guturner.longbox.server.MockComicBookBarcodeRepository
+import com.guturner.longbox.server.MockComicBookCatalogRepository
+import com.guturner.longbox.server.MockComicBookCollectionStore
+import com.guturner.longbox.server.TestSessions
+import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
+import com.guturner.longbox.server.collecting.events.RecordingEventPublisher
+import com.guturner.longbox.server.collecting.services.CollectionService
+import com.guturner.longbox.server.jsonBody
+import com.guturner.longbox.server.jsonClient
+import com.guturner.longbox.server.longboxApi
+import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class ComicBookCollectionRoutesTest {
+
+    private val sessions = TestSessions()
+    private val store = MockComicBookCollectionStore()
+    private val catalog = MockComicBookCatalogRepository()
+    private val events = RecordingEventPublisher()
+    private val collection = CollectionService(store, ScanComicBookConsumer(store, ResolveBarcodeUseCase(MockComicBookBarcodeRepository()), events), events)
+
+    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { comicBookCollectionRoutes(collection, catalog) }
+
+    private suspend fun ApplicationTestBuilder.signedIn(googleToken: String = TestSessions.OWNER_GOOGLE_TOKEN): HttpClient =
+        jsonClient(sessions.signIn(googleToken).tokens.accessToken)
+
+    private suspend fun HttpClient.scan(code: String = "759606095582", addOn: String? = "00111") =
+        post("$API_V1/collection/scans") { jsonBody(ScanRequest(code, addOn)) }
+
+    // ── Collection ───────────────────────────────────────────────────────────
+
+    @Test
+    fun testCollectionRequiresSignIn() = testApplication {
+        // Given
+        api()
+
+        // When
+        val response = jsonClient().get("$API_V1/collection")
+
+        // Then
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun testScanIsAcceptedAsPending() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When
+        val response = client.scan()
+
+        // Then: 202 — accepted, to be looked up in the background
+        assertEquals(HttpStatusCode.Accepted, response.status)
+        val entry = response.body<ComicBookCollectionEntryDto>()
+        assertEquals("75960609558200111", entry.scannedBarcode)
+        assertEquals("PENDING", entry.state)
+    }
+
+    @Test
+    fun testInvalidBarcodeIsUnprocessable() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When
+        val response = client.scan(code = "759606095583")
+
+        // Then: the reason is safe to show the user
+        assertEquals(HttpStatusCode.UnprocessableEntity, response.status)
+        assertEquals(ApplicationErrorDto("invalid_barcode", ComicBookBarcodeError.INVALID_CHECK_DIGIT.message), response.body<ApplicationErrorDto>())
+    }
+
+    @Test
+    fun testMalformedScanBodyIsBadRequest() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When
+        val response = client.post("$API_V1/collection/scans") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"addOn": "00111"}""")
+        }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("bad_request", response.body<ApplicationErrorDto>().code)
+    }
+
+    @Test
+    fun testDailyScanLimitIsTooManyRequests() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+        store.scansToday = 2_000
+
+        // When
+        val response = client.scan()
+
+        // Then: the app is told when to try again
+        assertEquals(HttpStatusCode.TooManyRequests, response.status)
+        assertEquals(3_600L, response.body<ApplicationErrorDto>().retryAfterSeconds)
+    }
+
+    @Test
+    fun testCollectionListsOnlyYourComics() = testApplication {
+        // Given
+        api()
+        val owner = signedIn()
+        val friend = signedIn(FRIEND_GOOGLE_TOKEN)
+        owner.scan(addOn = "00111")
+        friend.scan(addOn = "00211")
+
+        // When
+        val response = owner.get("$API_V1/collection")
+
+        // Then
+        assertEquals(listOf("75960609558200111"), response.body<CollectionResponse>().entries.map { it.scannedBarcode })
+    }
+
+    @Test
+    fun testRemoveComic() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+        val entry = client.scan().body<ComicBookCollectionEntryDto>()
+
+        // When
+        val first = client.delete("$API_V1/collection/${entry.id}")
+        val second = client.delete("$API_V1/collection/${entry.id}")
+
+        // Then
+        assertEquals(HttpStatusCode.NoContent, first.status)
+        assertEquals(HttpStatusCode.NotFound, second.status)
+    }
+
+    @Test
+    fun testCannotRemoveAnotherUsersComic() = testApplication {
+        // Given
+        api()
+        val owner = signedIn()
+        val friend = signedIn(FRIEND_GOOGLE_TOKEN)
+        val friendsEntry = friend.scan().body<ComicBookCollectionEntryDto>()
+
+        // When
+        val response = owner.delete("$API_V1/collection/${friendsEntry.id}")
+
+        // Then
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertEquals(1, friend.get("$API_V1/collection").body<CollectionResponse>().entries.size)
+    }
+
+    // ── Catalog ──────────────────────────────────────────────────────────────
+
+    @Test
+    fun testComicDetail() = testApplication {
+        // Given
+        api()
+        catalog.comicBooks += Fixtures.comicBook(42)
+
+        // When
+        val response = signedIn().get("$API_V1/comics/42")
+
+        // Then
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(42L, response.body<ComicBookDto>().id)
+    }
+
+    @Test
+    fun testUnknownOrNonNumericComicIdIsNotFound() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When / Then
+        assertEquals(HttpStatusCode.NotFound, client.get("$API_V1/comics/404").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("$API_V1/comics/batman").status)
+    }
+
+    @Test
+    fun testCreatorAndStoryArcDetail() = testApplication {
+        // Given
+        api()
+        catalog.creators += ComicBookCreator(ComicBookCreatorId(4), "Scott Snyder", null, null, null, null)
+        catalog.storyArcs += StoryArc(StoryArcId(6), "The Zoo", null, null)
+        val client = signedIn()
+
+        // When
+        val creator = client.get("$API_V1/creators/4")
+        val arc = client.get("$API_V1/arcs/6")
+
+        // Then
+        assertEquals("Scott Snyder", creator.body<ComicBookCreatorDto>().name)
+        assertEquals("The Zoo", arc.body<StoryArcDto>().name)
+    }
+
+    @Test
+    fun testCatalogOfflineIsBadGateway() = testApplication {
+        // Given: Metron is unreachable from the server
+        api()
+        catalog.error = ApplicationError.Offline
+
+        // When
+        val response = signedIn().get("$API_V1/comics/42")
+
+        // Then
+        assertEquals(HttpStatusCode.BadGateway, response.status)
+        assertEquals("upstream_unavailable", response.body<ApplicationErrorDto>().code)
+    }
+
+    @Test
+    fun testUnexpectedErrorsDoNotLeakDetails() = testApplication {
+        // Given: an internal error carrying detail no client should see
+        api()
+        catalog.error = ApplicationError.Unexpected("SQLException at jdbc:postgresql://db:5432/longbox")
+
+        // When
+        val response = signedIn().get("$API_V1/comics/42")
+
+        // Then
+        assertEquals(HttpStatusCode.BadGateway, response.status)
+        assertEquals(ApplicationErrorDto("upstream_error", "Catalog error"), response.body<ApplicationErrorDto>())
+        assertFalse("postgresql" in response.bodyAsText())
+    }
+
+    // ── Releases ─────────────────────────────────────────────────────────────
+
+    @Test
+    fun testReleasesForAWeek() = testApplication {
+        // Given
+        api()
+        catalog.releases = listOf(Fixtures.comicBook(1), Fixtures.comicBook(2))
+
+        // When
+        val response = signedIn().get("$API_V1/releases?from=2024-10-06&to=2024-10-12")
+
+        // Then
+        val releases = response.body<ReleasesResponse>()
+        assertEquals("2024-10-06", releases.from)
+        assertEquals("2024-10-12", releases.to)
+        assertEquals(listOf(1L, 2L), releases.comics.map { it.id })
+        assertEquals(listOf(CalendarDate(2024, 10, 6) to CalendarDate(2024, 10, 12)), catalog.requestedRanges)
+    }
+
+    @Test
+    fun testReleasesAllowUpToTwoWeeks() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When / Then: 13 days apart is fine, 14 is one day too many
+        assertEquals(HttpStatusCode.OK, client.get("$API_V1/releases?from=2024-10-06&to=2024-10-19").status)
+        assertEquals(HttpStatusCode.BadRequest, client.get("$API_V1/releases?from=2024-10-06&to=2024-10-20").status)
+    }
+
+    @Test
+    fun testReleasesRejectBadRanges() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When / Then: missing, unreadable, or backwards dates never reach Metron
+        for (query in listOf("", "?from=2024-10-06", "?from=next-week&to=2024-10-12", "?from=2024-10-12&to=2024-10-06")) {
+            assertEquals(HttpStatusCode.BadRequest, client.get("$API_V1/releases$query").status, "\"$query\"")
+        }
+        assertTrue(catalog.requestedRanges.isEmpty())
+    }
+
+    @Test
+    fun testCatalogRateLimitIsPassedOn() = testApplication {
+        // Given
+        api()
+        catalog.error = ApplicationError.RateLimited(retryAfterSeconds = 120)
+
+        // When
+        val response = signedIn().get("$API_V1/releases?from=2024-10-06&to=2024-10-12")
+
+        // Then
+        assertEquals(HttpStatusCode.TooManyRequests, response.status)
+        assertEquals(120L, response.body<ApplicationErrorDto>().retryAfterSeconds)
+    }
+}

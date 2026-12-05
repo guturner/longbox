@@ -158,6 +158,7 @@ class LongboxApiClient(
         return when (response.status) {
             HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden -> ApplicationError.Unauthorized
             HttpStatusCode.NotFound -> ApplicationError.NotFound
+            HttpStatusCode.BadRequest -> ApplicationError.InvalidInput(body?.message ?: "The server didn't accept that request.")
             HttpStatusCode.TooManyRequests -> ApplicationError.RateLimited(body?.retryAfterSeconds)
             HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable, HttpStatusCode.GatewayTimeout -> ApplicationError.Offline
             else -> ApplicationError.Unexpected(body?.message ?: "HTTP ${response.status.value}")

@@ -42,7 +42,7 @@ class CollectionService(
             return Result.Failure(ApplicationError.RateLimited(retryAfterSeconds = 3_600))
         }
         if (clientMutationId != null && (clientMutationId.length > 64 || !clientMutationId.all { it.isLetterOrDigit() || it == '-' })) {
-            return Result.Failure(ApplicationError.Unexpected("bad clientMutationId"))
+            return Result.Failure(ApplicationError.InvalidInput("Invalid clientMutationId."))
         }
         // Keep the time it was scanned in the shop, not the time the phone got home; reject clock nonsense.
         val addedAt = scannedAtEpochMillis?.let(Instant::ofEpochMilli)
