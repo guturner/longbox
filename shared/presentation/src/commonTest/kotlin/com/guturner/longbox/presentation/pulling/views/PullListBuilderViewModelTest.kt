@@ -281,7 +281,7 @@ class PullListBuilderViewModelTest {
         val state = vm.state.value
         assertEquals(PullListBuilderStep.EXCLUSIONS, state.step)
         assertEquals(image, state.selectedPublisher)
-        assertEquals(listOf("" to PublisherId(7)), search.seriesQueries)
+        assertEquals(listOf<Pair<String, PublisherId?>>("" to PublisherId(7)), search.seriesQueries)
         assertEquals(Loadable.Ready(listOf(saga, savageDragon)), state.exclusionResults)
         assertEquals(PullListEntry.ByPublisher("Image"), state.draft)
     }
@@ -304,7 +304,7 @@ class PullListBuilderViewModelTest {
         finishTyping()
 
         // Then
-        assertEquals("sav" to PublisherId(7), search.seriesQueries.last())
+        assertEquals<Pair<String, PublisherId?>>("sav" to PublisherId(7), search.seriesQueries.last())
         assertEquals(Loadable.Ready(listOf(savageDragon)), vm.state.value.exclusionResults)
         assertEquals("sav", vm.state.value.exclusionQuery)
     }

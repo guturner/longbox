@@ -296,8 +296,8 @@ class CachedMetronCatalogTest {
         val result = catalog.findComicBookReleasesInRange(FROM, TO, setOf("Image", "Boom! Studios"))
 
         // Then
-        assertEquals(listOf("Image", "Boom! Studios"), requestParameters.map { it["publisher_name"] })
-        assertEquals(listOf("2024-10-02", "2024-10-02"), requestParameters.map { it["store_date_range_after"] })
+        assertEquals(listOf<String?>("Image", "Boom! Studios"), requestParameters.map { it["publisher_name"] })
+        assertEquals(listOf<String?>("2024-10-02", "2024-10-02"), requestParameters.map { it["store_date_range_after"] })
         val comics = result.successValue()
         assertEquals(listOf(ComicBookId(ISSUE_ID)), comics.map { it.id }) // the same issue twice is reported once
         assertEquals("Image", comics.single().publisher.name)
@@ -312,7 +312,7 @@ class CachedMetronCatalogTest {
         catalog.findComicBookReleasesInRange(FROM, TO).successValue()
 
         // Then
-        assertEquals(DEFAULT_PULL_LIST_PUBLISHERS.toList(), requestParameters.map { it["publisher_name"] })
+        assertEquals(DEFAULT_PULL_LIST_PUBLISHERS.toList<String?>(), requestParameters.map { it["publisher_name"] })
     }
 
     @Test
@@ -326,7 +326,7 @@ class CachedMetronCatalogTest {
         catalog.findComicBookReleasesInRange(FROM, TO, setOf("Image", "Oni Press"))
 
         // Then: only the publisher not seen yet goes to Metron
-        assertEquals(listOf("Oni Press"), requestParameters.map { it["publisher_name"] })
+        assertEquals(listOf<String?>("Oni Press"), requestParameters.map { it["publisher_name"] })
     }
 
     @Test

@@ -92,7 +92,7 @@ class CatalogSearchRoutesTest {
             listOf(ComicBookSeriesSummaryDto(500, "Saga (2012)", ComicBookPublisherDto(7, "Image"), 2012, 72)),
             response.body<SeriesSearchResponse>().series,
         )
-        assertEquals(listOf("" to PublisherId(7)), search.seriesQueries)
+        assertEquals(listOf<Pair<String, PublisherId?>>("" to PublisherId(7)), search.seriesQueries)
     }
 
     @Test

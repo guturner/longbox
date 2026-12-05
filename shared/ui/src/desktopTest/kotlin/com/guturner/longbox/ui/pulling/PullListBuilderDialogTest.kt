@@ -72,7 +72,7 @@ class PullListBuilderDialogTest {
 
         // Then
         onNodeWithText("Add to pull list").assertIsDisplayed()
-        assertEquals(listOf(PullListEntryKind.TITLE, "query:ima"), calls)
+        assertEquals(listOf<Any>(PullListEntryKind.TITLE, "query:ima"), calls)
     }
 
     @Test
@@ -175,15 +175,22 @@ class PullListBuilderDialogTest {
 
     @Test
     fun testIssueRangeStepPassesTypedBoundsOn() = runComposeUiTest {
-        // Given
-        setContent { PullListBuilderDialog(rangeStep, actions, onDismiss = {}) }
+        // Given: state that follows what's typed, as the view model's does
+        var state by mutableStateOf(rangeStep)
+        val typing = PullListBuilderActions(
+            onFromIssueChange = { state = state.copy(fromIssue = it) },
+            onToIssueChange = { state = state.copy(toIssue = it) },
+        )
+        setContent { PullListBuilderDialog(state, typing, onDismiss = {}) }
 
         // When
         onNodeWithText("From issue").performTextInput("1")
         onNodeWithText("To issue").performTextInput("12")
 
         // Then
-        assertEquals(listOf<Any>("from:1", "to:12"), calls)
+        assertEquals("1", state.fromIssue)
+        assertEquals("12", state.toIssue)
+        onNodeWithText("Adds: Saga (2012) (Image) · #1–#12").assertIsDisplayed()
     }
 
     @Test
