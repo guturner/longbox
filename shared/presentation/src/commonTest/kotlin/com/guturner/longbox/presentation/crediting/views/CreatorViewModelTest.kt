@@ -27,10 +27,14 @@ class CreatorViewModelTest {
     private val catalogRepository = MockComicBookCatalogRepository().apply { creators += scottSnyder }
 
     @BeforeTest
-    fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
+    fun setup() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
 
     @AfterTest
-    fun tearDown() { Dispatchers.resetMain() }
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     private fun viewModel(creatorId: ComicBookCreatorId = scottSnyder.id) =
         CreatorViewModel(creatorId, LookupComicBookCreatorInCatalogUseCase(catalogRepository))

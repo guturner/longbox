@@ -50,16 +50,16 @@ class JdbcContainerStoreTest {
 
     private val Container.uuid: UUID get() = UUID.fromString(id.value)
 
-    private suspend fun givenContainer(name: String, kind: ContainerKind = ContainerKind.LONG_BOX, userId: UUID = owner) =
-        store.insert(userId, UUID.randomUUID(), name, kind)
+    private suspend fun givenContainer(
+        name: String,
+        kind: ContainerKind = ContainerKind.LONG_BOX,
+        userId: UUID = owner,
+    ) = store.insert(userId, UUID.randomUUID(), name, kind)
 
-    private suspend fun givenPendingEntry(code: String = BARCODE): UUID =
-        entries.insertPending(owner, code, addedAt, clientMutationId = null).first
+    private suspend fun givenPendingEntry(code: String = BARCODE): UUID = entries.insertPending(owner, code, addedAt, clientMutationId = null).first
 
     private suspend fun givenResolvedEntry(code: String = BARCODE): UUID =
         givenPendingEntry(code).also { entries.markResolved(it, ISSUE_ID, ownedCoverName = null) }
-
-    // ── Containers ───────────────────────────────────────────────────────────
 
     @Test
     fun testInsertAppendsToTheEndOfTheUsersOrder() = runTest {
@@ -283,8 +283,6 @@ class JdbcContainerStoreTest {
         val entry = assertNotNull(entries.find(owner, entryId), "deleting a box keeps the comics")
         assertNull(entry.containerId)
     }
-
-    // ── Moving entries ───────────────────────────────────────────────────────
 
     @Test
     fun testMoveEntryIntoABoxFilesItInTheBox() = runTest {

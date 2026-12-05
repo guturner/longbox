@@ -8,5 +8,5 @@ data class ComicBookSeriesDto(
     val name: String,
     val sortName: String,
     val volume: Int,
-    val yearBegan: Int
+    val yearBegan: Int,
 )

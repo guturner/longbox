@@ -151,8 +151,8 @@ class KeyValueStorePullListRepositoryTest {
         assertTrue(r.isComicBookOnPullList(comic))
     }
 
-    private val week1 = CalendarDate(2026, 11, 23)  // Monday
-    private val week2 = CalendarDate(2026, 11, 30)  // Following Monday
+    private val week1 = CalendarDate(2026, 11, 23) // Monday
+    private val week2 = CalendarDate(2026, 11, 30) // Following Monday
     private val comic1 = ComicBookId(101)
     private val comic2 = ComicBookId(202)
 
@@ -220,7 +220,7 @@ class KeyValueStorePullListRepositoryTest {
     }
 
     @Test
-    fun weekChecksPersistAcrossRestart() = runTest {
+    fun testWeekChecksPersistAcrossRestart() = runTest {
         val store = InMemoryKeyValueStore()
         val r1 = repo(store)
         r1.togglePickedUp(week1, comic1)
@@ -234,13 +234,13 @@ class KeyValueStorePullListRepositoryTest {
     // — week skip tests —
 
     @Test
-    fun weekSkipsStartEmpty() = runTest {
+    fun testWeekSkipsStartEmpty() = runTest {
         val skipped = repo().observeThisWeekSkips(week1).first()
         assertTrue(skipped.isEmpty())
     }
 
     @Test
-    fun toggleSkipAddsComicId() = runTest {
+    fun testToggleSkipAddsComicId() = runTest {
         val r = repo()
         r.toggleSkipped(week1, comic1)
         val skipped = r.observeThisWeekSkips(week1).first()
@@ -248,7 +248,7 @@ class KeyValueStorePullListRepositoryTest {
     }
 
     @Test
-    fun toggleSkipRemovesIfAlreadySkipped() = runTest {
+    fun testToggleSkipRemovesIfAlreadySkipped() = runTest {
         val r = repo()
         r.toggleSkipped(week1, comic1)
         r.toggleSkipped(week1, comic1)
@@ -257,7 +257,7 @@ class KeyValueStorePullListRepositoryTest {
     }
 
     @Test
-    fun skipsAreWeekScoped() = runTest {
+    fun testSkipsAreWeekScoped() = runTest {
         val r = repo()
         r.toggleSkipped(week1, comic1)
         val week2Skips = r.observeThisWeekSkips(week2).first()
@@ -265,7 +265,7 @@ class KeyValueStorePullListRepositoryTest {
     }
 
     @Test
-    fun skipsAndChecksAreIndependent() = runTest {
+    fun testSkipsAndChecksAreIndependent() = runTest {
         val r = repo()
         r.togglePickedUp(week1, comic1)
         r.toggleSkipped(week1, comic2)
@@ -276,7 +276,7 @@ class KeyValueStorePullListRepositoryTest {
     }
 
     @Test
-    fun weekSkipsPersistAcrossRestart() = runTest {
+    fun testWeekSkipsPersistAcrossRestart() = runTest {
         val store = InMemoryKeyValueStore()
         val r1 = repo(store)
         r1.toggleSkipped(week1, comic1)
@@ -294,30 +294,30 @@ class KeyValueStorePullListRepositoryTest {
     private val nowEpochMillis: Long = CalendarDate(2026, 11, 28).epochDay * 86_400_000L
 
     // older than 8 weeks before today → should be pruned
-    private val oldWeek = CalendarDate(2026, 9, 1)   // 2026-09-01, well before 2026-10-03
+    private val oldWeek = CalendarDate(2026, 9, 1) // 2026-09-01, well before 2026-10-03
 
     @Test
-    fun oldChecksArePrunedOnLoad() = runTest {
+    fun testOldChecksArePrunedOnLoad() = runTest {
         val store = InMemoryKeyValueStore()
         // Populate old + recent checks via a "timeless" repo (nowMillis=0 → no pruning)
         val r1 = repo(store, nowMillis = { 0L })
         r1.togglePickedUp(oldWeek, comic1)
-        r1.togglePickedUp(week1,   comic2)   // week1 = 2026-11-23, recent
+        r1.togglePickedUp(week1, comic2) // week1 = 2026-11-23, recent
 
         // Reload with real clock — old week should be pruned
         val r2 = repo(store, nowMillis = { nowEpochMillis })
-        val oldChecked    = r2.observeThisWeekPickUps(oldWeek).first()
+        val oldChecked = r2.observeThisWeekPickUps(oldWeek).first()
         val recentChecked = r2.observeThisWeekPickUps(week1).first()
         assertTrue(oldChecked.isEmpty(), "Old week checks should be pruned")
         assertEquals(setOf(comic2), recentChecked)
     }
 
     @Test
-    fun oldSkipsArePrunedOnLoad() = runTest {
+    fun testOldSkipsArePrunedOnLoad() = runTest {
         val store = InMemoryKeyValueStore()
         val r1 = repo(store, nowMillis = { 0L })
         r1.toggleSkipped(oldWeek, comic1)
-        r1.toggleSkipped(week1,   comic2)
+        r1.toggleSkipped(week1, comic2)
 
         val r2 = repo(store, nowMillis = { nowEpochMillis })
         assertTrue(r2.observeThisWeekSkips(oldWeek).first().isEmpty(), "Old week skips should be pruned")
@@ -325,11 +325,11 @@ class KeyValueStorePullListRepositoryTest {
     }
 
     @Test
-    fun recentChecksAreRetainedOnLoad() = runTest {
+    fun testRecentChecksAreRetainedOnLoad() = runTest {
         val store = InMemoryKeyValueStore()
         val r1 = repo(store, nowMillis = { 0L })
         r1.togglePickedUp(week1, comic1)
-        r1.togglePickedUp(week2, comic2)   // week2 = 2026-11-30, also recent
+        r1.togglePickedUp(week2, comic2) // week2 = 2026-11-30, also recent
 
         val r2 = repo(store, nowMillis = { nowEpochMillis })
         assertEquals(setOf(comic1), r2.observeThisWeekPickUps(week1).first())
@@ -337,11 +337,11 @@ class KeyValueStorePullListRepositoryTest {
     }
 
     @Test
-    fun prunedDataIsRePersisted() = runTest {
+    fun testPrunedDataIsRePersisted() = runTest {
         val store = InMemoryKeyValueStore()
         val r1 = repo(store, nowMillis = { 0L })
         r1.togglePickedUp(oldWeek, comic1)
-        r1.togglePickedUp(week1,   comic2)
+        r1.togglePickedUp(week1, comic2)
 
         // Load with pruning — triggers re-persist of trimmed data
         repo(store, nowMillis = { nowEpochMillis })
@@ -354,7 +354,7 @@ class KeyValueStorePullListRepositoryTest {
     }
 
     @Test
-    fun noPruningWhenNowMillisIsZero() = runTest {
+    fun testNoPruningWhenNowMillisIsZero() = runTest {
         // Default nowMillis={0L} means cutoff is day 0 − 56 = negative → nothing pruned
         val store = InMemoryKeyValueStore()
         val r1 = repo(store, nowMillis = { 0L })

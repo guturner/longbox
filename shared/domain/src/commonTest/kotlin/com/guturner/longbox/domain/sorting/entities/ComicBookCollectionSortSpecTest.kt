@@ -25,15 +25,16 @@ class ComicBookCollectionSortSpecTest {
     private fun spec(vararg levels: Pair<ComicBookCollectionSortField, Boolean>) =
         ComicBookCollectionSortSpec(levels.map { (field, ascending) -> ComicBookCollectionSortLevel(field, ascending) })
 
-    private fun List<ComicBookCollectionEntry>.sortedBy(spec: ComicBookCollectionSortSpec) =
-        sortedWith(spec.comparator()!!).map { it.id.value }
+    private fun List<ComicBookCollectionEntry>.sortedBy(spec: ComicBookCollectionSortSpec) = sortedWith(spec.comparator()!!).map { it.id.value }
 
-    @Test fun testEmptySpecHasNoComparator() {
+    @Test
+    fun testEmptySpecHasNoComparator() {
         // When / Then: no user sort, so the query's own sort applies
         assertNull(ComicBookCollectionSortSpec().comparator())
     }
 
-    @Test fun testTitleSortsBySortNameIgnoringCase() {
+    @Test
+    fun testTitleSortsBySortNameIgnoringCase() {
         // Given: "x-Men" lower-cased on purpose; it must still file after "Batman"
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, xMenComicBookSeries.copy(sortName = "x-Men"), "1"), addedAtMillis = 1),
@@ -45,7 +46,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e3", "e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.TITLE to true)))
     }
 
-    @Test fun testDescendingReversesTheOrder() {
+    @Test
+    fun testDescendingReversesTheOrder() {
         // Given
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, absoluteBatmanComicBookSeries, "1"), addedAtMillis = 1),
@@ -56,7 +58,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.TITLE to false)))
     }
 
-    @Test fun testUnresolvedEntriesSortLastWhenAscending() {
+    @Test
+    fun testUnresolvedEntriesSortLastWhenAscending() {
         // Given: a scan the catalog hasn't resolved yet has no title to sort by
         val entries = listOf(
             comicBookCollectionEntry(null, addedAtMillis = 1),
@@ -67,7 +70,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.TITLE to true)))
     }
 
-    @Test fun testUnresolvedEntriesStillSortLastWhenDescending() {
+    @Test
+    fun testUnresolvedEntriesStillSortLastWhenDescending() {
         // Given
         val entries = listOf(
             comicBookCollectionEntry(null, addedAtMillis = 1),
@@ -79,7 +83,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e3", "e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.TITLE to false)))
     }
 
-    @Test fun testUndatedComicsStayLastWhenNewestFirst() {
+    @Test
+    fun testUndatedComicsStayLastWhenNewestFirst() {
         // Given
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1"), addedAtMillis = 1),
@@ -91,7 +96,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e3", "e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.RELEASE_DATE to false)))
     }
 
-    @Test fun testIssueNumbersSortNumericallyNotAlphabetically() {
+    @Test
+    fun testIssueNumbersSortNumericallyNotAlphabetically() {
         // Given
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "10"), addedAtMillis = 1),
@@ -103,7 +109,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e2", "e1", "e3"), entries.sortedBy(spec(ComicBookCollectionSortField.ISSUE_NUMBER to true)))
     }
 
-    @Test fun testLaterLevelsBreakTies() {
+    @Test
+    fun testLaterLevelsBreakTies() {
         // Given: two series, two issues each, added in scrambled order
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1"), addedAtMillis = 1),
@@ -119,7 +126,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e2", "e4", "e3", "e1"), sorted)
     }
 
-    @Test fun testWriterSortsByFirstCreditedWriter() {
+    @Test
+    fun testWriterSortsByFirstCreditedWriter() {
         // Given
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1", credits = listOf(writer(kingComicBookCreator))), addedAtMillis = 1),
@@ -131,18 +139,23 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e2", "e1", "e3"), entries.sortedBy(spec(ComicBookCollectionSortField.WRITER to true)))
     }
 
-    @Test fun testArtistSortsByFirstInteriorArtist() {
+    @Test
+    fun testArtistSortsByFirstInteriorArtist() {
         // Given
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1", credits = listOf(penciller(janinComicBookCreator))), addedAtMillis = 1),
-            comicBookCollectionEntry(comicBook(2, absoluteBatmanComicBookSeries, "1", credits = listOf(penciller(dragottaComicBookCreator))), addedAtMillis = 2),
+            comicBookCollectionEntry(
+                comicBook(2, absoluteBatmanComicBookSeries, "1", credits = listOf(penciller(dragottaComicBookCreator))),
+                addedAtMillis = 2,
+            ),
         )
 
         // When / Then: "mikel janín" < "nick dragotta"
         assertEquals(listOf("e1", "e2"), entries.sortedBy(spec(ComicBookCollectionSortField.ARTIST to true)))
     }
 
-    @Test fun testEventSortsByFirstStoryArc() {
+    @Test
+    fun testEventSortsByFirstStoryArc() {
         // Given
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1"), addedAtMillis = 1),
@@ -153,7 +166,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.EVENT to true)))
     }
 
-    @Test fun testPublisherSortsByName() {
+    @Test
+    fun testPublisherSortsByName() {
         // Given
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, xMenComicBookSeries, "1", publisher = marvelComicBookPublisher), addedAtMillis = 1),
@@ -164,7 +178,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.PUBLISHER to true)))
     }
 
-    @Test fun testCoverSortsByCoverName() {
+    @Test
+    fun testCoverSortsByCoverName() {
         // Given
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1").let { it.copy(coverA = it.coverA.copy(name = "Cover B")) }, addedAtMillis = 1),
@@ -175,7 +190,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.COVER to true)))
     }
 
-    @Test fun testReleaseDateSortsByStoreDate() {
+    @Test
+    fun testReleaseDateSortsByStoreDate() {
         // Given
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "2", storeDate = CalendarDate(2024, 11, 13)), addedAtMillis = 1),
@@ -187,7 +203,8 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e2", "e1", "e3"), entries.sortedBy(spec(ComicBookCollectionSortField.RELEASE_DATE to true)))
     }
 
-    @Test fun testCoverDateSortsByCoverDate() {
+    @Test
+    fun testCoverDateSortsByCoverDate() {
         // Given: cover dates run months ahead of release, and can disagree with them
         val entries = listOf(
             comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1").copy(coverDate = CalendarDate(2025, 1, 1)), addedAtMillis = 1),

@@ -12,5 +12,5 @@ data class CachedComicBookCollection(
     val entries: List<ComicBookCollectionEntryDto>,
     val syncedAtEpochMillis: Long,
     val creators: Map<Long, ComicBookCreatorDto> = emptyMap(),
-    @SerialName("arcs") val storyArcs: Map<Long, StoryArcDto> = emptyMap()
+    @SerialName("arcs") val storyArcs: Map<Long, StoryArcDto> = emptyMap(),
 )

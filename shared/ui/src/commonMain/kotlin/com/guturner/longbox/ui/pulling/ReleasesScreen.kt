@@ -39,7 +39,12 @@ import com.guturner.longbox.ui.components.MetronAttribution
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReleasesScreen(viewModel: ComicBookReleaseWeekViewModel, onGoHome: () -> Unit, coverSize: CoverSize, onCoverSizeChange: (CoverSize) -> Unit) {
+internal fun ReleasesScreen(
+    viewModel: ComicBookReleaseWeekViewModel,
+    onGoHome: () -> Unit,
+    coverSize: CoverSize,
+    onCoverSizeChange: (CoverSize) -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val owned by viewModel.ownedComicBookIds.collectAsStateWithLifecycle()
     var sizeMenuOpen by remember { mutableStateOf(false) }
@@ -57,8 +62,15 @@ internal fun ReleasesScreen(viewModel: ComicBookReleaseWeekViewModel, onGoHome: 
                         CoverSize.entries.forEach { size ->
                             DropdownMenuItem(
                                 text = { Text("Covers: ${size.label}") },
-                                trailingIcon = if (coverSize == size) { { Text("✓") } } else null,
-                                onClick = { sizeMenuOpen = false; onCoverSizeChange(size) },
+                                trailingIcon = if (coverSize == size) {
+                                    { Text("✓") }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    sizeMenuOpen = false
+                                    onCoverSizeChange(size)
+                                },
                             )
                         }
                     }
@@ -84,9 +96,12 @@ internal fun ReleasesScreen(viewModel: ComicBookReleaseWeekViewModel, onGoHome: 
 
             when (val comics = state.comicBooks) {
                 Loadable.Loading -> CenteredMessage("Loading…", Modifier.weight(1f))
+
                 is Loadable.Failed -> CenteredMessage(
-                    comics.message.text + "\nNew releases need the home server.", Modifier.weight(1f),
+                    comics.message.text + "\nNew releases need the home server.",
+                    Modifier.weight(1f),
                 )
+
                 is Loadable.Ready -> LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(12.dp),

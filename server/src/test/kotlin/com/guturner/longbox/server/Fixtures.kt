@@ -17,7 +17,10 @@ import java.util.UUID
 object Fixtures {
     val dcComicBookPublisher = ComicBookPublisher(PublisherId(1), "DC Comics")
 
-    fun comicBook(id: Long, variantCovers: List<ComicBookCover> = emptyList()) = ComicBook(
+    fun comicBook(
+        id: Long,
+        variantCovers: List<ComicBookCover> = emptyList(),
+    ) = ComicBook(
         id = ComicBookId(id),
         publisher = dcComicBookPublisher,
         series = ComicBookSeries(ComicBookSeriesId(1), "Batman", "Batman", 1, 2024),

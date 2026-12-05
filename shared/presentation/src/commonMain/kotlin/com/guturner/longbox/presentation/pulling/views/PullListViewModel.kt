@@ -91,8 +91,12 @@ class PullListViewModel(
         }
     }
 
-    fun previousWeek() { week.update { it.previous() } }
-    fun nextWeek() { week.update { it.next() } }
+    fun previousWeek() {
+        week.update { it.previous() }
+    }
+    fun nextWeek() {
+        week.update { it.next() }
+    }
 
     fun addPublisher(name: String) {
         viewModelScope.launch { pullListRepository.addToPullList(PullListEntry.ByPublisher(name)) }
@@ -122,7 +126,10 @@ class PullListViewModel(
      * 2. Prefix match on 12-digit main code only (covers Titan Comics and others whose Metron UPC
      *    includes the supplement but the scanner only returns the main code)
      */
-    fun checkOffByUpc(mainCode: String, addOn: String? = null): UpcScanResult {
+    fun checkOffByUpc(
+        mainCode: String,
+        addOn: String? = null,
+    ): UpcScanResult {
         val comics = (loadedComicBooks.value as? Loadable.Ready)?.value
         if (comics == null) {
             println("LONGBOX-PULL: NOT_READY — comics not loaded (state=${loadedComicBooks.value::class.simpleName})")

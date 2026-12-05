@@ -38,8 +38,6 @@ class SecurityTest {
         }
     }
 
-    // ── Authentication ───────────────────────────────────────────────────────
-
     @Test
     fun testRequestWithoutCredentialsIsUnauthorized() = testApplication {
         // Given
@@ -118,8 +116,6 @@ class SecurityTest {
         assertEquals(HttpStatusCode.Unauthorized, response.status)
     }
 
-    // ── CSRF ─────────────────────────────────────────────────────────────────
-
     @Test
     fun testCookieAuthenticatedPostWithoutCsrfHeaderIsForbidden() = testApplication {
         // Given: a cross-site form post rides along on the browser's cookie
@@ -188,8 +184,6 @@ class SecurityTest {
         // Then
         assertEquals(HttpStatusCode.OK, response.status)
     }
-
-    // ── Response headers ─────────────────────────────────────────────────────
 
     @Test
     fun testSecurityHeadersAreSentOnEveryResponse() = testApplication {

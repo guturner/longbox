@@ -30,9 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -53,7 +53,10 @@ import java.util.concurrent.Executors
 object CameraBarcodeScanner : ScannerContent {
 
     @Composable
-    override fun Content(onDetected: (mainCode: String, addOn: String?) -> Boolean, onClose: () -> Unit) {
+    override fun Content(
+        onDetected: (mainCode: String, addOn: String?) -> Boolean,
+        onClose: () -> Unit,
+    ) {
         val context = LocalContext.current
         var granted by remember {
             mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -84,16 +87,19 @@ object CameraBarcodeScanner : ScannerContent {
         DisposableEffect(lifecycleOwner) {
             val executor = Executors.newSingleThreadExecutor()
             val providerFuture = ProcessCameraProvider.getInstance(context)
-            providerFuture.addListener({
-                val provider = providerFuture.get()
-                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-                val analysis = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .build()
-                    .also { it.setAnalyzer(executor, analyzer) }
-                provider.unbindAll()
-                provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-            }, ContextCompat.getMainExecutor(context))
+            providerFuture.addListener(
+                {
+                    val provider = providerFuture.get()
+                    val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                    val analysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+                        .also { it.setAnalyzer(executor, analyzer) }
+                    provider.unbindAll()
+                    provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                },
+                ContextCompat.getMainExecutor(context),
+            )
 
             onDispose {
                 runCatching { providerFuture.get().unbindAll() }
@@ -125,8 +131,13 @@ private fun BarcodeGuideOverlay(modifier: Modifier = Modifier) {
             drawRect(dim, topLeft = Offset(0f, bottom), size = Size(size.width, size.height - bottom))
             drawRect(dim, topLeft = Offset(0f, top), size = Size(left, gH))
             drawRect(dim, topLeft = Offset(right, top), size = Size(size.width - right, gH))
-            drawRoundRect(Color.White.copy(alpha = 0.9f), topLeft = Offset(left, top), size = Size(gW, gH),
-                cornerRadius = CornerRadius(6.dp.toPx()), style = Stroke(2.dp.toPx()))
+            drawRoundRect(
+                Color.White.copy(alpha = 0.9f),
+                topLeft = Offset(left, top),
+                size = Size(gW, gH),
+                cornerRadius = CornerRadius(6.dp.toPx()),
+                style = Stroke(2.dp.toPx()),
+            )
         }
         Text(
             "Keep the full barcode in frame",
@@ -144,9 +155,7 @@ private fun BarcodeGuideOverlay(modifier: Modifier = Modifier) {
  * CameraX glue: pulls the Y plane out of each frame, turns it upright, and hands it to
  * [ComicBarcodeDecoder] and [ComicBarcodeConfirmer], which hold the actual logic.
  */
-private class ComicBarcodeAnalyzer(
-    private val onCode: (main: String, addOn: String?) -> Unit,
-) : ImageAnalysis.Analyzer {
+private class ComicBarcodeAnalyzer(private val onCode: (main: String, addOn: String?) -> Unit) : ImageAnalysis.Analyzer {
 
     private val decoder = ComicBarcodeDecoder()
     private val confirmer = ComicBarcodeConfirmer()
@@ -156,7 +165,8 @@ private class ComicBarcodeAnalyzer(
             val (bytes, width, height) = lumaUpright(image)
             val decoded = decoder.decode(bytes, width, height) ?: return
             val read = confirmer.onFrame(decoded.mainCode, decoded.addOn, System.currentTimeMillis()) ?: return
-            Log.d("LONGBOX-SCAN", "emit: code=${read.mainCode} addOn=${read.addOn} (${if (read.addOn != null) "17-digit" else "12-digit only — may not resolve in Metron"})")
+            val length = if (read.addOn != null) "17-digit" else "12-digit only — may not resolve in Metron"
+            Log.d("LONGBOX-SCAN", "emit: code=${read.mainCode} addOn=${read.addOn} ($length)")
             onCode(read.mainCode, read.addOn)
         }
     }

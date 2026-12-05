@@ -72,18 +72,22 @@ class ScanComicBookConsumer(
                     events.publish(ComicBookCollectionEntryEvent.LookupFailed(scan.entryId, now(), scan.attempts + 1, permanent))
                 }
             }
+
             is Result.Failure -> when (val error = result.error) {
                 is ApplicationError.RateLimited ->
                     store.reschedule(scan.entryId, now().plusSeconds(error.retryAfterSeconds ?: 60), countAttempt = false)
+
                 is ApplicationError.Offline ->
                     // Network/timeout: don't burn an attempt — retry once the connection is back.
                     store.reschedule(scan.entryId, now().plus(OFFLINE_RECHECK), countAttempt = false)
+
                 is ApplicationError.Unauthorized -> {
                     // Metron rejected our credentials. Defer for a long interval so we don't
                     // hammer a 401 loop, but allow recovery if the admin updates credentials.
                     log.error("Metron credentials rejected; deferring entry {} for {}h", scan.entryId, CREDENTIAL_RECHECK.toHours())
                     store.reschedule(scan.entryId, now().plus(CREDENTIAL_RECHECK), countAttempt = false)
                 }
+
                 else -> {
                     // 5xx or other unexpected errors: exponential backoff, count the attempt.
                     val backoffMinutes = min(60L, 1L shl min(scan.attempts, 6))

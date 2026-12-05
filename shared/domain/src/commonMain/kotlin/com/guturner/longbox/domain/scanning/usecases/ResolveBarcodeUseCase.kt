@@ -11,9 +11,7 @@ import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeReposit
  *  1. exact match on UPC + supplement (works for Cover A and for variants the catalog lists),
  *  2. otherwise retry as Cover A (variant digit -> 1) and pick the matching variant cover.
  */
-class ResolveBarcodeUseCase(
-    private val comicBookBarcodeRepository: ComicBookBarcodeRepository,
-) {
+class ResolveBarcodeUseCase(private val comicBookBarcodeRepository: ComicBookBarcodeRepository) {
     suspend operator fun invoke(barcode: ComicBookBarcode): Result<ResolvedBarcodeScan?> {
         val exact = comicBookBarcodeRepository.findComicBookByBarcode(barcode.fullBarcode)
         if (exact is Result.Failure) return exact
@@ -27,7 +25,10 @@ class ResolveBarcodeUseCase(
         }
     }
 
-    private fun resolved(comicBook: ComicBook, barcode: ComicBookBarcode): ResolvedBarcodeScan {
+    private fun resolved(
+        comicBook: ComicBook,
+        barcode: ComicBookBarcode,
+    ): ResolvedBarcodeScan {
         if (barcode.isCoverA) return ResolvedBarcodeScan(comicBook, ownedCoverName = null)
         val byUpc = comicBook.variantCovers.firstOrNull { it.upc == barcode.fullBarcode }
         // Fall back to catalog order: variant digit 2 is usually the first listed variant.

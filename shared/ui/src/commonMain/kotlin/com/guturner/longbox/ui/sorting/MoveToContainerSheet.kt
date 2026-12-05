@@ -25,10 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.sorting.entities.Container
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,8 +82,13 @@ fun MoveToContainerSheet(
                         isCurrent = isCurrent,
                         isFull = isFull,
                         fill = fill,
-                        onClick = if (isCurrent || isFull) null else {
-                            { onMove(comicBookCollectionEntryId, container.id); onDismiss() }
+                        onClick = if (isCurrent || isFull) {
+                            null
+                        } else {
+                            {
+                                onMove(comicBookCollectionEntryId, container.id)
+                                onDismiss()
+                            }
                         },
                     )
                 }
@@ -91,7 +96,10 @@ fun MoveToContainerSheet(
         }
         HorizontalDivider()
         TextButton(
-            onClick = { onRemoveFromContainer(comicBookCollectionEntryId); onDismiss() },
+            onClick = {
+                onRemoveFromContainer(comicBookCollectionEntryId)
+                onDismiss()
+            },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         ) { Text("Remove from container") }
         if (onCreateAndMove != null) {
@@ -137,8 +145,11 @@ private fun ContainerPickerRow(
                 container.name,
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f),
-                color = if (isCurrent || isFull) MaterialTheme.colorScheme.onSurfaceVariant
-                        else MaterialTheme.colorScheme.onSurface,
+                color = if (isCurrent || isFull) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
             )
             Text(
                 when {
@@ -147,8 +158,11 @@ private fun ContainerPickerRow(
                     else -> "${container.entryCount}"
                 },
                 style = MaterialTheme.typography.labelMedium,
-                color = if (isFull) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isFull) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
         }
         if (fill != null && fill > 0f) {

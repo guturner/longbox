@@ -65,8 +65,10 @@ fun interface EntryEventPublisher {
 }
 
 /** Combined event bus for entry and container events. */
-class AppEventBus : EntryEventPublisher, ContainerEventPublisher {
-    private val _ComicBookCollection_entryEvents = MutableSharedFlow<ComicBookCollectionEntryEvent>(
+class AppEventBus :
+    EntryEventPublisher,
+    ContainerEventPublisher {
+    private val _comicBookCollectionEntryEvents = MutableSharedFlow<ComicBookCollectionEntryEvent>(
         extraBufferCapacity = 256,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
@@ -74,11 +76,15 @@ class AppEventBus : EntryEventPublisher, ContainerEventPublisher {
         extraBufferCapacity = 256,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    val comicBookCollectionEntryEvents: SharedFlow<ComicBookCollectionEntryEvent> = _ComicBookCollection_entryEvents.asSharedFlow()
+    val comicBookCollectionEntryEvents: SharedFlow<ComicBookCollectionEntryEvent> = _comicBookCollectionEntryEvents.asSharedFlow()
     val containerEvents: SharedFlow<ContainerEvent> = _containerEvents.asSharedFlow()
 
-    override suspend fun publish(event: ComicBookCollectionEntryEvent) { _ComicBookCollection_entryEvents.emit(event) }
-    override suspend fun publish(event: ContainerEvent) { _containerEvents.emit(event) }
+    override suspend fun publish(event: ComicBookCollectionEntryEvent) {
+        _comicBookCollectionEntryEvents.emit(event)
+    }
+    override suspend fun publish(event: ContainerEvent) {
+        _containerEvents.emit(event)
+    }
 }
 
 /** Kept for backward compatibility with existing tests; prefer AppEventBus in production. */
@@ -86,5 +92,7 @@ typealias SharedFlowEntryEventBus = AppEventBus
 
 class RecordingEventPublisher : EntryEventPublisher {
     val recorded = mutableListOf<ComicBookCollectionEntryEvent>()
-    override suspend fun publish(event: ComicBookCollectionEntryEvent) { recorded += event }
+    override suspend fun publish(event: ComicBookCollectionEntryEvent) {
+        recorded += event
+    }
 }

@@ -6,5 +6,5 @@ import kotlinx.serialization.Serializable
 data class ApplicationErrorDto(
     val code: String,
     val message: String,
-    val retryAfterSeconds: Long? = null
+    val retryAfterSeconds: Long? = null,
 )

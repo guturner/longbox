@@ -9,13 +9,13 @@ plugins {
 kotlin {
     jvmToolchain(21)
 
-    androidLibrary {
+    android {
         namespace = "com.guturner.longbox.domain"
         compileSdk = 37
         minSdk = 28
     }
 
-    jvm()          // consumed by :server and :desktopApp
+    jvm() // consumed by :server and :desktopApp
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
     wasmJs { browser() }
 

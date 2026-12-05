@@ -35,10 +35,14 @@ class ContainerViewModelTest {
     private val comicBookCollectionRepository = MockComicBookCollectionRepository()
 
     @BeforeTest
-    fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
+    fun setup() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
 
     @AfterTest
-    fun tearDown() { Dispatchers.resetMain() }
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     /**
      * Builds the view model and subscribes to [ContainerViewModel.state] the way the screen does —
@@ -51,8 +55,6 @@ class ContainerViewModelTest {
     }
 
     private fun ContainerViewModel.slotIds() = state.value.slotMap.map { it?.value }
-
-    // ── Loading ──────────────────────────────────────────────────────────────
 
     @Test
     fun testInitRefreshesContainers() = runTest {
@@ -151,8 +153,6 @@ class ContainerViewModelTest {
         assertEquals(setOf("stack", "short", "long"), state.containersById.keys.map { it.value }.toSet())
     }
 
-    // ── Shelf layout ─────────────────────────────────────────────────────────
-
     @Test
     fun testWithoutSavedLayoutContainersFillSlotsInOrder() = runTest {
         // Given
@@ -232,8 +232,6 @@ class ContainerViewModelTest {
         // Then
         assertTrue(containerRepository.savedSlotMaps.isEmpty())
     }
-
-    // ── Editing containers ───────────────────────────────────────────────────
 
     @Test
     fun testCreateContainerAddsIt() = runTest {

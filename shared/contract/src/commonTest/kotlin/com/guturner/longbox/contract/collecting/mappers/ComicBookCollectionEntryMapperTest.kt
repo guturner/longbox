@@ -45,7 +45,10 @@ class ComicBookCollectionEntryMapperTest {
         variantCovers = listOf(ComicBookCover("Cover B Jim Lee Variant", null, "76194138525000121")),
         credits = listOf(
             ComicBookCreatorCredit(ComicBookCreatorRef(ComicBookCreatorId(4), "Scott Snyder"), setOf(ComicBookCreatorRole.WRITER)),
-            ComicBookCreatorCredit(ComicBookCreatorRef(ComicBookCreatorId(5), "Nick Dragotta"), setOf(ComicBookCreatorRole.ARTIST, ComicBookCreatorRole.COVER_ARTIST)),
+            ComicBookCreatorCredit(
+                ComicBookCreatorRef(ComicBookCreatorId(5), "Nick Dragotta"),
+                setOf(ComicBookCreatorRole.ARTIST, ComicBookCreatorRole.COVER_ARTIST),
+            ),
         ),
         storyArcs = listOf(StoryArcRef(StoryArcId(6), "The Zoo")),
         upc = "76194138525000111",
@@ -59,7 +62,8 @@ class ComicBookCollectionEntryMapperTest {
         coverA = ComicBookCoverDto("Cover A", null, null),
     )
 
-    @Test fun testAsComicBookCollectionEntryDto() {
+    @Test
+    fun testAsComicBookCollectionEntryDto() {
         // Given
         val entry = ComicBookCollectionEntry(
             id = ComicBookCollectionEntryId("100"),
@@ -89,7 +93,8 @@ class ComicBookCollectionEntryMapperTest {
         assertEquals("Shortbox 1", entryDto.containerName)
     }
 
-    @Test fun testAsComicBookCollectionEntryDtoWithUnresolvedEntry() {
+    @Test
+    fun testAsComicBookCollectionEntryDtoWithUnresolvedEntry() {
         // Given: a fresh scan, not yet looked up in the catalog or sorted into a container
         val entry = ComicBookCollectionEntry(
             id = ComicBookCollectionEntryId("100"),
@@ -112,7 +117,8 @@ class ComicBookCollectionEntryMapperTest {
         assertNull(entryDto.containerName)
     }
 
-    @Test fun testAsComicBookCollectionEntry() {
+    @Test
+    fun testAsComicBookCollectionEntry() {
         // Given
         val entryDto = ComicBookCollectionEntryDto(
             id = "100",
@@ -143,7 +149,8 @@ class ComicBookCollectionEntryMapperTest {
         assertFalse(entry.isQueuedOnDevice)
     }
 
-    @Test fun testAsComicBookCollectionEntryWithUnresolvedEntry() {
+    @Test
+    fun testAsComicBookCollectionEntryWithUnresolvedEntry() {
         // Given: only the required fields, as the server sends a scan still waiting on the catalog
         val entryDto = ComicBookCollectionEntryDto(
             id = "100",
@@ -165,7 +172,8 @@ class ComicBookCollectionEntryMapperTest {
         assertNull(entry.containerName)
     }
 
-    @Test fun testAsComicBookCollectionEntryMapsEveryLifecycleState() {
+    @Test
+    fun testAsComicBookCollectionEntryMapsEveryLifecycleState() {
         // Given: the parser is a hand-written `when`, so a new lifecycle state must be added there too
         for (state in ComicBookCollectionEntryLifecycleState.entries) {
             val entryDto = ComicBookCollectionEntryDto(id = "100", scannedBarcode = "76194138525000111", state = state.name, addedAtEpochMillis = 1L)
@@ -178,7 +186,8 @@ class ComicBookCollectionEntryMapperTest {
         }
     }
 
-    @Test fun testAsComicBookCollectionEntryReturnsNullForUnknownState() {
+    @Test
+    fun testAsComicBookCollectionEntryReturnsNullForUnknownState() {
         // Given: a state from a newer server this client doesn't know
         val entryDto = ComicBookCollectionEntryDto(id = "100", scannedBarcode = "76194138525000111", state = "ARCHIVED", addedAtEpochMillis = 1L)
 
@@ -189,7 +198,8 @@ class ComicBookCollectionEntryMapperTest {
         assertNull(entry)
     }
 
-    @Test fun testAsComicBookCollectionEntryStateIsCaseSensitive() {
+    @Test
+    fun testAsComicBookCollectionEntryStateIsCaseSensitive() {
         // Given
         val entryDto = ComicBookCollectionEntryDto(id = "100", scannedBarcode = "76194138525000111", state = "pending", addedAtEpochMillis = 1L)
 
@@ -200,7 +210,8 @@ class ComicBookCollectionEntryMapperTest {
         assertNull(entry)
     }
 
-    @Test fun testRoundTripPreservesEntry() {
+    @Test
+    fun testRoundTripPreservesEntry() {
         // Given
         val entry = ComicBookCollectionEntry(
             id = ComicBookCollectionEntryId("100"),
@@ -216,14 +227,15 @@ class ComicBookCollectionEntryMapperTest {
 
         // When: server → wire → client
         val roundTripped = ComicBookCollectionEntryMapper.asComicBookCollectionEntry(
-            ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(entry)
+            ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(entry),
         )
 
         // Then: nothing is lost on the wire, including the nested comic's dates, credits and story arcs
         assertEquals(entry, roundTripped)
     }
 
-    @Test fun testIsQueuedOnDeviceIsNotSentOverTheWire() {
+    @Test
+    fun testIsQueuedOnDeviceIsNotSentOverTheWire() {
         // Given: a scan still waiting in the device outbox
         val entry = ComicBookCollectionEntry(
             id = ComicBookCollectionEntryId("local-1"),
@@ -237,7 +249,7 @@ class ComicBookCollectionEntryMapperTest {
 
         // When
         val roundTripped = ComicBookCollectionEntryMapper.asComicBookCollectionEntry(
-            ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(entry)
+            ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(entry),
         )
 
         // Then: the outbox flag is device-local, so anything that came over the wire isn't queued

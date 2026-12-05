@@ -11,7 +11,7 @@ data class OwnershipCard(
     val title: String,
     val detail: String,
     val owned: Boolean,
-    val barcode: ComicBookBarcode?
+    val barcode: ComicBookBarcode?,
 )
 
 data class DuplicateScan(
@@ -24,7 +24,10 @@ data class DuplicateScan(
     val moveContainerName: String? = null,
 )
 
-data class ScanFeedback(val code: String, val message: UiMessage)
+data class ScanFeedback(
+    val code: String,
+    val message: UiMessage,
+)
 
 data class ScanState(
     val mode: ScanMode = ScanMode.ADD,
@@ -37,5 +40,5 @@ data class ScanState(
     /** All available containers to pick from in ADD mode. */
     val containers: List<Container> = emptyList(),
     /** Where scanned comics will land in ADD mode; null = no container assignment. */
-    val selectedContainerId: ContainerId? = null
+    val selectedContainerId: ContainerId? = null,
 )

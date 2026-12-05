@@ -16,9 +16,9 @@ import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
 import com.guturner.longbox.server.common.SESSION_AUTH
 import com.guturner.longbox.server.common.UserPrincipal
-import com.guturner.longbox.server.collecting.services.CollectionService
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate
@@ -36,7 +36,10 @@ import java.util.UUID
 
 val API_RATE_LIMIT = RateLimitName("api")
 
-fun Route.comicBookCollectionRoutes(collection: CollectionService, catalog: ComicBookCatalogRepository) {
+fun Route.comicBookCollectionRoutes(
+    collection: ComicBookCollectionService,
+    catalog: ComicBookCatalogRepository,
+) {
     authenticate(SESSION_AUTH) {
         rateLimit(API_RATE_LIMIT) {
             route("$API_V1/collection") {
@@ -47,7 +50,15 @@ fun Route.comicBookCollectionRoutes(collection: CollectionService, catalog: Comi
 
                 post("scans") {
                     val request = call.receive<ScanRequest>()
-                    when (val result = collection.queueAddScan(call.userId(), request.code, request.addOn, request.clientMutationId, request.scannedAtEpochMillis, request.targetContainerId)) {
+                    val result = collection.queueAddScan(
+                        userId = call.userId(),
+                        barcode = request.code,
+                        addOn = request.addOn,
+                        clientMutationId = request.clientMutationId,
+                        scannedAtEpochMillis = request.scannedAtEpochMillis,
+                        targetContainerId = request.targetContainerId,
+                    )
+                    when (result) {
                         is Result.Success -> call.respond(HttpStatusCode.Accepted, ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(result.value))
                         is Result.Failure -> call.respondError(result.error)
                     }
@@ -78,7 +89,10 @@ fun Route.comicBookCollectionRoutes(collection: CollectionService, catalog: Comi
                     val from = call.request.queryParameters["from"]?.let(CalendarDate::parse)
                     val to = call.request.queryParameters["to"]?.let(CalendarDate::parse)
                     if (from == null || to == null || to < from || to.epochDay - from.epochDay > 13) {
-                        return@get call.respond(HttpStatusCode.BadRequest, ApplicationErrorDto("bad_request", "from/to must be ISO dates at most 2 weeks apart"))
+                        return@get call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApplicationErrorDto("bad_request", "from/to must be ISO dates at most 2 weeks apart"),
+                        )
                     }
                     call.respondOutcome(catalog.findComicBookReleasesInRange(from, to)) { comics ->
                         ReleasesResponse(from.toString(), to.toString(), comics.map(ComicBookMapper::asComicBookDto))
@@ -91,22 +105,31 @@ fun Route.comicBookCollectionRoutes(collection: CollectionService, catalog: Comi
 
 fun ApplicationCall.userId(): UUID = principal<UserPrincipal>()!!.userId
 
-suspend inline fun <T, reified R : Any> ApplicationCall.respondOutcome(outcome: Result<T>, map: (T) -> R) =
-    when (outcome) {
-        is Result.Success -> respond(map(outcome.value))
-        is Result.Failure -> respondError(outcome.error)
-    }
+suspend inline fun <T, reified R : Any> ApplicationCall.respondOutcome(
+    outcome: Result<T>,
+    map: (T) -> R,
+) = when (outcome) {
+    is Result.Success -> respond(map(outcome.value))
+    is Result.Failure -> respondError(outcome.error)
+}
 
 suspend fun ApplicationCall.respondError(error: ApplicationError) {
     val (status, body) = when (error) {
         is ApplicationError.InvalidBarcode -> HttpStatusCode.UnprocessableEntity to ApplicationErrorDto("invalid_barcode", error.reason.message)
+
         ApplicationError.NotFound -> HttpStatusCode.NotFound to ApplicationErrorDto("not_found", "Not found")
+
         ApplicationError.Unauthorized -> HttpStatusCode.Unauthorized to ApplicationErrorDto("unauthorized", "Please sign in")
-        is ApplicationError.RateLimited -> HttpStatusCode.TooManyRequests to
-            ApplicationErrorDto("rate_limited", "Catalog is busy, try again shortly", error.retryAfterSeconds)
+
+        is ApplicationError.RateLimited ->
+            HttpStatusCode.TooManyRequests to
+                ApplicationErrorDto("rate_limited", "Catalog is busy, try again shortly", error.retryAfterSeconds)
+
         ApplicationError.Offline -> HttpStatusCode.BadGateway to ApplicationErrorDto("upstream_unavailable", "Catalog is unreachable")
+
         // Our own validation messages, written for the user; nothing internal.
         is ApplicationError.InvalidInput -> HttpStatusCode.BadRequest to ApplicationErrorDto("bad_request", error.message)
+
         // Never echo internal detail to clients (OWASP Error Handling Cheat Sheet).
         is ApplicationError.Unexpected -> HttpStatusCode.BadGateway to ApplicationErrorDto("upstream_error", "Catalog error")
     }

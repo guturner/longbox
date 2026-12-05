@@ -16,7 +16,10 @@ data class MetronPage<T>(
 )
 
 @Serializable
-data class MetronGeneric(val id: Long, val name: String)
+data class MetronGeneric(
+    val id: Long,
+    val name: String,
+)
 
 @Serializable
 data class MetronBasicSeries(

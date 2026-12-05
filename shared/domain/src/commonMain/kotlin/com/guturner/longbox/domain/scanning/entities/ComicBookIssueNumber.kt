@@ -34,6 +34,7 @@ data class ComicBookIssueNumber(val raw: String) : Comparable<ComicBookIssueNumb
             val token = number.find(raw)?.groupValues?.get(1)?.replace(" ", "") ?: return null
             return when {
                 token == "½" -> 0.5
+
                 token.endsWith("1/2") -> {
                     val whole = token.removeSuffix("1/2")
                     when (whole) {
@@ -42,6 +43,7 @@ data class ComicBookIssueNumber(val raw: String) : Comparable<ComicBookIssueNumb
                         else -> whole.toDoubleOrNull()?.let { if (it < 0) it - 0.5 else it + 0.5 }
                     }
                 }
+
                 else -> token.toDoubleOrNull()
             }
         }

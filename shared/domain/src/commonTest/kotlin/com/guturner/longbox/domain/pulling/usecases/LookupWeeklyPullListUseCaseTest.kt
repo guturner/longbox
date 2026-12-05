@@ -7,14 +7,14 @@ import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
-import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.sorting.entities.StoryArc
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
+import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
+import com.guturner.longbox.domain.sorting.entities.StoryArc
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,7 +33,10 @@ class LookupWeeklyPullListUseCaseTest {
     private val week = ComicBookReleaseWeek.containing(CalendarDate(2024, 10, 2))
 
     private fun mockComicBookCatalogRepository(comics: List<ComicBook>): ComicBookCatalogRepository = object : ComicBookCatalogRepository {
-        override suspend fun findComicBookReleasesInRange(from: CalendarDate, to: CalendarDate) = Result.Success(comics)
+        override suspend fun findComicBookReleasesInRange(
+            from: CalendarDate,
+            to: CalendarDate,
+        ) = Result.Success(comics)
         override suspend fun findComicBookById(id: ComicBookId) = Result.Success(comics.first { it.id == id })
         override suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator> = error("not needed")
         override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> = error("not needed")
@@ -46,7 +49,7 @@ class LookupWeeklyPullListUseCaseTest {
         // Given
         val mockLookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
             mockComicBookCatalogRepository(listOf(dcComic, marvelComic, dynamiteComic, imageComic)),
-            clock
+            clock,
         )
 
         // When
@@ -67,7 +70,7 @@ class LookupWeeklyPullListUseCaseTest {
         // Given
         val mockLookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
             mockComicBookCatalogRepository(listOf(dcComic, marvelComic, imageComic)),
-            clock
+            clock,
         )
 
         // When
@@ -83,7 +86,7 @@ class LookupWeeklyPullListUseCaseTest {
         // Given
         val mockLookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
             mockComicBookCatalogRepository(listOf(dcComic, marvelComic, dynamiteComic)),
-            clock
+            clock,
         )
 
         // When
@@ -125,8 +128,8 @@ class LookupWeeklyPullListUseCaseTest {
         val result = ComicBookReleaseWeek.containing(wednesday)
 
         // Then
-        assertEquals(CalendarDate(2024, 9, 29), result.start)  // Sunday
-        assertEquals(CalendarDate(2024, 10, 5), result.end)    // Saturday
+        assertEquals(CalendarDate(2024, 9, 29), result.start) // Sunday
+        assertEquals(CalendarDate(2024, 10, 5), result.end) // Saturday
         assertEquals(wednesday, result.wednesday)
     }
 

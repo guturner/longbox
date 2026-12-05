@@ -8,7 +8,7 @@ plugins {
 kotlin {
     jvmToolchain(21)
 
-    androidLibrary {
+    android {
         namespace = "com.guturner.longbox.presentation"
         compileSdk = 37
         minSdk = 28

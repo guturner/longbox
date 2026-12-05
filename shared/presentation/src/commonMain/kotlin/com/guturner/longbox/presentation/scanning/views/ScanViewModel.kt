@@ -49,8 +49,10 @@ class ScanViewModel(
 
     private val lastHandled = mutableMapOf<String, Long>()
     private var inFlight: String? = null
+
     /** Codes successfully processed in this scanner session; silently rejected if scanned again. */
     private val sessionCodes = mutableSetOf<String>()
+
     /**
      * Set once the user picks a target, including "no container". Until then the target is chosen
      * automatically as containers load; after it, container refreshes never override the choice.
@@ -83,7 +85,10 @@ class ScanViewModel(
     }
 
     /** Returns true if the detection was accepted (the UI uses this to vibrate / beep). */
-    fun onDetected(mainCode: String, addOn: String?): Boolean {
+    fun onDetected(
+        mainCode: String,
+        addOn: String?,
+    ): Boolean {
         val key = mainCode + (addOn ?: "")
         // Session de-dup: in ADD mode, block re-scanning a code that was already successfully
         // added this session (prevents duplicate pending entries while offline). CHECK mode
@@ -127,6 +132,7 @@ class ScanViewModel(
                     val where = if (result.value.isQueuedOnDevice) "saved on this device until you're home" else "looking it up…"
                     ScanFeedback(key, UiMessage("Added another copy — $where", isError = false))
                 }
+
                 is Result.Failure -> ScanFeedback(key, result.error.toUiMessage())
             }
             mutableState.update { it.copy(recent = (listOf(feedback) + it.recent).take(MAX_RECENT)) }
@@ -143,7 +149,11 @@ class ScanViewModel(
         viewModelScope.launch { containerRepository.moveComicBookCollectionEntryToContainer(entryId, containerId) }
     }
 
-    private suspend fun add(key: String, mainCode: String, addOn: String?) {
+    private suspend fun add(
+        key: String,
+        mainCode: String,
+        addOn: String?,
+    ) {
         val containerId = mutableState.value.selectedContainerId
         println("LONGBOX-SCAN add: code=$key container=${containerId?.value}")
         val ownership = checkOwnershipUseCase(mainCode, addOn)
@@ -156,14 +166,15 @@ class ScanViewModel(
             val containerName = movable?.let { mutableState.value.containers.find { c -> c.id == containerId }?.name }
             println("LONGBOX-SCAN duplicate: movable=${movable?.id?.value} targetContainer=${containerId?.value}")
             mutableState.update {
-                it.copy(duplicatePending = DuplicateScan(
-                    displayTitle = comic?.displayTitle ?: formatCode(key),
-                    copyCount = copyCount,
-                    mainCode = mainCode,
-                    addOn = addOn,
-                    moveComicBookCollectionEntryId = movable?.id,
-                    moveContainerName = containerName,
-                )
+                it.copy(
+                    duplicatePending = DuplicateScan(
+                        displayTitle = comic?.displayTitle ?: formatCode(key),
+                        copyCount = copyCount,
+                        mainCode = mainCode,
+                        addOn = addOn,
+                        moveComicBookCollectionEntryId = movable?.id,
+                        moveContainerName = containerName,
+                    ),
                 )
             }
             return
@@ -175,6 +186,7 @@ class ScanViewModel(
                 val where = if (result.value.isQueuedOnDevice) "saved on this device until you're home" else "looking it up…"
                 ScanFeedback(key, UiMessage("Added ${formatCode(key)} — $where", isError = false))
             }
+
             is Result.Failure -> {
                 lastHandled.remove(key) // let the user retry immediately
                 ScanFeedback(key, result.error.toUiMessage())
@@ -183,37 +195,50 @@ class ScanViewModel(
         mutableState.update { it.copy(recent = (listOf(feedback) + it.recent).take(MAX_RECENT)) }
     }
 
-    private suspend fun check(key: String, mainCode: String, addOn: String?) {
+    private suspend fun check(
+        key: String,
+        mainCode: String,
+        addOn: String?,
+    ) {
         val card = when (val result = checkOwnershipUseCase(mainCode, addOn)) {
             is ComicBookOwnership.Owned -> {
                 val comic = result.copies.firstNotNullOfOrNull { it.comicBook }
                 OwnershipCard(
                     title = "You own this",
                     detail = (comic?.displayTitle ?: formatCode(key)) +
-                            if ((result.copies.firstOrNull()?.copyCount
-                                    ?: 1) > 1
-                            ) " · ${result.copies.first().copyCount} copies" else "",
+                        if ((
+                                result.copies.firstOrNull()?.copyCount
+                                    ?: 1
+                                ) > 1
+                        ) {
+                            " · ${result.copies.first().copyCount} copies"
+                        } else {
+                            ""
+                        },
                     owned = true,
                     barcode = null,
                 )
             }
+
             is ComicBookOwnership.OwnIssueDifferentCover -> {
                 val comic = result.copies.firstNotNullOfOrNull { it.comicBook }
                 val issue = comic?.displayTitle ?: "issue #${result.barcode.issueNumberHint}"
                 OwnershipCard(
                     title = "You own a different cover",
                     detail = "You have $issue, but not this cover/printing " +
-                            "(cover ${result.barcode.coverVariant}, printing ${result.barcode.printing}).",
+                        "(cover ${result.barcode.coverVariant}, printing ${result.barcode.printing}).",
                     owned = false,
                     barcode = result.barcode,
                 )
             }
+
             is ComicBookOwnership.NotOwned -> OwnershipCard(
                 title = "Not in your library",
                 detail = result.barcode.issueNumberHint?.let { "Issue #$it · cover ${result.barcode.coverVariant}" } ?: formatCode(key),
                 owned = false,
                 barcode = result.barcode,
             )
+
             is ComicBookOwnership.Invalid -> {
                 lastHandled.remove(key)
                 OwnershipCard("Couldn't read that", result.error.message, owned = false, barcode = null)
@@ -222,8 +247,7 @@ class ScanViewModel(
         mutableState.update { it.copy(ownership = card) }
     }
 
-    private fun formatCode(code: String) =
-        if (code.length == 17) "${code.take(12)} ${code.drop(12)}" else code
+    private fun formatCode(code: String) = if (code.length == 17) "${code.take(12)} ${code.drop(12)}" else code
 
     private companion object {
         const val REPEAT_WINDOW_MS = 4_000L

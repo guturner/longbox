@@ -30,19 +30,28 @@ class ImageProxyRoutesTest {
 
     /** Every request the proxy made to the image CDN. */
     private val upstreamRequests = mutableListOf<HttpRequestData>()
+
     /** What the CDN answers; a small JPEG by default. */
     private var cdn: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { image(JPEG_BYTES) }
-    private val cdnClient = HttpClient(MockEngine { request -> upstreamRequests += request; cdn(this, request) })
+    private val cdnClient = HttpClient(
+        MockEngine { request ->
+            upstreamRequests += request
+            cdn(this, request)
+        },
+    )
 
     private fun ApplicationTestBuilder.api() =
         longboxApi(sessions.tokens) { imageProxyRoutes(cdnClient, allowedHosts = setOf("static.metron.cloud", "metron.cloud")) }
 
-    private fun MockRequestHandleScope.image(bytes: ByteArray, type: String = "image/jpeg", extraHeaders: Map<String, String> = emptyMap()) =
-        respond(
-            content = bytes,
-            status = HttpStatusCode.OK,
-            headers = headersOf(*(mapOf(HttpHeaders.ContentType to type) + extraHeaders).map { (k, v) -> k to listOf(v) }.toTypedArray()),
-        )
+    private fun MockRequestHandleScope.image(
+        bytes: ByteArray,
+        type: String = "image/jpeg",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ) = respond(
+        content = bytes,
+        status = HttpStatusCode.OK,
+        headers = headersOf(*(mapOf(HttpHeaders.ContentType to type) + extraHeaders).map { (k, v) -> k to listOf(v) }.toTypedArray()),
+    )
 
     private suspend fun ApplicationTestBuilder.fetch(src: String?) =
         jsonClient(sessions.signIn().tokens.accessToken).get("$API_V1/image") { if (src != null) parameter("src", src) }

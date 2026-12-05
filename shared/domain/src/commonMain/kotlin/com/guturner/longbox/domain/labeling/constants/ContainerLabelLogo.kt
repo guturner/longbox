@@ -6,5 +6,5 @@ enum class ContainerLabelLogo {
     DC,
     DYNAMITE,
     MARVEL,
-    TITAN_BOOKS
+    TITAN_BOOKS,
 }

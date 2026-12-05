@@ -15,12 +15,10 @@ kotlin {
     }
 
     sourceSets {
-        val wasmJsMain by getting {
-            dependencies {
-                implementation(project(":shared:ui"))
-                implementation(compose.ui)
-                implementation(libs.ktor.client.js)
-            }
+        wasmJsMain.dependencies {
+            implementation(project(":shared:ui"))
+            implementation(libs.compose.ui)
+            implementation(libs.ktor.client.js)
         }
     }
 }

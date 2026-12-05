@@ -1,26 +1,26 @@
 package com.guturner.longbox.data.collecting.repositories
 
-import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
+import com.guturner.longbox.contract.collecting.mappers.ComicBookCollectionEntryMapper
+import com.guturner.longbox.contract.common.API_V1
+import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
 import com.guturner.longbox.contract.scanning.dtos.ScanRequest
 import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
-import com.guturner.longbox.contract.collecting.mappers.ComicBookCollectionEntryMapper
-import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
 import com.guturner.longbox.data.collecting.entities.CachedComicBookCollection
-import com.guturner.longbox.data.common.stores.KeyValueStore
-import com.guturner.longbox.data.common.constants.LocalStoreKeys
 import com.guturner.longbox.data.common.clients.LongboxApiClient
+import com.guturner.longbox.data.common.constants.LocalStoreKeys
+import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.data.session.entities.PendingChange
 import com.guturner.longbox.data.session.entities.PendingChangeOutbox
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
-import com.guturner.longbox.domain.common.ContainerId
-import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
-import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import io.ktor.client.request.setBody
@@ -57,7 +57,8 @@ class OfflineFirstComicBookCollectionRepository(
     private val store: KeyValueStore,
     private val scope: CoroutineScope,
     private val nowMillis: () -> Long,
-) : ComicBookCollectionRepository, SyncRepository {
+) : ComicBookCollectionRepository,
+    SyncRepository {
 
     private val json = apiClient.json
     private val comicBookCollectionCache = MutableStateFlow<CachedComicBookCollection?>(null)
@@ -66,8 +67,8 @@ class OfflineFirstComicBookCollectionRepository(
         SyncState(
             isServerReachable = false,
             pendingChanges = 0,
-            lastSyncedAtEpochMillis = null
-        )
+            lastSyncedAtEpochMillis = null,
+        ),
     )
     private val serverSyncMutex = Mutex()
     private val pendingChangeOutboxMutex = Mutex()
@@ -86,13 +87,15 @@ class OfflineFirstComicBookCollectionRepository(
             pendingChangeOutbox.value = store.read(LocalStoreKeys.OUTBOX)?.let {
                 runCatching {
                     json.decodeFromString(PendingChangeOutbox.serializer(), it)
-                }.getOrNull() } ?: PendingChangeOutbox()
+                }.getOrNull()
+            } ?: PendingChangeOutbox()
 
             serverSyncState.update {
                 it.copy(
                     pendingChanges = pendingChangeOutbox.value.changes.size,
-                    lastSyncedAtEpochMillis = comicBookCollectionCache.value?.syncedAtEpochMillis
-                ) }
+                    lastSyncedAtEpochMillis = comicBookCollectionCache.value?.syncedAtEpochMillis,
+                )
+            }
 
             loaded.complete(Unit)
 
@@ -104,11 +107,13 @@ class OfflineFirstComicBookCollectionRepository(
             while (true) {
                 val hasPending = comicBookCollectionCache.value?.entries?.any { it.state == "PENDING" } == true
 
-                delay(when {
-                    !serverSyncState.value.isServerReachable -> OFFLINE_PROBE_INTERVAL_MS
-                    hasPending || pendingChangeOutbox.value.changes.isNotEmpty() -> PENDING_POLL_INTERVAL_MS
-                    else -> ONLINE_INTERVAL_MS
-                })
+                delay(
+                    when {
+                        !serverSyncState.value.isServerReachable -> OFFLINE_PROBE_INTERVAL_MS
+                        hasPending || pendingChangeOutbox.value.changes.isNotEmpty() -> PENDING_POLL_INTERVAL_MS
+                        else -> ONLINE_INTERVAL_MS
+                    },
+                )
 
                 if (!serverSyncState.value.isServerReachable || pendingChangeOutbox.value.changes.isNotEmpty() || hasPending) {
                     syncNow()
@@ -122,7 +127,10 @@ class OfflineFirstComicBookCollectionRepository(
 
     override suspend fun refreshComicBookCollection(): Result<Unit> = syncNow()
 
-    override suspend fun queueComicBookScan(barcode: ComicBookBarcode, targetContainerId: ContainerId?): Result<ComicBookCollectionEntry> {
+    override suspend fun queueComicBookScan(
+        barcode: ComicBookBarcode,
+        targetContainerId: ContainerId?,
+    ): Result<ComicBookCollectionEntry> {
         loaded.await()
 
         AppLogger.info("Scan", "Queuing scan: ${barcode.fullBarcode}${targetContainerId?.let { " → container ${it.value}" } ?: ""}")
@@ -167,7 +175,7 @@ class OfflineFirstComicBookCollectionRepository(
 
         serverSyncState.update {
             it.copy(
-                isSyncing = true
+                isSyncing = true,
             )
         }
 
@@ -175,7 +183,7 @@ class OfflineFirstComicBookCollectionRepository(
             if (!apiClient.isServerReachable()) {
                 serverSyncState.update {
                     it.copy(
-                        isServerReachable = false
+                        isServerReachable = false,
                     )
                 }
 
@@ -186,7 +194,7 @@ class OfflineFirstComicBookCollectionRepository(
 
             serverSyncState.update {
                 it.copy(
-                    isServerReachable = true
+                    isServerReachable = true,
                 )
             }
 
@@ -207,7 +215,11 @@ class OfflineFirstComicBookCollectionRepository(
                         }
 
                         // Transient (connection dropped, signed out, throttled): stop, keep order, retry later.
-                        else -> { AppLogger.warn("Sync", "Outbox replay stopped: ${result.error}"); stoppedWith = result; break }
+                        else -> {
+                            AppLogger.warn("Sync", "Outbox replay stopped: ${result.error}")
+                            stoppedWith = result
+                            break
+                        }
                     }
                 }
             }
@@ -292,8 +304,8 @@ class OfflineFirstComicBookCollectionRepository(
                         change.addOn,
                         clientMutationId = change.id,
                         scannedAtEpochMillis = change.createdAtEpochMillis,
-                        targetContainerId = change.targetContainerId
-                    )
+                        targetContainerId = change.targetContainerId,
+                    ),
                 )
             }
             if (scanResult is Result.Failure) return scanResult
@@ -312,10 +324,14 @@ class OfflineFirstComicBookCollectionRepository(
         // in the collection outbox. Skip them so the when is exhaustive.
         is PendingChange.CreateContainer,
         is PendingChange.MoveToContainer,
-        is PendingChange.RemoveFromContainer -> Result.Success(Unit)
+        is PendingChange.RemoveFromContainer,
+        -> Result.Success(Unit)
     }
 
-    private fun merge(cached: CachedComicBookCollection?, queued: PendingChangeOutbox): List<ComicBookCollectionEntry> {
+    private fun merge(
+        cached: CachedComicBookCollection?,
+        queued: PendingChangeOutbox,
+    ): List<ComicBookCollectionEntry> {
         val removed = queued.changes.filterIsInstance<PendingChange.RemoveComicBookCollectionEntry>().map { it.entryId }.toSet()
         val server = cached?.entries.orEmpty().filter { it.id !in removed }
             .mapNotNull(ComicBookCollectionEntryMapper::asComicBookCollectionEntry).toMutableList()

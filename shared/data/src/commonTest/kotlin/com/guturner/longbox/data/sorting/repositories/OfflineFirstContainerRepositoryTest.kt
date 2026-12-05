@@ -49,10 +49,13 @@ class OfflineFirstContainerRepositoryTest {
     private var serverContainers = listOf(container("a", sortOrder = 1, createdAt = 1), container("b", sortOrder = 2, createdAt = 2))
     private var online = true
     private val layoutRequests = mutableListOf<UpdateContainerLayoutRequest>()
+
     /** When set, the server answers layout saves with this status instead of saving. */
     private var layoutFailure: HttpStatusCode? = null
+
     /** When set, the server answers layout saves with 200 and a body that isn't a container list. */
     private var garbleLayoutResponse = false
+
     /** When set, the next layout save reaches the server, completes [layoutArrived] and waits for [releaseLayout]. */
     private var holdNextLayout = false
     private val layoutArrived = CompletableDeferred<Unit>()
@@ -272,7 +275,9 @@ class OfflineFirstContainerRepositoryTest {
         val third = launch { repo.updateContainerSlotMap(listOf("a", null, "b")) }
         testScheduler.runCurrent()
         releaseLayout.complete(Unit)
-        first.join(); second.join(); third.join()
+        first.join()
+        second.join()
+        third.join()
 
         // Then: the replaced second move is never sent, and the server ends on the last one
         assertEquals(
@@ -314,7 +319,11 @@ class OfflineFirstContainerRepositoryTest {
     @Test
     fun testADeletedContainerLeavesItsSlotEmpty() = runTest {
         // Given
-        serverContainers = listOf(container("a", sortOrder = 1, createdAt = 1), container("b", sortOrder = 2, createdAt = 2), container("c", sortOrder = 3, createdAt = 3))
+        serverContainers = listOf(
+            container("a", sortOrder = 1, createdAt = 1),
+            container("b", sortOrder = 2, createdAt = 2),
+            container("c", sortOrder = 3, createdAt = 3),
+        )
         val repo = newRepo()
         repo.refreshContainers()
 
@@ -374,13 +383,14 @@ class OfflineFirstContainerRepositoryTest {
         assertNull(store.read(LocalStoreKeys.LEGACY_SLOT_MAP))
     }
 
-    // ── Fake server ──────────────────────────────────────────────────────────
-
     private suspend fun InMemoryKeyValueStore.pending() =
         read(LocalStoreKeys.PENDING_SHELF_LAYOUT)?.let { json.decodeFromString(PendingShelfLayout.serializer(), it) }
 
-    private fun container(id: String, sortOrder: Int, createdAt: Long) =
-        ContainerDto(id = id, name = id.uppercase(), kind = "LONG_BOX", entryCount = 0, createdAtEpochMillis = createdAt, sortOrder = sortOrder)
+    private fun container(
+        id: String,
+        sortOrder: Int,
+        createdAt: Long,
+    ) = ContainerDto(id = id, name = id.uppercase(), kind = "LONG_BOX", entryCount = 0, createdAtEpochMillis = createdAt, sortOrder = sortOrder)
 
     private suspend fun MockRequestHandleScope.server(request: HttpRequestData): HttpResponseData {
         check(online) { "unreachable" }
@@ -392,8 +402,12 @@ class OfflineFirstContainerRepositoryTest {
                 val body = json.decodeFromString(CreateContainerRequest.serializer(), (request.body as TextContent).text)
                 val taken = serverContainers.map { it.sortOrder }.toSet()
                 val created = ContainerDto(
-                    id = body.name.lowercase(), name = body.name, kind = body.kind, entryCount = 0,
-                    createdAtEpochMillis = serverContainers.size + 1L, sortOrder = generateSequence(1) { it + 1 }.first { it !in taken },
+                    id = body.name.lowercase(),
+                    name = body.name,
+                    kind = body.kind,
+                    entryCount = 0,
+                    createdAtEpochMillis = serverContainers.size + 1L,
+                    sortOrder = generateSequence(1) { it + 1 }.first { it !in taken },
                 )
                 serverContainers = serverContainers + created
                 respond(json.encodeToString(ContainerDto.serializer(), created), HttpStatusCode.Created, jsonHeaders)

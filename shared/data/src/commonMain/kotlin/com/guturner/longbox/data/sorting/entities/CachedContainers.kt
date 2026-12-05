@@ -7,5 +7,5 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class CachedContainers(
     val containers: List<ContainerDto>,
-    val syncedAtEpochMillis: Long
+    val syncedAtEpochMillis: Long,
 )

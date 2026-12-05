@@ -33,8 +33,6 @@ class TokenServiceTest {
 
     private fun sha256(token: String) = MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
 
-    // ── Signing in ───────────────────────────────────────────────────────────
-
     @Test
     fun testSignInIssuesAccessAndRefreshTokens() = runTest {
         // When
@@ -127,8 +125,6 @@ class TokenServiceTest {
         assertTrue(store.tokens.isEmpty())
     }
 
-    // ── Authenticating requests ──────────────────────────────────────────────
-
     @Test
     fun testAccessTokenAuthenticatesItsUser() = runTest {
         // Given
@@ -170,8 +166,6 @@ class TokenServiceTest {
         assertNull(service.authenticate("not-a-real-token"))
         assertNull(service.authenticate("a".repeat(129)), "Oversized tokens are refused before hashing or a database lookup")
     }
-
-    // ── Refreshing ───────────────────────────────────────────────────────────
 
     @Test
     fun testRefreshIssuesNewPairInTheSameFamily() = runTest {
@@ -255,8 +249,6 @@ class TokenServiceTest {
         assertNull(service.refresh("not-a-real-token"))
         assertTrue(store.revokedFamilies.isEmpty())
     }
-
-    // ── Signing out ──────────────────────────────────────────────────────────
 
     @Test
     fun testSignOutRevokesBothTokens() = runTest {

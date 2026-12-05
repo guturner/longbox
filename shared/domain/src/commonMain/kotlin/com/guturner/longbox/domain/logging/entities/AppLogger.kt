@@ -17,12 +17,28 @@ object AppLogger {
     private val _logEntryFlow = MutableStateFlow<List<AppLoggerEntry>>(emptyList())
     val logEntryFlow: StateFlow<List<AppLoggerEntry>> = _logEntryFlow.asStateFlow()
 
-    fun debug(tag: String, message: String) = append('D', tag, message)
-    fun info(tag: String, message: String) = append('I', tag, message)
-    fun warn(tag: String, message: String) = append('W', tag, message)
-    fun error(tag: String, message: String) = append('E', tag, message)
+    fun debug(
+        tag: String,
+        message: String,
+    ) = append('D', tag, message)
+    fun info(
+        tag: String,
+        message: String,
+    ) = append('I', tag, message)
+    fun warn(
+        tag: String,
+        message: String,
+    ) = append('W', tag, message)
+    fun error(
+        tag: String,
+        message: String,
+    ) = append('E', tag, message)
 
-    private fun append(logLevel: Char, tag: String, message: String) {
+    private fun append(
+        logLevel: Char,
+        tag: String,
+        message: String,
+    ) {
         val entry = AppLoggerEntry(nowMillis(), logLevel, tag, message)
         _logEntryFlow.update { current ->
             if (current.size >= MAX_LOG_ENTRIES) current.drop(1) + entry else current + entry

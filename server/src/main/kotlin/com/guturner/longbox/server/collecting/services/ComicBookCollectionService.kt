@@ -5,17 +5,17 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
-import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
+import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
 /** Application service for the collection. Re-validates every barcode: never trust the client. */
-class CollectionService(
+class ComicBookCollectionService(
     private val store: ComicBookCollectionStore,
     private val worker: ScanComicBookConsumer,
     private val events: EntryEventPublisher,
@@ -66,12 +66,17 @@ class CollectionService(
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.Unexpected("insert failed"))
     }
 
-    suspend fun remove(userId: UUID, entryId: String): Result<Unit> {
+    suspend fun remove(
+        userId: UUID,
+        entryId: String,
+    ): Result<Unit> {
         val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
         return if (store.delete(userId, id)) {
             events.publish(ComicBookCollectionEntryEvent.Removed(id, now()))
             Result.Success(Unit)
-        } else Result.Failure(ApplicationError.NotFound)
+        } else {
+            Result.Failure(ApplicationError.NotFound)
+        }
     }
 
     private companion object {

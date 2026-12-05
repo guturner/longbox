@@ -4,8 +4,6 @@ import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRe
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.Result
 
-class RemoveComicBookFromCollectionUseCase(
-    private val comicBookCollectionRepository: ComicBookCollectionRepository,
-) {
+class RemoveComicBookFromCollectionUseCase(private val comicBookCollectionRepository: ComicBookCollectionRepository) {
     suspend operator fun invoke(id: ComicBookCollectionEntryId): Result<Unit> = comicBookCollectionRepository.removeComicBookCollectionEntry(id)
 }

@@ -26,13 +26,16 @@ class StoryArcViewModelTest {
     private val catalogRepository = MockComicBookCatalogRepository().apply { storyArcs += theZoo }
 
     @BeforeTest
-    fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
+    fun setup() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
 
     @AfterTest
-    fun tearDown() { Dispatchers.resetMain() }
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
-    private fun viewModel(storyArcId: StoryArcId = theZoo.id) =
-        StoryArcViewModel(storyArcId, LookupStoryArcInCatalogUseCase(catalogRepository))
+    private fun viewModel(storyArcId: StoryArcId = theZoo.id) = StoryArcViewModel(storyArcId, LookupStoryArcInCatalogUseCase(catalogRepository))
 
     @Test
     fun testLoadsStoryArcFromCatalog() = runTest {

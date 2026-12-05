@@ -18,7 +18,7 @@ kotlin {
     jvm("desktop")
 
     sourceSets {
-        val desktopMain by getting {
+        named("desktopMain") {
             kotlin.srcDir(layout.buildDirectory.dir("generated/kotlin"))
             dependencies {
                 implementation(project(":shared:ui"))

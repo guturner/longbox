@@ -15,10 +15,9 @@ class LookupWeeklyPullListUseCase(
     suspend operator fun invoke(
         week: ComicBookReleaseWeek = ComicBookReleaseWeek.containing(clock.today()),
         publishers: Set<String> = DEFAULT_PULL_LIST_PUBLISHERS,
-    ): Result<List<ComicBook>> =
-        comicBookCatalogRepository.findComicBookReleasesInRange(week.start, week.end).map { comics ->
-            comics
-                .filter { publishers.isEmpty() || it.publisher.name in publishers }
-                .sortedWith(compareBy<ComicBook> { it.publisher.name }.thenBy { it.series.sortName }.thenBy { it.issueNumber })
-        }
+    ): Result<List<ComicBook>> = comicBookCatalogRepository.findComicBookReleasesInRange(week.start, week.end).map { comics ->
+        comics
+            .filter { publishers.isEmpty() || it.publisher.name in publishers }
+            .sortedWith(compareBy<ComicBook> { it.publisher.name }.thenBy { it.series.sortName }.thenBy { it.issueNumber })
+    }
 }

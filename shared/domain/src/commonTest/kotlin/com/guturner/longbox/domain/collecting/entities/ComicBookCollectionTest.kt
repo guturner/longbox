@@ -4,8 +4,8 @@ import com.guturner.longbox.domain.Fixtures.absoluteBatmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.absolutePowerStoryArc
 import com.guturner.longbox.domain.Fixtures.batmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.comicBook
-import com.guturner.longbox.domain.Fixtures.dragottaComicBookCreator
 import com.guturner.longbox.domain.Fixtures.comicBookCollectionEntry
+import com.guturner.longbox.domain.Fixtures.dragottaComicBookCreator
 import com.guturner.longbox.domain.Fixtures.janinComicBookCreator
 import com.guturner.longbox.domain.Fixtures.kingComicBookCreator
 import com.guturner.longbox.domain.Fixtures.marvelComicBookPublisher
@@ -17,8 +17,8 @@ import com.guturner.longbox.domain.MockComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
-import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -34,10 +34,10 @@ class ComicBookCollectionTest {
             "10",
             credits = listOf(
                 writer(kingComicBookCreator),
-                penciller(janinComicBookCreator)
-            )
+                penciller(janinComicBookCreator),
+            ),
         ),
-        addedAtMillis = 1
+        addedAtMillis = 1,
     )
 
     private val batman2 = comicBookCollectionEntry(
@@ -47,11 +47,11 @@ class ComicBookCollectionTest {
             "2",
             credits = listOf(
                 writer(kingComicBookCreator),
-                penciller(janinComicBookCreator)
+                penciller(janinComicBookCreator),
             ),
-            arcs = listOf(absolutePowerStoryArc)
+            arcs = listOf(absolutePowerStoryArc),
         ),
-        addedAtMillis = 2
+        addedAtMillis = 2,
     )
 
     private val absolute1 = comicBookCollectionEntry(
@@ -62,10 +62,10 @@ class ComicBookCollectionTest {
             storeDate = CalendarDate(2024, 10, 9),
             credits = listOf(
                 writer(snyderComicBookCreator),
-                penciller(dragottaComicBookCreator)
-            )
+                penciller(dragottaComicBookCreator),
+            ),
         ),
-        addedAtMillis = 3
+        addedAtMillis = 3,
     )
 
     private val xMen1 = comicBookCollectionEntry(
@@ -74,22 +74,22 @@ class ComicBookCollectionTest {
             xMenComicBookSeries,
             "1",
             publisher = marvelComicBookPublisher,
-            storeDate = CalendarDate(2024, 7, 10)
+            storeDate = CalendarDate(2024, 7, 10),
         ),
-        addedAtMillis = 4
+        addedAtMillis = 4,
     )
 
     private val pending = comicBookCollectionEntry(
         null,
         addedAtMillis = 5,
-        state = ComicBookCollectionEntryLifecycleState.PENDING
+        state = ComicBookCollectionEntryLifecycleState.PENDING,
     )
 
     private val allComicBookCollectionEntries = listOf(xMen1, batman10, pending, absolute1, batman2)
 
     private fun query(
         filter: ComicBookCollectionQueryFilter = ComicBookCollectionQueryFilter(),
-        sort: ComicBookCollectionSort = ComicBookCollectionSort.SERIES_THEN_ISSUE
+        sort: ComicBookCollectionSort = ComicBookCollectionSort.SERIES_THEN_ISSUE,
     ) = allComicBookCollectionEntries.filter(filter::matches).sortedWith(sort.comparator).map { it.id.value }
 
     @Test
@@ -110,7 +110,10 @@ class ComicBookCollectionTest {
     @Test
     fun testFilterByEventAndWriterIsAnd() {
         // Given
-        val filter = ComicBookCollectionQueryFilter(writerIds = setOf(kingComicBookCreator.id, snyderComicBookCreator.id), storyArcIds = setOf(absolutePowerStoryArc.id))
+        val filter = ComicBookCollectionQueryFilter(
+            writerIds = setOf(kingComicBookCreator.id, snyderComicBookCreator.id),
+            storyArcIds = setOf(absolutePowerStoryArc.id),
+        )
 
         // Then
         assertEquals(listOf("e2"), query(filter))
@@ -136,8 +139,8 @@ class ComicBookCollectionTest {
         // When
         val view = mockViewComicBookCollectionUseCase(
             flowOf(
-                ComicBookCollectionQuery(ComicBookCollectionQueryFilter(publisherIds = setOf(marvelComicBookPublisher.id)))
-            )
+                ComicBookCollectionQuery(ComicBookCollectionQueryFilter(publisherIds = setOf(marvelComicBookPublisher.id))),
+            ),
         ).first()
 
         // Then

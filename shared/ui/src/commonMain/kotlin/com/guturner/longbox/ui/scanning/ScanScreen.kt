@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
@@ -29,22 +31,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.ExperimentalMaterial3Api
-import com.guturner.longbox.domain.common.ContainerId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.presentation.scanning.constants.ScanMode
 import com.guturner.longbox.presentation.scanning.states.DuplicateScan
 import com.guturner.longbox.presentation.scanning.states.OwnershipCard
-import com.guturner.longbox.presentation.scanning.constants.ScanMode
 import com.guturner.longbox.presentation.scanning.views.ScanViewModel
 import com.guturner.longbox.ui.ScannerContent
 
 /** Camera scanning with ADD (boxes, weekly pull) and CHECK ("do I own this?" in a shop) modes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScanScreen(viewModel: ScanViewModel, scanner: ScannerContent, onClose: () -> Unit) {
+fun ScanScreen(
+    viewModel: ScanViewModel,
+    scanner: ScannerContent,
+    onClose: () -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
@@ -56,6 +60,7 @@ fun ScanScreen(viewModel: ScanViewModel, scanner: ScannerContent, onClose: () ->
             when (state.mode) {
                 ScanMode.CHECK -> state.ownership?.let { OwnershipResult(it, onAdd = viewModel::addCheckedComic) }
                     ?: Text("Point at a barcode to check your library. Works offline.")
+
                 ScanMode.ADD -> {
                     ContainerPicker(
                         containers = state.containers,
@@ -107,7 +112,10 @@ private fun ContainerPicker(
                 .forEach { container ->
                     DropdownMenuItem(
                         text = { Text("${container.kind.name.lowercase().replaceFirstChar(Char::uppercase).replace("_", " ")} · ${container.name}") },
-                        onClick = { onSelect(container.id); expanded = false },
+                        onClick = {
+                            onSelect(container.id)
+                            expanded = false
+                        },
                     )
                 }
         }
@@ -115,7 +123,10 @@ private fun ContainerPicker(
 }
 
 @Composable
-private fun ModeToggle(mode: ScanMode, onMode: (ScanMode) -> Unit) {
+private fun ModeToggle(
+    mode: ScanMode,
+    onMode: (ScanMode) -> Unit,
+) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = mode == ScanMode.ADD, onClick = { onMode(ScanMode.ADD) }, label = { Text("Add to library") })
         FilterChip(selected = mode == ScanMode.CHECK, onClick = { onMode(ScanMode.CHECK) }, label = { Text("Do I own this?") })
@@ -123,7 +134,10 @@ private fun ModeToggle(mode: ScanMode, onMode: (ScanMode) -> Unit) {
 }
 
 @Composable
-fun OwnershipResult(card: OwnershipCard, onAdd: () -> Unit) {
+fun OwnershipResult(
+    card: OwnershipCard,
+    onAdd: () -> Unit,
+) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = if (card.owned) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
@@ -141,13 +155,20 @@ fun OwnershipResult(card: OwnershipCard, onAdd: () -> Unit) {
 }
 
 @Composable
-private fun DuplicateDialog(dup: DuplicateScan, onConfirm: () -> Unit, onMove: () -> Unit, onDismiss: () -> Unit) {
+private fun DuplicateDialog(
+    dup: DuplicateScan,
+    onConfirm: () -> Unit,
+    onMove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Already in your library") },
         text = {
             if (dup.moveComicBookCollectionEntryId != null) {
-                Text("You have ${dup.copyCount} cop${if (dup.copyCount == 1) "y" else "ies"} of \"${dup.displayTitle}\" not yet in ${dup.moveContainerName ?: "this container"}. Move it here?")
+                val copies = if (dup.copyCount == 1) "copy" else "copies"
+                val destination = dup.moveContainerName ?: "this container"
+                Text("You have ${dup.copyCount} $copies of \"${dup.displayTitle}\" not yet in $destination. Move it here?")
             } else {
                 Text("You have ${dup.copyCount} cop${if (dup.copyCount == 1) "y" else "ies"} of \"${dup.displayTitle}\". Add another copy?")
             }
@@ -173,7 +194,10 @@ private fun DuplicateDialog(dup: DuplicateScan, onConfirm: () -> Unit, onMove: (
  * Same two modes as the camera.
  */
 @Composable
-fun ManualEntryDialog(viewModel: ScanViewModel, onDismiss: () -> Unit) {
+fun ManualEntryDialog(
+    viewModel: ScanViewModel,
+    onDismiss: () -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var upc by remember { mutableStateOf("") }
     var addOn by remember { mutableStateOf("") }
@@ -191,17 +215,24 @@ fun ManualEntryDialog(viewModel: ScanViewModel, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModeToggle(state.mode, viewModel::setMode)
                 OutlinedTextField(
-                    upc, { upc = it.filter(Char::isDigit).take(17) },
-                    label = { Text("UPC (12 digits)") }, singleLine = true,
+                    upc,
+                    { upc = it.filter(Char::isDigit).take(17) },
+                    label = { Text("UPC (12 digits)") },
+                    singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 OutlinedTextField(
-                    addOn, { addOn = it.filter(Char::isDigit).take(5) },
-                    label = { Text("Small 5-digit code") }, singleLine = true,
+                    addOn,
+                    { addOn = it.filter(Char::isDigit).take(5) },
+                    label = { Text("Small 5-digit code") },
+                    singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
-                if (state.mode == ScanMode.CHECK) state.ownership?.let { OwnershipResult(it, viewModel::addCheckedComic) }
-                else state.recent.firstOrNull()?.let { Text(it.message.text) }
+                if (state.mode == ScanMode.CHECK) {
+                    state.ownership?.let { OwnershipResult(it, viewModel::addCheckedComic) }
+                } else {
+                    state.recent.firstOrNull()?.let { Text(it.message.text) }
+                }
             }
         },
     )

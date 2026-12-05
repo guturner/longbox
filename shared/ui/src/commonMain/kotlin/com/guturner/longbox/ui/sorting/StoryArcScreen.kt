@@ -41,7 +41,9 @@ fun StoryArcScreen(
     ) { padding ->
         when (val a = arc) {
             Loadable.Loading -> CenteredMessage("Loading…", Modifier.padding(padding))
+
             is Loadable.Failed -> CenteredMessage(a.message.text, Modifier.padding(padding))
+
             is Loadable.Ready -> Column(
                 Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -4,5 +4,5 @@ import com.guturner.longbox.domain.common.PublisherId
 
 data class ComicBookPublisher(
     val id: PublisherId,
-    val name: String
+    val name: String,
 )

@@ -6,24 +6,22 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class GoogleSignInRequest(
     val idToken: String,
-    val client: String
+    val client: String,
 )
 
 @Serializable
-data class RefreshRequest(
-    val refreshToken: String
-)
+data class RefreshRequest(val refreshToken: String)
 
 /** Native clients only. Web clients receive the same tokens as HttpOnly cookies instead. */
 @Serializable
 data class TokenResponse(
     val accessToken: String,
     val accessTokenExpiresInSeconds: Long,
-    val refreshToken: String
+    val refreshToken: String,
 )
 
 @Serializable
 data class MeResponse(
     val email: String,
-    val displayName: String?
+    val displayName: String?,
 )

@@ -9,5 +9,5 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class PendingShelfLayout(
     val slots: List<String?>,
-    val onlyIfUnarranged: Boolean = false
+    val onlyIfUnarranged: Boolean = false,
 )

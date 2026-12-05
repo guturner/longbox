@@ -18,8 +18,7 @@ data class AppConfig(
     companion object {
         fun fromEnvironment(env: Map<String, String> = System.getenv()): AppConfig {
             // Docker secrets convention: FOO_FILE=/run/secrets/foo takes precedence over FOO.
-            fun secretOrEnv(name: String): String? =
-                env["${name}_FILE"]?.let { File(it).readText().trim() } ?: env[name]
+            fun secretOrEnv(name: String): String? = env["${name}_FILE"]?.let { File(it).readText().trim() } ?: env[name]
 
             fun required(name: String) = secretOrEnv(name)?.takeIf { it.isNotBlank() }
                 ?: error("Missing required environment variable $name (or ${name}_FILE)")
@@ -53,7 +52,11 @@ data class AppConfig(
     }
 }
 
-data class DatabaseConfig(val jdbcUrl: String, val username: String, val password: String) {
+data class DatabaseConfig(
+    val jdbcUrl: String,
+    val username: String,
+    val password: String,
+) {
     override fun toString() = "DatabaseConfig(jdbcUrl=$jdbcUrl, username=$username, password=***)"
 }
 

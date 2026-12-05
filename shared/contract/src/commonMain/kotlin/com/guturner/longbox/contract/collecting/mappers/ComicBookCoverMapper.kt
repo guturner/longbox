@@ -7,12 +7,12 @@ object ComicBookCoverMapper {
     fun asComicBookCoverDto(comicBookCover: ComicBookCover) = ComicBookCoverDto(
         comicBookCover.name,
         comicBookCover.imageUrl,
-        comicBookCover.upc
+        comicBookCover.upc,
     )
 
     fun asComicBookCover(dto: ComicBookCoverDto) = ComicBookCover(
         dto.name,
         dto.imageUrl,
-        dto.upc
+        dto.upc,
     )
 }

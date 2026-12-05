@@ -24,7 +24,7 @@ import com.guturner.longbox.server.MockComicBookCollectionStore
 import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
 import com.guturner.longbox.server.collecting.events.RecordingEventPublisher
-import com.guturner.longbox.server.collecting.services.CollectionService
+import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
 import com.guturner.longbox.server.jsonBody
 import com.guturner.longbox.server.jsonClient
 import com.guturner.longbox.server.longboxApi
@@ -52,17 +52,18 @@ class ComicBookCollectionRoutesTest {
     private val store = MockComicBookCollectionStore()
     private val catalog = MockComicBookCatalogRepository()
     private val events = RecordingEventPublisher()
-    private val collection = CollectionService(store, ScanComicBookConsumer(store, ResolveBarcodeUseCase(MockComicBookBarcodeRepository()), events), events)
+    private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(MockComicBookBarcodeRepository()), events)
+    private val collection = ComicBookCollectionService(store, consumer, events)
 
     private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { comicBookCollectionRoutes(collection, catalog) }
 
     private suspend fun ApplicationTestBuilder.signedIn(googleToken: String = TestSessions.OWNER_GOOGLE_TOKEN): HttpClient =
         jsonClient(sessions.signIn(googleToken).tokens.accessToken)
 
-    private suspend fun HttpClient.scan(code: String = "759606095582", addOn: String? = "00111") =
-        post("$API_V1/collection/scans") { jsonBody(ScanRequest(code, addOn)) }
-
-    // ── Collection ───────────────────────────────────────────────────────────
+    private suspend fun HttpClient.scan(
+        code: String = "759606095582",
+        addOn: String? = "00111",
+    ) = post("$API_V1/collection/scans") { jsonBody(ScanRequest(code, addOn)) }
 
     @Test
     fun testCollectionRequiresSignIn() = testApplication {
@@ -186,8 +187,6 @@ class ComicBookCollectionRoutesTest {
         assertEquals(1, friend.get("$API_V1/collection").body<CollectionResponse>().entries.size)
     }
 
-    // ── Catalog ──────────────────────────────────────────────────────────────
-
     @Test
     fun testComicDetail() = testApplication {
         // Given
@@ -258,8 +257,6 @@ class ComicBookCollectionRoutesTest {
         assertEquals(ApplicationErrorDto("upstream_error", "Catalog error"), response.body<ApplicationErrorDto>())
         assertFalse("postgresql" in response.bodyAsText())
     }
-
-    // ── Releases ─────────────────────────────────────────────────────────────
 
     @Test
     fun testReleasesForAWeek() = testApplication {

@@ -1,8 +1,8 @@
 package com.guturner.longbox.domain.collecting.usecases
 
-import com.guturner.longbox.domain.MockComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures.absoluteBatmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.comicBook
+import com.guturner.longbox.domain.MockComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
@@ -21,23 +21,23 @@ class CheckComicBookOwnershipUseCaseTest {
         9,
         absoluteBatmanComicBookSeries,
         "1",
-        variants = listOf(ComicBookCover("Cover B", null, "${upc}00121"))
+        variants = listOf(ComicBookCover("Cover B", null, "${upc}00121")),
     ).copy(
-        coverA = ComicBookCover("Cover A", null, "${upc}00111")
+        coverA = ComicBookCover("Cover A", null, "${upc}00111"),
     )
 
     private fun owned(
         barcode: String,
         comicBook: ComicBook?,
         cover: String? = null,
-        state: ComicBookCollectionEntryLifecycleState = ComicBookCollectionEntryLifecycleState.IN_STACK
+        state: ComicBookCollectionEntryLifecycleState = ComicBookCollectionEntryLifecycleState.IN_STACK,
     ) = ComicBookCollectionEntry(
         ComicBookCollectionEntryId(barcode),
         barcode,
         state,
         comicBook,
         cover,
-        0
+        0,
     )
 
     @Test
@@ -78,7 +78,7 @@ class CheckComicBookOwnershipUseCaseTest {
         val pendingComicBook = owned(
             "${upc}00211",
             null,
-            state = ComicBookCollectionEntryLifecycleState.PENDING
+            state = ComicBookCollectionEntryLifecycleState.PENDING,
         )
 
         val mockComicBookCollectionRepository = MockComicBookCollectionRepository(listOf(pendingComicBook))

@@ -12,5 +12,5 @@ val DEFAULT_PULL_LIST_PUBLISHERS = setOf(
     ComicBookPublishers.DC_COMICS.value,
     ComicBookPublishers.DYNAMITE_ENTERTAINMENT.value,
     ComicBookPublishers.MARVEL.value,
-    ComicBookPublishers.TITAN_COMICS.value
+    ComicBookPublishers.TITAN_COMICS.value,
 )

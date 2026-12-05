@@ -20,28 +20,29 @@ data class ComicBookCollectionSortSpec(val levels: List<ComicBookCollectionSortL
  * Missing values (e.g. a scan the catalog hasn't resolved yet) sort last in *both* directions;
  * [ascending] only orders the entries that have a value.
  */
-private fun <T : Comparable<T>> nullsLastComparator(ascending: Boolean, extract: (ComicBookCollectionEntry) -> T?): Comparator<ComicBookCollectionEntry> =
-    Comparator { a, b ->
-        val av = extract(a); val bv = extract(b)
-        when {
-            av == null && bv == null -> 0
-            av == null -> 1
-            bv == null -> -1
-            ascending -> av.compareTo(bv)
-            else -> bv.compareTo(av)
-        }
+private fun <T : Comparable<T>> nullsLastComparator(
+    ascending: Boolean,
+    extract: (ComicBookCollectionEntry) -> T?,
+): Comparator<ComicBookCollectionEntry> = Comparator { a, b ->
+    val av = extract(a)
+    val bv = extract(b)
+    when {
+        av == null && bv == null -> 0
+        av == null -> 1
+        bv == null -> -1
+        ascending -> av.compareTo(bv)
+        else -> bv.compareTo(av)
     }
+}
 
-private fun ComicBookCollectionSortField.entryComparator(ascending: Boolean): Comparator<ComicBookCollectionEntry> {
-    return when (this) {
-        ComicBookCollectionSortField.TITLE -> nullsLastComparator(ascending) { it.comicBook?.series?.sortName?.lowercase() }
-        ComicBookCollectionSortField.ISSUE_NUMBER -> nullsLastComparator(ascending) { it.comicBook?.issueNumber }
-        ComicBookCollectionSortField.WRITER -> nullsLastComparator(ascending) { it.comicBook?.writers?.firstOrNull()?.name?.lowercase() }
-        ComicBookCollectionSortField.ARTIST -> nullsLastComparator(ascending) { it.comicBook?.artists?.firstOrNull()?.name?.lowercase() }
-        ComicBookCollectionSortField.EVENT -> nullsLastComparator(ascending) { it.comicBook?.storyArcs?.firstOrNull()?.name?.lowercase() }
-        ComicBookCollectionSortField.PUBLISHER -> nullsLastComparator(ascending) { it.comicBook?.publisher?.name?.lowercase() }
-        ComicBookCollectionSortField.COVER -> nullsLastComparator(ascending) { it.comicBook?.coverA?.name?.lowercase() }
-        ComicBookCollectionSortField.RELEASE_DATE -> nullsLastComparator(ascending) { it.comicBook?.storeDate }
-        ComicBookCollectionSortField.COVER_DATE -> nullsLastComparator(ascending) { it.comicBook?.coverDate }
-    }
+private fun ComicBookCollectionSortField.entryComparator(ascending: Boolean): Comparator<ComicBookCollectionEntry> = when (this) {
+    ComicBookCollectionSortField.TITLE -> nullsLastComparator(ascending) { it.comicBook?.series?.sortName?.lowercase() }
+    ComicBookCollectionSortField.ISSUE_NUMBER -> nullsLastComparator(ascending) { it.comicBook?.issueNumber }
+    ComicBookCollectionSortField.WRITER -> nullsLastComparator(ascending) { it.comicBook?.writers?.firstOrNull()?.name?.lowercase() }
+    ComicBookCollectionSortField.ARTIST -> nullsLastComparator(ascending) { it.comicBook?.artists?.firstOrNull()?.name?.lowercase() }
+    ComicBookCollectionSortField.EVENT -> nullsLastComparator(ascending) { it.comicBook?.storyArcs?.firstOrNull()?.name?.lowercase() }
+    ComicBookCollectionSortField.PUBLISHER -> nullsLastComparator(ascending) { it.comicBook?.publisher?.name?.lowercase() }
+    ComicBookCollectionSortField.COVER -> nullsLastComparator(ascending) { it.comicBook?.coverA?.name?.lowercase() }
+    ComicBookCollectionSortField.RELEASE_DATE -> nullsLastComparator(ascending) { it.comicBook?.storeDate }
+    ComicBookCollectionSortField.COVER_DATE -> nullsLastComparator(ascending) { it.comicBook?.coverDate }
 }

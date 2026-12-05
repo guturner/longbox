@@ -40,40 +40,60 @@ class MetronClientTest {
 
     private var clock = 0L
     private val sleeps = mutableListOf<Long>()
-    private fun limiter(perDay: Int = 100) = MetronRateLimiter(perMinute = 100, perDay = perDay, nowMillis = { clock }, sleep = { sleeps += it; clock += it })
+    private fun limiter(perDay: Int = 100) = MetronRateLimiter(
+        perMinute = 100,
+        perDay = perDay,
+        nowMillis = { clock },
+        sleep = {
+            sleeps += it
+            clock += it
+        },
+    )
 
     /** Every request the client sent, in order. */
     private val requests = mutableListOf<HttpRequestData>()
+
     /** What Metron answers; replace per test. Defaults to an empty page. */
     private var metron: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { ok("""{"count":0,"next":null,"results":[]}""") }
 
     private fun client(limiter: MetronRateLimiter = limiter()) = MetronClient(
         config,
         limiter,
-        HttpClient(MockEngine { request -> requests += request; metron(this, request) }) {
+        HttpClient(
+            MockEngine { request ->
+                requests += request
+                metron(this, request)
+            },
+        ) {
             expectSuccess = false
             install(ContentNegotiation) { json(MetronClient.json) }
         },
     )
 
-    private fun MockRequestHandleScope.ok(json: String, extraHeaders: Map<String, String> = emptyMap()) = respond(
+    private fun MockRequestHandleScope.ok(
+        json: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ) = respond(
         content = json,
         status = HttpStatusCode.OK,
         headers = headersOf(*(mapOf(HttpHeaders.ContentType to "application/json") + extraHeaders).map { (k, v) -> k to listOf(v) }.toTypedArray()),
     )
 
-    private fun MockRequestHandleScope.respondStatus(status: HttpStatusCode, extraHeaders: Map<String, String> = emptyMap()) = respond(
+    private fun MockRequestHandleScope.respondStatus(
+        status: HttpStatusCode,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ) = respond(
         content = "",
         status = status,
         headers = headersOf(*extraHeaders.map { (k, v) -> k to listOf(v) }.toTypedArray()),
     )
 
-    private fun page(ids: List<Long>, next: String?) =
-        """{"count":${ids.size},"next":${next?.let { "\"$it\"" } ?: "null"},"results":[${ids.joinToString(",") { listItem(it) }}]}"""
+    private fun page(
+        ids: List<Long>,
+        next: String?,
+    ) = """{"count":${ids.size},"next":${next?.let { "\"$it\"" } ?: "null"},"results":[${ids.joinToString(",") { listItem(it) }}]}"""
 
     private fun listItem(id: Long) = """{"id":$id,"number":"$id","series":{"id":9000,"name":"Absolute Batman"}}"""
-
-    // ── Requests ─────────────────────────────────────────────────────────────
 
     @Test
     fun testIssuesByUpcSendsAuthenticatedRequest() = runTest {
@@ -155,14 +175,15 @@ class MetronClientTest {
         assertEquals(listOf("/api/creator/10/", "/api/arc/77/"), requests.map { it.url.encodedPath })
     }
 
-    // ── Pagination ───────────────────────────────────────────────────────────
-
     @Test
     fun testReleasesFollowsNextPages() = runTest {
         // Given: a busy week spread over two pages
         metron = { request ->
-            if (request.url.parameters["page"] == "2") ok(page(listOf(3, 4), next = null))
-            else ok(page(listOf(1, 2), next = "https://metron.cloud/api/issue/?page=2"))
+            if (request.url.parameters["page"] == "2") {
+                ok(page(listOf(3, 4), next = null))
+            } else {
+                ok(page(listOf(1, 2), next = "https://metron.cloud/api/issue/?page=2"))
+            }
         }
 
         // When
@@ -180,7 +201,10 @@ class MetronClientTest {
     fun testReleasesStopsAfterFivePages() = runTest {
         // Given: an endless chain of pages
         var served = 0L
-        metron = { served++; ok(page(listOf(served), next = "https://metron.cloud/api/issue/?page=${served + 1}")) }
+        metron = {
+            served++
+            ok(page(listOf(served), next = "https://metron.cloud/api/issue/?page=${served + 1}"))
+        }
 
         // When
         val result = client().releases("2024-10-06", "2024-10-12", "DC Comics")
@@ -226,8 +250,6 @@ class MetronClientTest {
         // Then: Basic auth is never sent unencrypted
         assertEquals(1, requests.size)
     }
-
-    // ── Errors ───────────────────────────────────────────────────────────────
 
     @Test
     fun testTooManyRequestsHonoursRetryAfter() = runTest {
@@ -328,8 +350,11 @@ class MetronClientTest {
     fun testFailureMidPaginationReturnsTheFailure() = runTest {
         // Given: the second page errors
         metron = { request ->
-            if (request.url.parameters["page"] == "2") respondStatus(HttpStatusCode.ServiceUnavailable)
-            else ok(page(listOf(1), next = "https://metron.cloud/api/issue/?page=2"))
+            if (request.url.parameters["page"] == "2") {
+                respondStatus(HttpStatusCode.ServiceUnavailable)
+            } else {
+                ok(page(listOf(1), next = "https://metron.cloud/api/issue/?page=2"))
+            }
         }
 
         // When

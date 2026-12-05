@@ -9,13 +9,13 @@ object StoryArcMapper {
         arc.id.value,
         arc.name,
         arc.description,
-        arc.imageUrl
+        arc.imageUrl,
     )
 
     fun asStoryArc(dto: StoryArcDto) = StoryArc(
         StoryArcId(dto.id),
         dto.name,
         dto.description,
-        dto.imageUrl
+        dto.imageUrl,
     )
 }

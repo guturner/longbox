@@ -35,9 +35,10 @@ class KeyValueStorePullListRepository(
 ) : PullListRepository {
 
     private val state = MutableStateFlow<List<PullListEntry>>(emptyList())
+
     // weekStart.toString() → Set<ComicId>
     private val checks = MutableStateFlow<Map<String, Set<Long>>>(emptyMap())
-    private val skips  = MutableStateFlow<Map<String, Set<Long>>>(emptyMap())
+    private val skips = MutableStateFlow<Map<String, Set<Long>>>(emptyMap())
 
     // Deferred so callers can await initial load before mutating state; avoids overwriting
     // previously-saved entries when the user acts before the first disk read completes.
@@ -73,7 +74,10 @@ class KeyValueStorePullListRepository(
     }
 
     /** Returns true if [weekKey] (ISO date string) is strictly before [cutoff]. */
-    private fun isOlderThan(weekKey: String, cutoff: CalendarDate): Boolean {
+    private fun isOlderThan(
+        weekKey: String,
+        cutoff: CalendarDate,
+    ): Boolean {
         val date = CalendarDate.parse(weekKey) ?: return false
         return date < cutoff
     }
@@ -92,13 +96,15 @@ class KeyValueStorePullListRepository(
         persistList()
     }
 
-    override suspend fun isComicBookOnPullList(comicBook: ComicBook): Boolean =
-        state.value.any { it.matches(comicBook) }
+    override suspend fun isComicBookOnPullList(comicBook: ComicBook): Boolean = state.value.any { it.matches(comicBook) }
 
     override fun observeThisWeekPickUps(weekStart: CalendarDate): Flow<Set<ComicBookId>> =
         checks.map { map -> map[weekStart.toString()]?.map { ComicBookId(it) }?.toSet() ?: emptySet() }
 
-    override suspend fun togglePickedUp(weekStart: CalendarDate, comicBookId: ComicBookId) {
+    override suspend fun togglePickedUp(
+        weekStart: CalendarDate,
+        comicBookId: ComicBookId,
+    ) {
         val key = weekStart.toString()
         checks.update { map ->
             val current = map[key] ?: emptySet()
@@ -116,7 +122,10 @@ class KeyValueStorePullListRepository(
     override fun observeThisWeekSkips(weekStart: CalendarDate): Flow<Set<ComicBookId>> =
         skips.map { map -> map[weekStart.toString()]?.map { ComicBookId(it) }?.toSet() ?: emptySet() }
 
-    override suspend fun toggleSkipped(weekStart: CalendarDate, comicBookId: ComicBookId) {
+    override suspend fun toggleSkipped(
+        weekStart: CalendarDate,
+        comicBookId: ComicBookId,
+    ) {
         val key = weekStart.toString()
         skips.update { map ->
             val current = map[key] ?: emptySet()

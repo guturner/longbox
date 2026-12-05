@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.Flow
 interface ComicBookCollectionRepository {
     fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>>
     suspend fun refreshComicBookCollection(): Result<Unit>
-    suspend fun queueComicBookScan(barcode: ComicBookBarcode, targetContainerId: ContainerId? = null): Result<ComicBookCollectionEntry>
+    suspend fun queueComicBookScan(
+        barcode: ComicBookBarcode,
+        targetContainerId: ContainerId? = null,
+    ): Result<ComicBookCollectionEntry>
     suspend fun removeComicBookCollectionEntry(id: ComicBookCollectionEntryId): Result<Unit>
 }

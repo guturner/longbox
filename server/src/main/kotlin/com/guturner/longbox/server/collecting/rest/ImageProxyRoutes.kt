@@ -25,7 +25,10 @@ import kotlinx.io.readByteArray
  * CORS headers. Strict host allow-list to avoid SSRF (OWASP API7:2023); only images, size-capped.
  * Android and desktop load image URLs directly.
  */
-fun Route.imageProxyRoutes(http: HttpClient, allowedHosts: Set<String>) {
+fun Route.imageProxyRoutes(
+    http: HttpClient,
+    allowedHosts: Set<String>,
+) {
     authenticate(SESSION_AUTH) {
         get("$API_V1/image") {
             val src = call.request.queryParameters["src"]?.let { runCatching { Url(it) }.getOrNull() }

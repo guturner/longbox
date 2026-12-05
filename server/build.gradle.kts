@@ -36,7 +36,7 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
 
-    implementation(libs.google.api.client)   // GoogleIdTokenVerifier
+    implementation(libs.google.api.client) // GoogleIdTokenVerifier
     implementation(libs.postgresql)
     implementation(libs.hikari)
     implementation(libs.flyway.core)

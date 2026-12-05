@@ -9,19 +9,17 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
  */
 sealed interface PullListEntry {
 
-    data class ByPublisher(
-        val publisherName: String
-    ) : PullListEntry
+    data class ByPublisher(val publisherName: String) : PullListEntry
 
     data class BySeries(
         val comicBookSeriesId: ComicBookSeriesId,
         val seriesName: String,
-        val publisherName: String
+        val publisherName: String,
     ) : PullListEntry
 
     val displayName: String get() = when (this) {
         is ByPublisher -> publisherName
-        is BySeries -> "$seriesName (${publisherName})"
+        is BySeries -> "$seriesName ($publisherName)"
     }
 }
 

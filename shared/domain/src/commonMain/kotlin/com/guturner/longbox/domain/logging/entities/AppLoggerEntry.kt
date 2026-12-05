@@ -4,5 +4,5 @@ data class AppLoggerEntry(
     val addedAtEpochMillis: Long,
     val logLevel: Char,
     val tag: String,
-    val message: String
+    val message: String,
 )

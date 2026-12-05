@@ -5,8 +5,6 @@ import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepos
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
 
-class LookupComicBookInCatalogUseCase(
-    private val comicBookCatalogRepository: ComicBookCatalogRepository,
-) {
+class LookupComicBookInCatalogUseCase(private val comicBookCatalogRepository: ComicBookCatalogRepository) {
     suspend operator fun invoke(id: ComicBookId): Result<ComicBook> = comicBookCatalogRepository.findComicBookById(id)
 }

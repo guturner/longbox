@@ -6,6 +6,5 @@ import kotlinx.serialization.Serializable
 data class ComicBookCoverDto(
     val name: String,
     val imageUrl: String? = null,
-    val upc: String? = null
+    val upc: String? = null,
 )
-

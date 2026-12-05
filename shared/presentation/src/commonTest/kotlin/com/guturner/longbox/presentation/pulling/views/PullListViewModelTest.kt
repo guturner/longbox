@@ -50,10 +50,14 @@ class PullListViewModelTest {
     private val comicBookCollectionRepository = MockComicBookCollectionRepository()
 
     @BeforeTest
-    fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
+    fun setup() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
 
     @AfterTest
-    fun tearDown() { Dispatchers.resetMain() }
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     /**
      * Builds the view model with [comics] released every week, and subscribes to [PullListViewModel.state]
@@ -67,8 +71,7 @@ class PullListViewModelTest {
         return vm
     }
 
-    private fun PullListViewModel.readyComicBooks(): List<ComicBook> =
-        assertIs<Loadable.Ready<List<ComicBook>>>(state.value.comicBooks).value
+    private fun PullListViewModel.readyComicBooks(): List<ComicBook> = assertIs<Loadable.Ready<List<ComicBook>>>(state.value.comicBooks).value
 
     @Test
     fun testInitLoadsWeekContainingToday() = runTest {
@@ -157,8 +160,11 @@ class PullListViewModelTest {
         // Then
         assertTrue(PullListEntry.ByPublisher("Dynamite Entertainment") in vm.state.value.entries)
         assertEquals(setOf(dcComic, dynamiteComic), vm.readyComicBooks().toSet())
-        assertEquals(1, catalogRepository.requestedWeeks.size,
-            "Pull list edits must re-filter the loaded week, not hit Metron's rate limit")
+        assertEquals(
+            1,
+            catalogRepository.requestedWeeks.size,
+            "Pull list edits must re-filter the loaded week, not hit Metron's rate limit",
+        )
     }
 
     @Test
@@ -200,7 +206,11 @@ class PullListViewModelTest {
     @Test
     fun testKnownPublishersAddPublishersFromCollection() = runTest {
         // Given: the library has DC (already a default) and Image (not a default)
-        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComic), Fixtures.comicBookCollectionEntry(E2, imageComic), Fixtures.comicBookCollectionEntry(E3, dcComic))
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComic),
+            Fixtures.comicBookCollectionEntry(E2, imageComic),
+            Fixtures.comicBookCollectionEntry(E3, dcComic),
+        )
 
         // When
         val vm = viewModel(emptyList())
@@ -367,8 +377,11 @@ class PullListViewModelTest {
 
         // Then
         assertEquals(THIS_WEEK, vm.state.value.week)
-        assertEquals(listOf(dcComic), vm.readyComicBooks(),
-            "A slow response for a week the user already left must be dropped, not shown under the wrong week")
+        assertEquals(
+            listOf(dcComic),
+            vm.readyComicBooks(),
+            "A slow response for a week the user already left must be dropped, not shown under the wrong week",
+        )
     }
 
     @Test

@@ -45,8 +45,10 @@ class CachedMetronCatalogTest {
 
     /** Paths of every request sent to Metron, in order. */
     private val requests = mutableListOf<String>()
+
     /** Set to make Metron answer every request with this status. */
     private var metronStatus: HttpStatusCode? = null
+
     /** What the UPC search finds. */
     private var upcMatches: List<Long> = listOf(ISSUE_ID)
 
@@ -60,7 +62,12 @@ class CachedMetronCatalogTest {
         metron = MetronClient(
             MetronConfig("guy", "s3cret", "Longbox/1.0 (test)", requestsPerMinute = 1_000, requestsPerDay = 1_000),
             MetronRateLimiter(perMinute = 1_000, perDay = 1_000),
-            HttpClient(MockEngine { request -> requests += request.url.encodedPath; metron(request) }) {
+            HttpClient(
+                MockEngine { request ->
+                    requests += request.url.encodedPath
+                    metron(request)
+                },
+            ) {
                 expectSuccess = false
                 install(ContentNegotiation) { json(MetronClient.json) }
             },
@@ -74,9 +81,13 @@ class CachedMetronCatalogTest {
         return when {
             path == "/api/issue/" ->
                 ok("""{"count":${upcMatches.size},"next":null,"results":[${upcMatches.joinToString(",") { listItem(it) }}]}""")
+
             path == "/api/issue/$ISSUE_ID/" -> ok(ISSUE_JSON)
+
             path == "/api/creator/$CREATOR_ID/" -> ok("""{"id":$CREATOR_ID,"name":"Scott Snyder","birth":"1976-01-01"}""")
+
             path == "/api/arc/$ARC_ID/" -> ok("""{"id":$ARC_ID,"name":"The Zoo","desc":"Batman's first arc."}""")
+
             else -> respond("""{"detail":"Not found."}""", HttpStatusCode.NotFound, JSON_HEADERS)
         }
     }
@@ -89,8 +100,6 @@ class CachedMetronCatalogTest {
         is Result.Success -> value
         is Result.Failure -> fail("Expected success but got $error")
     }
-
-    // ── Barcodes ─────────────────────────────────────────────────────────────
 
     @Test
     fun testFindByBarcodeLooksUpMetronOnceThenServesTheCache() = runTest {
@@ -142,8 +151,6 @@ class CachedMetronCatalogTest {
         assertIs<Result.Failure>(result)
         assertTrue(db.cachedBarcodes().isEmpty(), "a Metron outage mustn't be cached as 'not found'")
     }
-
-    // ── Issues ───────────────────────────────────────────────────────────────
 
     @Test
     fun testFindByIdFreshCacheDoesNotAskMetron() = runTest {
@@ -207,8 +214,6 @@ class CachedMetronCatalogTest {
         // Then
         assertIs<Result.Failure>(result)
     }
-
-    // ── Creators and story arcs ──────────────────────────────────────────────
 
     @Test
     fun testFindCreatorIsCachedForThirtyDays() = runTest {

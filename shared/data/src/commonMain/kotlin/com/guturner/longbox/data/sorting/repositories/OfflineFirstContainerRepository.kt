@@ -13,20 +13,20 @@ import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.contract.sorting.mappers.ContainerMapper
-import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
+import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.data.sorting.entities.CachedContainers
 import com.guturner.longbox.data.sorting.entities.PendingShelfLayout
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
-import com.guturner.longbox.domain.sorting.entities.Container
-import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import io.ktor.client.call.body
@@ -68,6 +68,7 @@ class OfflineFirstContainerRepository(
     private val json = apiClient.json
     private val cache = MutableStateFlow<CachedContainers?>(null)
     private val cacheMutex = Mutex()
+
     /** A layout the server hasn't confirmed yet; it wins over the server's until it's saved. */
     private var pendingLayout: PendingShelfLayout? = null
 
@@ -99,10 +100,9 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override fun observeContainers(): Flow<List<Container>> =
-        cache.asStateFlow().map { cached ->
-            cached?.containers.orEmpty().mapNotNull(ContainerMapper::asContainer)
-        }
+    override fun observeContainers(): Flow<List<Container>> = cache.asStateFlow().map { cached ->
+        cached?.containers.orEmpty().mapNotNull(ContainerMapper::asContainer)
+    }
 
     override suspend fun refreshContainers(): Result<Unit> {
         loaded.join()
@@ -125,6 +125,7 @@ class OfflineFirstContainerRepository(
                 }
                 Result.Success(Unit)
             }
+
             is Result.Failure -> result
         }
     }
@@ -143,11 +144,12 @@ class OfflineFirstContainerRepository(
 
         return when (result) {
             is Result.Success -> {
-                val dto = try { result.value.body<ContainerDto>() }
-                    catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
-                    }
+                val dto = try {
+                    result.value.body<ContainerDto>()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
+                }
 
                 // The server put it in the account's first empty shelf slot.
                 cacheMutex.withLock {
@@ -163,7 +165,10 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override suspend fun renameContainer(id: ContainerId, newName: String): Result<Container> {
+    override suspend fun renameContainer(
+        id: ContainerId,
+        newName: String,
+    ): Result<Container> {
         val result = apiClient.send {
             method = HttpMethod.Patch
             url.takeFrom("$API_V1/containers/${id.value}")
@@ -173,11 +178,12 @@ class OfflineFirstContainerRepository(
 
         return when (result) {
             is Result.Success -> {
-                val dto = try { result.value.body<ContainerDto>() }
-                    catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
-                    }
+                val dto = try {
+                    result.value.body<ContainerDto>()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
+                }
 
                 cacheMutex.withLock {
                     cache.value?.let { cached ->
@@ -193,7 +199,10 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override suspend fun updateContainerLabel(id: ContainerId, label: ContainerLabel?): Result<Container> {
+    override suspend fun updateContainerLabel(
+        id: ContainerId,
+        label: ContainerLabel?,
+    ): Result<Container> {
         val result = apiClient.send {
             method = HttpMethod.Patch
             url.takeFrom("$API_V1/containers/${id.value}/label")
@@ -204,17 +213,18 @@ class OfflineFirstContainerRepository(
                     text = label?.text?.takeIf { it.isNotEmpty() },
                     textPosition = label?.textPosition?.name,
                     showInQr = label?.showInQr ?: true,
-                )
+                ),
             )
         }
 
         return when (result) {
             is Result.Success -> {
-                val dto = try { result.value.body<ContainerDto>() }
-                    catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
-                    }
+                val dto = try {
+                    result.value.body<ContainerDto>()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
+                }
 
                 cacheMutex.withLock {
                     cache.value?.let { cached ->
@@ -255,7 +265,10 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override suspend fun reorderComicBookCollectionEntriesInContainer(containerId: ContainerId, orderedComicBookCollectionEntryIds: List<ComicBookCollectionEntryId>): Result<Unit> {
+    override suspend fun reorderComicBookCollectionEntriesInContainer(
+        containerId: ContainerId,
+        orderedComicBookCollectionEntryIds: List<ComicBookCollectionEntryId>,
+    ): Result<Unit> {
         val result = apiClient.send {
             method = HttpMethod.Put
             url.takeFrom("$API_V1/containers/${containerId.value}/entries/order")
@@ -288,7 +301,10 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override suspend fun moveComicBookCollectionEntryToContainer(comicBookCollectionEntryId: ComicBookCollectionEntryId, containerId: ContainerId): Result<ComicBookCollectionEntry> {
+    override suspend fun moveComicBookCollectionEntryToContainer(
+        comicBookCollectionEntryId: ComicBookCollectionEntryId,
+        containerId: ContainerId,
+    ): Result<ComicBookCollectionEntry> {
         val result = apiClient.send {
             method = HttpMethod.Post
             url.takeFrom("$API_V1/containers/${containerId.value}/entries")
@@ -336,11 +352,10 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override fun observeContainerSlotMap(): Flow<List<String?>> =
-        cache.asStateFlow().map { cached ->
-            // Oldest first, so if two ever claim one slot the same one wins on every device.
-            ShelfLayout.grid(cached?.containers.orEmpty().sortedBy { it.createdAtEpochMillis }.map { it.id to it.sortOrder })
-        }
+    override fun observeContainerSlotMap(): Flow<List<String?>> = cache.asStateFlow().map { cached ->
+        // Oldest first, so if two ever claim one slot the same one wins on every device.
+        ShelfLayout.grid(cached?.containers.orEmpty().sortedBy { it.createdAtEpochMillis }.map { it.id to it.sortOrder })
+    }
 
     override suspend fun updateContainerSlotMap(map: List<String?>) {
         loaded.join()
@@ -372,11 +387,12 @@ class OfflineFirstContainerRepository(
 
         when (result) {
             is Result.Success -> {
-                val saved = try { result.value.body<ContainerListResponse>() }
-                    catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        return@withLock Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
-                    }
+                val saved = try {
+                    result.value.body<ContainerListResponse>()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    return@withLock Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
+                }
                 cacheMutex.withLock {
                     // A newer move may have replaced this layout while the request was out; leave
                     // that one pending (and on screen) for its own request.
@@ -398,7 +414,10 @@ class OfflineFirstContainerRepository(
     }
 
     /** [containers] with the slots [layout] gives them, placed the way the server will place them. */
-    private fun withLayout(containers: List<ContainerDto>, layout: List<String?>): List<ContainerDto> {
+    private fun withLayout(
+        containers: List<ContainerDto>,
+        layout: List<String?>,
+    ): List<ContainerDto> {
         val current = containers.sortedBy { it.createdAtEpochMillis }.map { it.id to it.sortOrder }
         val slots = ShelfLayout.assign(current, layout)
         return containers.map { dto -> slots[dto.id]?.let { dto.copy(sortOrder = it) } ?: dto }

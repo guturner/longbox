@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
 
     private val app get() = application as LongboxApplication
     private var updateCheckDone = false
+
     // Holds a pending deep-link container UUID (longbox://containers/{uuid}) so it survives recomposition.
     private val pendingContainerId = mutableStateOf<String?>(null)
 
@@ -43,10 +44,13 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) {
             val needed = buildList {
                 if (android.os.Build.VERSION.SDK_INT >= 31 &&
-                    checkSelfPermission(android.Manifest.permission.NEARBY_WIFI_DEVICES) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    checkSelfPermission(android.Manifest.permission.NEARBY_WIFI_DEVICES) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
                     add(android.Manifest.permission.NEARBY_WIFI_DEVICES)
-                if (checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                }
+                if (checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     add("android.permission.ACCESS_LOCAL_NETWORK")
+                }
             }
             if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), 0)
         }
@@ -56,12 +60,19 @@ class MainActivity : ComponentActivity() {
             override val scanner: ScannerContent = CameraBarcodeScanner
             override val isCompactLayout: Boolean = true
             override val supportsQrCode: Boolean = true
-            override fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray?, centerText: String?): ImageBitmap? = runCatching {
+            override fun generateQrCode(
+                content: String,
+                sizePx: Int,
+                logoBytes: ByteArray?,
+                centerText: String?,
+            ): ImageBitmap? = runCatching {
                 val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H)
                 val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
                 val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                for (x in 0 until sizePx) for (y in 0 until sizePx) {
-                    bmp.setPixel(x, y, if (bits[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                for (x in 0 until sizePx) {
+                    for (y in 0 until sizePx) {
+                        bmp.setPixel(x, y, if (bits[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                    }
                 }
                 if (logoBytes != null || centerText != null) {
                     val canvas = android.graphics.Canvas(bmp)
@@ -115,8 +126,7 @@ class MainActivity : ComponentActivity() {
         pendingContainerId.value = extractContainerId(intent)
     }
 
-    private fun extractContainerId(intent: Intent?): String? =
-        intent?.data?.takeIf { it.scheme == "longbox" && it.host == "containers" }?.lastPathSegment
+    private fun extractContainerId(intent: Intent?): String? = intent?.data?.takeIf { it.scheme == "longbox" && it.host == "containers" }?.lastPathSegment
 
     override fun onResume() {
         super.onResume()
@@ -164,7 +174,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class ReleaseInfo(val version: String, val htmlUrl: String)
+private data class ReleaseInfo(
+    val version: String,
+    val htmlUrl: String,
+)
 
 private suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
     runCatching {
@@ -175,7 +188,10 @@ private suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers
     }.getOrNull()
 }
 
-private fun isNewer(latest: String, current: String): Boolean {
+private fun isNewer(
+    latest: String,
+    current: String,
+): Boolean {
     fun parse(v: String) = v.split(".").map { it.toIntOrNull() ?: 0 }
     val l = parse(latest)
     val c = parse(current)

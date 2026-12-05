@@ -32,8 +32,11 @@ class ScanComicBookConsumerTest {
     private val events = RecordingEventPublisher()
     private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(lookup), events, now = { fixedNow })
 
-    private fun pendingScan(code: String = "75960609558200111", attempts: Int = 0, id: UUID = entryId) =
-        QueuedScan(id, code, attempts = attempts, state = ComicBookCollectionEntryLifecycleState.PENDING)
+    private fun pendingScan(
+        code: String = "75960609558200111",
+        attempts: Int = 0,
+        id: UUID = entryId,
+    ) = QueuedScan(id, code, attempts = attempts, state = ComicBookCollectionEntryLifecycleState.PENDING)
 
     /** Starts the real polling loop in the test's background scope and runs it until it idles. */
     private fun TestScope.startConsumer() {

@@ -123,6 +123,17 @@ Change `longbox.serverUrl` in `~/.gradle/gradle.properties` to your production U
 
 > **Note:** `:shared:data` has no JVM test target — its tests run via `wasmJs`. `:shared:presentation:compileKotlinJvm` does not exist; use `desktopTest`.
 
+## Formatting
+
+Kotlin formatting is enforced by [ktlint](https://pinterest.github.io/ktlint/) with the rules in `.editorconfig`. It runs as part of `./gradlew build` (via `check`) and on every pull request, and any violation fails the build.
+
+```bash
+./gradlew ktlintCheck    # report violations
+./gradlew ktlintFormat   # fix the ones ktlint can fix itself
+```
+
+Test conventions: test classes and files end in `Test`, test functions start with `test`, `@Test` sits on its own line, and tests aren't grouped with divider comments — the test names say what they cover.
+
 ## Scripts
 
 | Script | Platform | What it does |

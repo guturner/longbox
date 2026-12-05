@@ -46,6 +46,7 @@ fun main() {
     val platform = object : PlatformServices {
         override suspend fun requestGoogleIdToken(): String? = longboxGoogleSignIn().await<JsString?>()?.toString()
         override val scanner: ScannerContent? = null
+
         // The catalog's image CDN may not allow cross-origin fetches from Wasm; go via the server.
         override fun imageUrl(original: String) = "/api/v1/image?src=${encodeUriComponent(original)}"
     }
@@ -55,6 +56,9 @@ fun main() {
 /** No tokens are stored here (cookies are HttpOnly); only the library cache and outbox. */
 private object LocalStorageKeyValueStore : KeyValueStore {
     override suspend fun read(key: String): String? = localStorage.getItem("longbox.$key")
-    override suspend fun write(key: String, value: String) = localStorage.setItem("longbox.$key", value)
+    override suspend fun write(
+        key: String,
+        value: String,
+    ) = localStorage.setItem("longbox.$key", value)
     override suspend fun delete(key: String) = localStorage.removeItem("longbox.$key")
 }

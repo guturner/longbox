@@ -7,7 +7,7 @@ data class ComicBookSeries(
     val name: String,
     val sortName: String,
     val volume: Int,
-    val yearBegan: Int
+    val yearBegan: Int,
 ) {
     /** "Batman (2016)" — how collectors disambiguate relaunches. */
     val displayName: String get() = "$name ($yearBegan)"

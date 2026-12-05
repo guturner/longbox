@@ -4,5 +4,5 @@ import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortFiel
 
 data class ComicBookCollectionSortLevel(
     val field: ComicBookCollectionSortField,
-    val ascending: Boolean = true
+    val ascending: Boolean = true,
 )

@@ -12,23 +12,57 @@ import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.util.UUID
 
-data class QueuedScan(val entryId: UUID, val code: String, val attempts: Int, val state: ComicBookCollectionEntryLifecycleState)
+data class QueuedScan(
+    val entryId: UUID,
+    val code: String,
+    val attempts: Int,
+    val state: ComicBookCollectionEntryLifecycleState,
+)
 
 interface ComicBookCollectionStore {
     suspend fun list(userId: UUID): List<ComicBookCollectionEntry>
-    suspend fun find(userId: UUID, entryId: UUID): ComicBookCollectionEntry?
+    suspend fun find(
+        userId: UUID,
+        entryId: UUID,
+    ): ComicBookCollectionEntry?
+
     /**
      * Returns (entryId, isCopyIncrement). isCopyIncrement is true when the same code was
      * already in the collection and the copy_count was bumped rather than a new row inserted.
      */
-    suspend fun insertPending(userId: UUID, code: String, addedAt: Instant, clientMutationId: String?): Pair<UUID, Boolean>
+    suspend fun insertPending(
+        userId: UUID,
+        code: String,
+        addedAt: Instant,
+        clientMutationId: String?,
+    ): Pair<UUID, Boolean>
     suspend fun ping(): Boolean
-    suspend fun delete(userId: UUID, entryId: UUID): Boolean
-    suspend fun countToday(userId: UUID, since: Instant): Int
-    suspend fun claimNextDue(now: Instant, maxNotFoundRetries: Int): QueuedScan?
-    suspend fun markResolved(entryId: UUID, issueId: Long, ownedCoverName: String?)
-    suspend fun markNotFound(entryId: UUID, retryAt: Instant)
-    suspend fun reschedule(entryId: UUID, retryAt: Instant, countAttempt: Boolean)
+    suspend fun delete(
+        userId: UUID,
+        entryId: UUID,
+    ): Boolean
+    suspend fun countToday(
+        userId: UUID,
+        since: Instant,
+    ): Int
+    suspend fun claimNextDue(
+        now: Instant,
+        maxNotFoundRetries: Int,
+    ): QueuedScan?
+    suspend fun markResolved(
+        entryId: UUID,
+        issueId: Long,
+        ownedCoverName: String?,
+    )
+    suspend fun markNotFound(
+        entryId: UUID,
+        retryAt: Instant,
+    )
+    suspend fun reschedule(
+        entryId: UUID,
+        retryAt: Instant,
+        countAttempt: Boolean,
+    )
 }
 
 /**
@@ -52,10 +86,13 @@ class JdbcCollectionStore(
             order by e.added_at
             """.trimIndent(),
             userId,
-        ).queryList{ asComicBookCollectionEntry(json, it) }
+        ).queryList { asComicBookCollectionEntry(json, it) }
     }
 
-    override suspend fun find(userId: UUID, entryId: UUID): ComicBookCollectionEntry? = db.transaction {
+    override suspend fun find(
+        userId: UUID,
+        entryId: UUID,
+    ): ComicBookCollectionEntry? = db.transaction {
         prepare(
             """
             select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count,
@@ -65,8 +102,9 @@ class JdbcCollectionStore(
             left join container c on c.id = e.container_id
             where e.user_id = ? and e.id = ?
             """.trimIndent(),
-            userId, entryId,
-        ).querySingle{ asComicBookCollectionEntry(json, it) }
+            userId,
+            entryId,
+        ).querySingle { asComicBookCollectionEntry(json, it) }
     }
 
     /**
@@ -80,14 +118,21 @@ class JdbcCollectionStore(
      * Returns (entryId, isCopyIncrement). isCopyIncrement is false for LOOKUP_FAILED resets
      * so the caller wakes the ScanWorker just like a brand-new scan.
      */
-    override suspend fun insertPending(userId: UUID, code: String, addedAt: Instant, clientMutationId: String?): Pair<UUID, Boolean> = db.transaction {
+    override suspend fun insertPending(
+        userId: UUID,
+        code: String,
+        addedAt: Instant,
+        clientMutationId: String?,
+    ): Pair<UUID, Boolean> = db.transaction {
         if (clientMutationId != null) {
             prepare("select id from collection_entry where user_id = ? and client_mutation_id = ?", userId, clientMutationId)
                 .querySingle { it.getObject("id", UUID::class.java) }
                 ?.let { return@transaction it to false }
         }
         val existing = prepare(
-            "select id, status from collection_entry where user_id = ? and scanned_code = ?", userId, code,
+            "select id, status from collection_entry where user_id = ? and scanned_code = ?",
+            userId,
+            code,
         ).querySingle { it.getObject("id", UUID::class.java) to it.getString("status") }
         if (existing != null) {
             val (existingId, existingStatus) = existing
@@ -114,7 +159,11 @@ class JdbcCollectionStore(
             insert into collection_entry (id, user_id, scanned_code, status, added_at, next_attempt_at, client_mutation_id)
             values (?, ?, ?, 'PENDING', ?, now(), ?)
             """.trimIndent(),
-            id, userId, code, addedAt, clientMutationId,
+            id,
+            userId,
+            code,
+            addedAt,
+            clientMutationId,
         ).update()
         id to false
     }
@@ -124,17 +173,26 @@ class JdbcCollectionStore(
     }.getOrDefault(false)
 
     /** Returns false when the entry doesn't exist *for this user* (no information leak about other users). */
-    override suspend fun delete(userId: UUID, entryId: UUID): Boolean = db.transaction {
+    override suspend fun delete(
+        userId: UUID,
+        entryId: UUID,
+    ): Boolean = db.transaction {
         prepare("delete from collection_entry where user_id = ? and id = ?", userId, entryId).update() == 1
     }
 
-    override suspend fun countToday(userId: UUID, since: Instant): Int = db.transaction {
+    override suspend fun countToday(
+        userId: UUID,
+        since: Instant,
+    ): Int = db.transaction {
         prepare("select count(*) from collection_entry where user_id = ? and added_at >= ?", userId, since)
             .querySingle { it.getInt(1) } ?: 0
     }
 
     /** Claims the next scan due for lookup. SKIP LOCKED lets several workers run safely. */
-    override suspend fun claimNextDue(now: Instant, maxNotFoundRetries: Int): QueuedScan? = db.transaction {
+    override suspend fun claimNextDue(
+        now: Instant,
+        maxNotFoundRetries: Int,
+    ): QueuedScan? = db.transaction {
         prepare(
             """
             select id, scanned_code, attempts, status from collection_entry
@@ -144,7 +202,8 @@ class JdbcCollectionStore(
             limit 1
             for update skip locked
             """.trimIndent(),
-            now, maxNotFoundRetries,
+            now,
+            maxNotFoundRetries,
         ).querySingle { rs ->
             QueuedScan(
                 entryId = rs.getObject("id", UUID::class.java),
@@ -158,7 +217,11 @@ class JdbcCollectionStore(
         }
     }
 
-    override suspend fun markResolved(entryId: UUID, issueId: Long, ownedCoverName: String?) = db.transaction {
+    override suspend fun markResolved(
+        entryId: UUID,
+        issueId: Long,
+        ownedCoverName: String?,
+    ) = db.transaction {
         // Filed by where it already sits: scanning straight into a box assigns the box before the lookup.
         prepare(
             """
@@ -170,21 +233,36 @@ class JdbcCollectionStore(
                 issue_id = ?, owned_cover_name = ?, attempts = attempts + 1
             where e.id = ?
             """.trimIndent(),
-            issueId, ownedCoverName, entryId,
-        ).update(); Unit
+            issueId,
+            ownedCoverName,
+            entryId,
+        ).update()
+        Unit
     }
 
-    override suspend fun markNotFound(entryId: UUID, retryAt: Instant) = db.transaction {
+    override suspend fun markNotFound(
+        entryId: UUID,
+        retryAt: Instant,
+    ) = db.transaction {
         prepare(
             "update collection_entry set status = 'LOOKUP_FAILED', attempts = attempts + 1, next_attempt_at = ? where id = ?",
-            retryAt, entryId,
-        ).update(); Unit
+            retryAt,
+            entryId,
+        ).update()
+        Unit
     }
 
-    override suspend fun reschedule(entryId: UUID, retryAt: Instant, countAttempt: Boolean) = db.transaction {
+    override suspend fun reschedule(
+        entryId: UUID,
+        retryAt: Instant,
+        countAttempt: Boolean,
+    ) = db.transaction {
         prepare(
             "update collection_entry set next_attempt_at = ?, attempts = attempts + ? where id = ?",
-            retryAt, if (countAttempt) 1 else 0, entryId,
-        ).update(); Unit
+            retryAt,
+            if (countAttempt) 1 else 0,
+            entryId,
+        ).update()
+        Unit
     }
 }

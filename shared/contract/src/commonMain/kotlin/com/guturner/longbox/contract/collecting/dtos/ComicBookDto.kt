@@ -20,12 +20,12 @@ data class ComicBookDto(
     val variantCovers: List<ComicBookCoverDto> = emptyList(),
     val credits: List<ComicBookCreatorCreditDto> = emptyList(),
     val storyArcs: List<StoryArcRefDto> = emptyList(),
-    val upc: String? = null
+    val upc: String? = null,
 )
 
 @Serializable
 data class ReleasesResponse(
     val from: String,
     val to: String,
-    val comics: List<ComicBookDto>
+    val comics: List<ComicBookDto>,
 )

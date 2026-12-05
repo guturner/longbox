@@ -45,11 +45,11 @@ dependencyResolutionManagement {
 }
 
 // Clean Architecture, innermost first. Dependencies only point up this list.
-include(":shared:domain")        // entities, use cases, repository ports (pure Kotlin)
-include(":shared:contract")      // API DTOs + mappers shared by server and clients
-include(":shared:data")          // adapters: Ktor client, DTOs, mappers, repository impls
-include(":shared:presentation")  // ViewModels + UI state (no Compose)
-include(":shared:ui")            // Compose Multiplatform screens shared by all clients
+include(":shared:domain") // entities, use cases, repository ports (pure Kotlin)
+include(":shared:contract") // API DTOs + mappers shared by server and clients
+include(":shared:data") // adapters: Ktor client, DTOs, mappers, repository impls
+include(":shared:presentation") // ViewModels + UI state (no Compose)
+include(":shared:ui") // Compose Multiplatform screens shared by all clients
 
 // Frameworks & drivers (outermost ring)
 include(":androidApp")

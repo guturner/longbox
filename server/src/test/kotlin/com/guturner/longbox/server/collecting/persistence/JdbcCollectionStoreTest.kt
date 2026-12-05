@@ -37,6 +37,7 @@ class JdbcCollectionStoreTest {
     private lateinit var stranger: UUID
 
     private val addedAt = Instant.parse("2026-12-04T12:00:00Z")
+
     /**
      * Comfortably after the database's now(), which insertPending uses for next_attempt_at.
      * Millisecond precision, so it survives Postgres's microsecond timestamps unchanged.
@@ -53,8 +54,6 @@ class JdbcCollectionStoreTest {
             stranger = db.givenUser("stranger@example.com")
         }
     }
-
-    // ── insertPending ────────────────────────────────────────────────────────
 
     @Test
     fun testInsertPendingCreatesAPendingEntry() = runTest {
@@ -151,8 +150,6 @@ class JdbcCollectionStoreTest {
         assertEquals(mapOf("${BARCODE}00311" to 7L, OTHER_BARCODE to null), db.cachedBarcodes())
     }
 
-    // ── Reads are scoped to the owner ────────────────────────────────────────
-
     @Test
     fun testListReturnsOnlyTheOwnersEntriesInScanOrder() = runTest {
         // Given
@@ -213,8 +210,6 @@ class JdbcCollectionStoreTest {
         // When / Then
         assertTrue(store.ping())
     }
-
-    // ── The scan worker's queue ──────────────────────────────────────────────
 
     @Test
     fun testClaimNextDueClaimsAPendingScanOnce() = runTest {
@@ -279,8 +274,6 @@ class JdbcCollectionStoreTest {
         assertEquals(retryAt, row.nextAttemptAt)
         assertEquals("PENDING", row.status)
     }
-
-    // ── markResolved ─────────────────────────────────────────────────────────
 
     @Test
     fun testMarkResolvedUnsortedEntryGoesToTheStack() = runTest {

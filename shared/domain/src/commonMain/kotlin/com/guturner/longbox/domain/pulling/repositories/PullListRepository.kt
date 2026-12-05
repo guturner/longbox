@@ -23,7 +23,10 @@ interface PullListRepository {
     fun observeThisWeekPickUps(weekStart: CalendarDate): Flow<Set<ComicBookId>>
 
     /** Adds [comicBookId] to the week's picked up list or removes it if already present. */
-    suspend fun togglePickedUp(weekStart: CalendarDate, comicBookId: ComicBookId)
+    suspend fun togglePickedUp(
+        weekStart: CalendarDate,
+        comicBookId: ComicBookId,
+    )
 
     /**
      * Emits the set of comic IDs the user has explicitly skipped (not buying) for the week.
@@ -31,5 +34,8 @@ interface PullListRepository {
     fun observeThisWeekSkips(weekStart: CalendarDate): Flow<Set<ComicBookId>>
 
     /** Adds [comicBookId] to the week's skip set, or removes it if already present (undo). */
-    suspend fun toggleSkipped(weekStart: CalendarDate, comicBookId: ComicBookId)
+    suspend fun toggleSkipped(
+        weekStart: CalendarDate,
+        comicBookId: ComicBookId,
+    )
 }

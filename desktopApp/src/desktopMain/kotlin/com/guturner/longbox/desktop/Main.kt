@@ -34,20 +34,15 @@ import androidx.compose.ui.window.rememberWindowState
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.github.javakeyring.Keyring
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import java.awt.Color
-import java.awt.RenderingHints
-import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
-import javax.imageio.ImageIO
-import com.github.javakeyring.Keyring
 import com.guturner.longbox.data.common.stores.KeyValueStore
+import com.guturner.longbox.data.common.stores.TokenStore
 import com.guturner.longbox.data.session.entities.SessionTransport
 import com.guturner.longbox.data.session.entities.StoredTokens
-import com.guturner.longbox.data.common.stores.TokenStore
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.ui.AppGraph
@@ -60,13 +55,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
+import java.awt.Color
 import java.awt.Desktop
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 import java.util.Properties
+import javax.imageio.ImageIO
 
 // APP_VERSION is generated into Version.kt at build time from the DESKTOP_VERSION env var.
 private const val RELEASES_API = "https://api.github.com/repos/guturner/longbox/releases/latest"
@@ -92,12 +92,19 @@ fun main() {
                 }
                 override val scanner: ScannerContent? = null
                 override val supportsQrCode: Boolean = true
-                override fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray?, centerText: String?): ImageBitmap? = runCatching {
+                override fun generateQrCode(
+                    content: String,
+                    sizePx: Int,
+                    logoBytes: ByteArray?,
+                    centerText: String?,
+                ): ImageBitmap? = runCatching {
                     val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H)
                     val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
                     val img = BufferedImage(sizePx, sizePx, BufferedImage.TYPE_INT_RGB)
-                    for (x in 0 until sizePx) for (y in 0 until sizePx) {
-                        img.setRGB(x, y, if (bits[x, y]) Color.BLACK.rgb else Color.WHITE.rgb)
+                    for (x in 0 until sizePx) {
+                        for (y in 0 until sizePx) {
+                            img.setRGB(x, y, if (bits[x, y]) Color.BLACK.rgb else Color.WHITE.rgb)
+                        }
                     }
                     if (logoBytes != null || centerText != null) {
                         val g = img.createGraphics()
@@ -170,7 +177,7 @@ fun main() {
                     CompositionLocalProvider(
                         LocalViewModelStoreOwner provides object : ViewModelStoreOwner {
                             override val viewModelStore get() = vmStore
-                        }
+                        },
                     ) {
                         LongboxApp(graph, platform)
                     }
@@ -223,7 +230,10 @@ fun main() {
 }
 
 @Composable
-private fun WindowControlButton(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+private fun WindowControlButton(
+    onClick: () -> Unit,
+    content: @Composable RowScope.() -> Unit,
+) {
     TextButton(
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -337,7 +347,10 @@ private class FileKeyValueStore(private val dir: File) : KeyValueStore {
         File(dir, "$key.json").takeIf { it.exists() }?.readText()
     }
 
-    override suspend fun write(key: String, value: String) = withContext(Dispatchers.IO) {
+    override suspend fun write(
+        key: String,
+        value: String,
+    ) = withContext(Dispatchers.IO) {
         val target = File(dir, "$key.json").toPath()
         val temp = Files.createTempFile(dir.toPath(), key, ".tmp")
         Files.writeString(temp, value)
@@ -345,7 +358,10 @@ private class FileKeyValueStore(private val dir: File) : KeyValueStore {
         Unit
     }
 
-    override suspend fun delete(key: String) = withContext(Dispatchers.IO) { File(dir, "$key.json").delete(); Unit }
+    override suspend fun delete(key: String) = withContext(Dispatchers.IO) {
+        File(dir, "$key.json").delete()
+        Unit
+    }
 }
 
 /** Windows Credential Manager (DPAPI-protected, per Windows user) via java-keyring. */
@@ -369,12 +385,17 @@ private class WindowsCredentialTokenStore : TokenStore {
         Unit
     }
 
-    private companion object { const val SERVICE = "Longbox" }
+    private companion object {
+        const val SERVICE = "Longbox"
+    }
 }
 
 // ── Auto-update ───────────────────────────────────────────────────────────────
 
-private data class ReleaseInfo(val version: String, val htmlUrl: String)
+private data class ReleaseInfo(
+    val version: String,
+    val htmlUrl: String,
+)
 
 private suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
     runCatching {
@@ -385,9 +406,17 @@ private suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers
     }.getOrNull()
 }
 
-private fun isNewer(latest: String, current: String): Boolean {
+private fun isNewer(
+    latest: String,
+    current: String,
+): Boolean {
     fun parse(v: String) = v.split(".").map { it.toIntOrNull() ?: 0 }
-    val l = parse(latest); val c = parse(current)
-    for (i in 0..2) { val lv = l.getOrElse(i) { 0 }; val cv = c.getOrElse(i) { 0 }; if (lv != cv) return lv > cv }
+    val l = parse(latest)
+    val c = parse(current)
+    for (i in 0..2) {
+        val lv = l.getOrElse(i) { 0 }
+        val cv = c.getOrElse(i) { 0 }
+        if (lv != cv) return lv > cv
+    }
     return false
 }

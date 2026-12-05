@@ -1,5 +1,5 @@
-import java.util.zip.ZipFile
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     alias(libs.plugins.android.application)
@@ -72,8 +72,8 @@ android {
     // shared:ui's commonMain Compose resources assembled with the namespace prefix the CMP runtime
     // expects. Required because com.android.kotlin.multiplatform.library doesn't wire them into
     // the asset pipeline (see shared/ui/build.gradle.kts: assembleAndroidMainComposeResources).
-    sourceSets["main"].assets.srcDirs(
-        "../shared/ui/build/generated/compose/resourceGenerator/assembledResources/androidMain"
+    sourceSets["main"].assets.directories.add(
+        "../shared/ui/build/generated/compose/resourceGenerator/assembledResources/androidMain",
     )
 }
 
@@ -92,14 +92,14 @@ tasks.register("verifyApkComposeResources") {
     inputs.file(apk)
     doLast {
         val expectedEntries = listOf(
-            "assets/composeResources/longbox.shared.ui.generated.resources/drawable/longbox_logo.png"
+            "assets/composeResources/longbox.shared.ui.generated.resources/drawable/longbox_logo.png",
         )
         ZipFile(apk.get().asFile).use { zip ->
             for (entry in expectedEntries) {
                 requireNotNull(zip.getEntry(entry)) {
                     "Compose resource missing from APK: $entry\n" +
-                    "Check assembleAndroidMainComposeResources in shared/ui/build.gradle.kts " +
-                    "and the sourceSets[\"main\"].assets.srcDirs wiring in androidApp/build.gradle.kts."
+                        "Check assembleAndroidMainComposeResources in shared/ui/build.gradle.kts " +
+                        "and the sourceSets[\"main\"].assets.srcDirs wiring in androidApp/build.gradle.kts."
                 }
             }
         }

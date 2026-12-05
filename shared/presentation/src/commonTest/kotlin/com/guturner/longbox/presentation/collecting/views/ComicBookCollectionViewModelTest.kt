@@ -80,8 +80,11 @@ class ComicBookCollectionViewModelTest {
         // Given / When: the view model was created in setup()
 
         // Then: the library is re-synced once on open, and the spinner is off again
-        assertEquals(1, comicBookCollectionRepository.refreshCount,
-            "Opening the library must refresh once so the user sees the latest server state")
+        assertEquals(
+            1,
+            comicBookCollectionRepository.refreshCount,
+            "Opening the library must refresh once so the user sees the latest server state",
+        )
         assertFalse(viewModel.state.value.isRefreshing)
         assertNull(viewModel.state.value.message)
     }
@@ -187,8 +190,11 @@ class ComicBookCollectionViewModelTest {
         advancePastPollInterval()
 
         // Then: polling stops
-        assertEquals(before + 2, comicBookCollectionRepository.refreshCount,
-            "Polling must stop once nothing is pending, or the app hammers the server forever")
+        assertEquals(
+            before + 2,
+            comicBookCollectionRepository.refreshCount,
+            "Polling must stop once nothing is pending, or the app hammers the server forever",
+        )
     }
 
     @Test
@@ -222,7 +228,10 @@ class ComicBookCollectionViewModelTest {
     @Test
     fun testSetTextFiltersEntries() {
         // Given
-        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook), Fixtures.comicBookCollectionEntry(E2, imageComicBook))
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook),
+        )
 
         // When
         viewModel.setText("Series 2")
@@ -236,7 +245,10 @@ class ComicBookCollectionViewModelTest {
     @Test
     fun testToggleSeriesAddsThenRemovesFilter() {
         // Given
-        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook), Fixtures.comicBookCollectionEntry(E2, imageComicBook))
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook),
+        )
 
         // When / Then: first tap narrows to that series
         viewModel.toggleSeries(dcComicBook.series.id)
@@ -252,8 +264,11 @@ class ComicBookCollectionViewModelTest {
     @Test
     fun testTogglePublisherFiltersEntries() {
         // Given
-        comicBookCollectionRepository.entries.value =
-            listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook), Fixtures.comicBookCollectionEntry(E2, imageComicBook), Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook))
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook),
+            Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook),
+        )
 
         // When: OR within one dimension
         viewModel.togglePublisher(Fixtures.dcComicBookPublisher.id)
@@ -307,8 +322,11 @@ class ComicBookCollectionViewModelTest {
 
         // Then
         assertEquals(ComicBookCollectionQueryFilter(), viewModel.state.value.query.filter)
-        assertEquals(ComicBookCollectionSort.RECENTLY_ADDED, viewModel.state.value.query.sort,
-            "Clearing filters must not throw away the user's chosen sort")
+        assertEquals(
+            ComicBookCollectionSort.RECENTLY_ADDED,
+            viewModel.state.value.query.sort,
+            "Clearing filters must not throw away the user's chosen sort",
+        )
     }
 
     @Test
@@ -344,8 +362,11 @@ class ComicBookCollectionViewModelTest {
     @Test
     fun testApplyUserSortOverridesQuerySortUntilCleared() {
         // Given
-        comicBookCollectionRepository.entries.value =
-            listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook), Fixtures.comicBookCollectionEntry(E2, imageComicBook), Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook))
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook),
+            Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook),
+        )
         val titleDescending = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false)))
 
         // When
@@ -412,8 +433,10 @@ class ComicBookCollectionViewModelTest {
         // Then
         assertEquals(listOf(E1 to C1), containerRepository.moves)
         assertEquals(1, containerRepository.refreshContainersCount, "Container entry counts must update after a move")
-        assertTrue(comicBookCollectionRepository.refreshCount > before,
-            "Collection must be refreshed after moveToContainer so the UI updates without a restart")
+        assertTrue(
+            comicBookCollectionRepository.refreshCount > before,
+            "Collection must be refreshed after moveToContainer so the UI updates without a restart",
+        )
     }
 
     @Test
@@ -511,8 +534,10 @@ class ComicBookCollectionViewModelTest {
         // Then
         assertEquals(listOf(E1), containerRepository.removedFromContainer)
         assertEquals(1, containerRepository.refreshContainersCount)
-        assertTrue(comicBookCollectionRepository.refreshCount > before,
-            "Collection must be refreshed after removeFromContainer so the entry moves to unsorted view")
+        assertTrue(
+            comicBookCollectionRepository.refreshCount > before,
+            "Collection must be refreshed after removeFromContainer so the entry moves to unsorted view",
+        )
     }
 
     @Test
@@ -615,8 +640,10 @@ class ComicBookCollectionViewModelTest {
         assertEquals(setOf(E1 to C1, E2 to C1), containerRepository.moves.toSet())
         assertTrue(viewModel.state.value.selectedEntries.isEmpty())
         assertEquals(1, containerRepository.refreshContainersCount, "Containers refresh once, not once per comic")
-        assertTrue(comicBookCollectionRepository.refreshCount > before,
-            "Collection must be refreshed after moveSelectedTo so moved comics leave the source container")
+        assertTrue(
+            comicBookCollectionRepository.refreshCount > before,
+            "Collection must be refreshed after moveSelectedTo so moved comics leave the source container",
+        )
     }
 
     @Test

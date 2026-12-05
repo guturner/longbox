@@ -42,13 +42,17 @@ class ComicBookMapperTest {
         variantCovers = listOf(ComicBookCover("Cover B Jim Lee Variant", null, "76194138525000121")),
         credits = listOf(
             ComicBookCreatorCredit(ComicBookCreatorRef(ComicBookCreatorId(4), "Scott Snyder"), setOf(ComicBookCreatorRole.WRITER)),
-            ComicBookCreatorCredit(ComicBookCreatorRef(ComicBookCreatorId(5), "Nick Dragotta"), setOf(ComicBookCreatorRole.ARTIST, ComicBookCreatorRole.COVER_ARTIST)),
+            ComicBookCreatorCredit(
+                ComicBookCreatorRef(ComicBookCreatorId(5), "Nick Dragotta"),
+                setOf(ComicBookCreatorRole.ARTIST, ComicBookCreatorRole.COVER_ARTIST),
+            ),
         ),
         storyArcs = listOf(StoryArcRef(StoryArcId(6), "The Zoo")),
         upc = "76194138525000111",
     )
 
-    @Test fun testAsComicBookDto() {
+    @Test
+    fun testAsComicBookDto() {
         // Given / When
         val comicBookDto = ComicBookMapper.asComicBookDto(comicBook)
 
@@ -79,7 +83,8 @@ class ComicBookMapperTest {
         assertEquals("76194138525000111", comicBookDto.upc)
     }
 
-    @Test fun testAsComicBookDtoWithMinimalComicBook() {
+    @Test
+    fun testAsComicBookDtoWithMinimalComicBook() {
         // Given: an issue Metron knows little about yet
         val minimalComicBook = comicBook.copy(
             title = null, coverDate = null, storeDate = null, summary = null,
@@ -103,7 +108,8 @@ class ComicBookMapperTest {
         assertNull(comicBookDto.upc)
     }
 
-    @Test fun testAsComicBook() {
+    @Test
+    fun testAsComicBook() {
         // Given
         val comicBookDto = ComicBookDto(
             id = 1,
@@ -144,7 +150,8 @@ class ComicBookMapperTest {
         assertEquals("76194138525000111", mapped.upc)
     }
 
-    @Test fun testAsComicBookWithOnlyRequiredFields() {
+    @Test
+    fun testAsComicBookWithOnlyRequiredFields() {
         // Given: everything optional left off the wire
         val comicBookDto = ComicBookDto(
             id = 1,
@@ -169,7 +176,8 @@ class ComicBookMapperTest {
         assertNull(mapped.upc)
     }
 
-    @Test fun testAsComicBookParsesTimestampDates() {
+    @Test
+    fun testAsComicBookParsesTimestampDates() {
         // Given: dates sent with a time component
         val comicBookDto = ComicBookMapper.asComicBookDto(comicBook).copy(coverDate = "2024-12-01T00:00:00Z", storeDate = "2024-10-09T05:00:00-04:00")
 
@@ -181,7 +189,8 @@ class ComicBookMapperTest {
         assertEquals(CalendarDate(2024, 10, 9), mapped.storeDate)
     }
 
-    @Test fun testAsComicBookDropsUnreadableDates() {
+    @Test
+    fun testAsComicBookDropsUnreadableDates() {
         // Given: an impossible day and a placeholder instead of a date
         val comicBookDto = ComicBookMapper.asComicBookDto(comicBook).copy(coverDate = "2024-02-30", storeDate = "TBD")
 
@@ -193,7 +202,8 @@ class ComicBookMapperTest {
         assertNull(mapped.storeDate)
     }
 
-    @Test fun testAsComicBookDropsUnknownCreatorRoles() {
+    @Test
+    fun testAsComicBookDropsUnknownCreatorRoles() {
         // Given: a role this client doesn't know, and one in the wrong case
         val comicBookDto = ComicBookMapper.asComicBookDto(comicBook).copy(
             credits = listOf(ComicBookCreatorCreditDto(ComicBookCreatorRefDto(4, "Scott Snyder"), listOf("WRITER", "SHOWRUNNER", "editor"))),
@@ -206,7 +216,8 @@ class ComicBookMapperTest {
         assertEquals(setOf(ComicBookCreatorRole.WRITER), mapped.credits.single().roles)
     }
 
-    @Test fun testAsComicBookKeepsCreditWhenNoRolesAreKnown() {
+    @Test
+    fun testAsComicBookKeepsCreditWhenNoRolesAreKnown() {
         // Given
         val comicBookDto = ComicBookMapper.asComicBookDto(comicBook).copy(
             credits = listOf(ComicBookCreatorCreditDto(ComicBookCreatorRefDto(7, "Jane Doe"), listOf("SHOWRUNNER"))),
@@ -220,7 +231,8 @@ class ComicBookMapperTest {
         assertTrue(mapped.credits.single().roles.isEmpty())
     }
 
-    @Test fun testAsComicBookCollapsesDuplicateRoles() {
+    @Test
+    fun testAsComicBookCollapsesDuplicateRoles() {
         // Given
         val comicBookDto = ComicBookMapper.asComicBookDto(comicBook).copy(
             credits = listOf(ComicBookCreatorCreditDto(ComicBookCreatorRefDto(4, "Scott Snyder"), listOf("WRITER", "WRITER"))),
@@ -233,7 +245,8 @@ class ComicBookMapperTest {
         assertEquals(setOf(ComicBookCreatorRole.WRITER), mapped.credits.single().roles)
     }
 
-    @Test fun testIssueNumberIsPassedThroughUnchanged() {
+    @Test
+    fun testIssueNumberIsPassedThroughUnchanged() {
         // Given: issue "numbers" that aren't numbers
         for (raw in listOf("½", "Annual 1", "1.MU", "-1", "0")) {
             val withIssueNumber = comicBook.copy(issueNumber = ComicBookIssueNumber(raw))
@@ -248,7 +261,8 @@ class ComicBookMapperTest {
         }
     }
 
-    @Test fun testRoundTripPreservesComicBook() {
+    @Test
+    fun testRoundTripPreservesComicBook() {
         // Given / When: server → wire → client
         val roundTripped = ComicBookMapper.asComicBook(ComicBookMapper.asComicBookDto(comicBook))
 

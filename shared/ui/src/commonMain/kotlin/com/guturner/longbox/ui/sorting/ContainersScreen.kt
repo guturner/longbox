@@ -20,9 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -31,10 +31,10 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,40 +56,39 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.IntOffset
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.jetbrains.compose.resources.ExperimentalResourceApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.common.ContainerId
-import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
+import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.logging.entities.AppLogger
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.ThemeMode
-import com.guturner.longbox.ui.components.CoverSize
-import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.collecting.AppSettingsDialog
 import com.guturner.longbox.ui.collecting.LogViewerDialog
+import com.guturner.longbox.ui.components.CoverSize
+import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.rainbowFor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import longbox.shared.ui.generated.resources.Res
 import longbox.shared.ui.generated.resources.container_longbox_empty
 import longbox.shared.ui.generated.resources.container_longbox_full
@@ -108,6 +107,7 @@ import longbox.shared.ui.generated.resources.logo_marvel
 import longbox.shared.ui.generated.resources.logo_titan_books
 import longbox.shared.ui.generated.resources.longbox_logo
 import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.painterResource
 
 /** Number of pill columns per row. */
@@ -196,7 +196,10 @@ internal fun ContainersScreen(
     var rootOffset by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(state.message) {
-        state.message?.let { snackbar.showSnackbar(it.text); viewModel.dismissMessage() }
+        state.message?.let {
+            snackbar.showSnackbar(it.text)
+            viewModel.dismissMessage()
+        }
     }
 
     Scaffold(
@@ -231,14 +234,56 @@ internal fun ContainersScreen(
                             Icon(Icons.Filled.Menu, contentDescription = "Menu", tint = MaterialTheme.colorScheme.onSurface)
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Show All Comics") }, onClick = { menuOpen = false; onBrowseAll() })
-                            DropdownMenuItem(text = { Text("New Releases") }, onClick = { menuOpen = false; onOpenReleases() })
-                            DropdownMenuItem(text = { Text("Pull List") }, onClick = { menuOpen = false; onOpenPullList() })
-                            DropdownMenuItem(text = { Text("Help") }, onClick = { menuOpen = false; onOpenHelp() })
+                            DropdownMenuItem(
+                                text = { Text("Show All Comics") },
+                                onClick = {
+                                    menuOpen = false
+                                    onBrowseAll()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("New Releases") },
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenReleases()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Pull List") },
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenPullList()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Help") },
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenHelp()
+                                },
+                            )
                             HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Settings") }, onClick = { menuOpen = false; showSettings = true })
-                            DropdownMenuItem(text = { Text("Logs") }, onClick = { menuOpen = false; showLogs = true })
-                            DropdownMenuItem(text = { Text("Sign Out") }, onClick = { menuOpen = false; onSignOut() })
+                            DropdownMenuItem(
+                                text = { Text("Settings") },
+                                onClick = {
+                                    menuOpen = false
+                                    showSettings = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Logs") },
+                                onClick = {
+                                    menuOpen = false
+                                    showLogs = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Sign Out") },
+                                onClick = {
+                                    menuOpen = false
+                                    onSignOut()
+                                },
+                            )
                             platform.onQuit?.let { quit ->
                                 DropdownMenuItem(text = { Text("Quit") }, onClick = quit)
                             }
@@ -346,7 +391,10 @@ internal fun ContainersScreen(
 
     if (showCreate) {
         CreateContainerDialog(
-            onCreate = { name, kind -> viewModel.createContainer(name, kind); showCreate = false },
+            onCreate = { name, kind ->
+                viewModel.createContainer(name, kind)
+                showCreate = false
+            },
             onDismiss = { showCreate = false },
         )
     }
@@ -354,7 +402,10 @@ internal fun ContainersScreen(
     renameTarget?.let { target ->
         RenameContainerDialog(
             current = target.name,
-            onRename = { newName -> viewModel.renameContainer(target.id, newName); renameTarget = null },
+            onRename = { newName ->
+                viewModel.renameContainer(target.id, newName)
+                renameTarget = null
+            },
             onDismiss = { renameTarget = null },
         )
     }
@@ -362,7 +413,10 @@ internal fun ContainersScreen(
     labelTarget?.let { target ->
         ContainerLabelDialog(
             container = target,
-            onSave = { label -> viewModel.updateLabel(target.id, label); labelTarget = null },
+            onSave = { label ->
+                viewModel.updateLabel(target.id, label)
+                labelTarget = null
+            },
             onDismiss = { labelTarget = null },
         )
     }
@@ -540,25 +594,48 @@ private fun ContainerPill(
                 )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(text = { Text("Rename") }, onClick = { menuOpen = false; onRename() })
-                DropdownMenuItem(text = { Text("Label") }, onClick = { menuOpen = false; onLabel() })
-                DropdownMenuItem(text = { Text("Remove") }, onClick = { menuOpen = false; onDelete() })
+                DropdownMenuItem(
+                    text = { Text("Rename") },
+                    onClick = {
+                        menuOpen = false
+                        onRename()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Label") },
+                    onClick = {
+                        menuOpen = false
+                        onLabel()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Remove") },
+                    onClick = {
+                        menuOpen = false
+                        onDelete()
+                    },
+                )
             }
         }
     }
 }
 
-private fun containerImageRes(kind: ContainerKind, entryCount: Int) = when (kind) {
+private fun containerImageRes(
+    kind: ContainerKind,
+    entryCount: Int,
+) = when (kind) {
     ContainerKind.STACK -> when {
         entryCount >= 25 -> Res.drawable.container_stack_tall
         entryCount >= 10 -> Res.drawable.container_stack_medium
         else -> Res.drawable.container_stack_short
     }
+
     ContainerKind.SHORT_BOX -> when {
         entryCount == 0 -> Res.drawable.container_shortbox_empty
         entryCount.toFloat() / 100f >= 0.75f -> Res.drawable.container_shortbox_full
         else -> Res.drawable.container_shortbox_half
     }
+
     ContainerKind.LONG_BOX -> when {
         entryCount.toFloat() / 250f >= 0.75f -> Res.drawable.container_longbox_full
         entryCount.toFloat() / 250f >= 0.25f -> Res.drawable.container_longbox_half
@@ -573,7 +650,10 @@ private fun kindLabel(kind: ContainerKind) = when (kind) {
 }
 
 @Composable
-internal fun CreateContainerDialog(onCreate: (String, ContainerKind) -> Unit, onDismiss: () -> Unit) {
+internal fun CreateContainerDialog(
+    onCreate: (String, ContainerKind) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(ContainerKind.SHORT_BOX) }
 
@@ -630,11 +710,14 @@ private fun ContainerLabelDialog(
     var showInQr by remember { mutableStateOf(container.label?.showInQr ?: true) }
 
     val deepLink = "longbox://containers/${container.id.value}"
+
     @OptIn(ExperimentalResourceApi::class)
     val logoBytes by produceState<ByteArray?>(null, selectedLogo, showInQr) {
         value = if (selectedLogo != null && showInQr) {
             runCatching { Res.readBytes(logoResourcePath(selectedLogo!!)) }.getOrNull()
-        } else null
+        } else {
+            null
+        }
     }
     val qr by produceState<ImageBitmap?>(null, deepLink, logoBytes, labelText, textPosition) {
         val centerText = if (logoBytes != null && textPosition != ContainerLabelTextPosition.NONE && labelText.isNotEmpty()) labelText else null
@@ -675,11 +758,15 @@ private fun ContainerLabelDialog(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
                                     .then(
-                                        if (isSelected) Modifier.border(
-                                            2.dp,
-                                            MaterialTheme.colorScheme.primary,
-                                            RoundedCornerShape(8.dp),
-                                        ) else Modifier,
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                2.dp,
+                                                MaterialTheme.colorScheme.primary,
+                                                RoundedCornerShape(8.dp),
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
                                     )
                                     .clickable { selectedLogo = slug },
                                 contentAlignment = Alignment.Center,
@@ -790,7 +877,9 @@ private fun ContainerLabelDialog(
                             textPosition = textPosition,
                             showInQr = showInQr,
                         )
-                    } else null
+                    } else {
+                        null
+                    }
                     onSave(label)
                 },
             ) { Text("Save") }
@@ -823,7 +912,11 @@ private fun logoResourcePath(slug: ContainerLabelLogo): String = when (slug) {
 }
 
 @Composable
-private fun RenameContainerDialog(current: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
+private fun RenameContainerDialog(
+    current: String,
+    onRename: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var name by remember { mutableStateOf(current) }
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -3,13 +3,13 @@ package com.guturner.longbox.server.sorting.services
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.server.sorting.events.ContainerEvent
-import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
+import com.guturner.longbox.server.sorting.events.ContainerEvent
+import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import java.time.Instant
 import java.util.UUID
@@ -43,7 +43,11 @@ class ContainerService(
             )
     }
 
-    suspend fun rename(userId: UUID, containerId: String, newName: String): Result<Container> {
+    suspend fun rename(
+        userId: UUID,
+        containerId: String,
+        newName: String,
+    ): Result<Container> {
         val id = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
         if (newName.isBlank() || newName.length > 100) {
@@ -61,7 +65,10 @@ class ContainerService(
             )
     }
 
-    suspend fun reorderContainers(userId: UUID, containerIds: List<String>): Result<Unit> {
+    suspend fun reorderContainers(
+        userId: UUID,
+        containerIds: List<String>,
+    ): Result<Unit> {
         val ids = containerIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
         if (ids.size != containerIds.size) return Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists."))
         return runCatching { store.reorder(userId, ids) }
@@ -75,12 +82,19 @@ class ContainerService(
      * Saves the account's shelf layout. [slots] is read row by row (index i is slot i, null is
      * empty); ids that no longer exist count as empty, since another device may have deleted them.
      */
-    suspend fun updateLayout(userId: UUID, slots: List<String?>, onlyIfUnarranged: Boolean = false): Result<List<Container>> {
+    suspend fun updateLayout(
+        userId: UUID,
+        slots: List<String?>,
+        onlyIfUnarranged: Boolean = false,
+    ): Result<List<Container>> {
         if (slots.size > MAX_SHELF_SLOTS) return Result.Failure(ApplicationError.InvalidInput("That shelf layout is too big."))
         val ids = slots.map { slot ->
-            if (slot == null) null
-            else runCatching { UUID.fromString(slot) }.getOrNull()
-                ?: return Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists."))
+            if (slot == null) {
+                null
+            } else {
+                runCatching { UUID.fromString(slot) }.getOrNull()
+                    ?: return Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists."))
+            }
         }
         val placed = ids.filterNotNull()
         if (placed.size != placed.toSet().size) {
@@ -93,7 +107,11 @@ class ContainerService(
             )
     }
 
-    suspend fun reorderEntries(userId: UUID, containerId: String, entryIds: List<String>): Result<Unit> {
+    suspend fun reorderEntries(
+        userId: UUID,
+        containerId: String,
+        entryIds: List<String>,
+    ): Result<Unit> {
         val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
         val ids = entryIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -105,7 +123,11 @@ class ContainerService(
             )
     }
 
-    suspend fun updateLabel(userId: UUID, containerId: String, label: ContainerLabel?): Result<Container> {
+    suspend fun updateLabel(
+        userId: UUID,
+        containerId: String,
+        label: ContainerLabel?,
+    ): Result<Container> {
         val id = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
         return runCatching { store.updateLabel(userId, id, label) }
@@ -118,16 +140,25 @@ class ContainerService(
             )
     }
 
-    suspend fun delete(userId: UUID, containerId: String): Result<Unit> {
+    suspend fun delete(
+        userId: UUID,
+        containerId: String,
+    ): Result<Unit> {
         val id = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
         return if (store.delete(userId, id)) {
             containerEvents.publish(ContainerEvent.Deleted(id, now()))
             Result.Success(Unit)
-        } else Result.Failure(ApplicationError.NotFound)
+        } else {
+            Result.Failure(ApplicationError.NotFound)
+        }
     }
 
-    suspend fun moveComicBookCollectionEntry(userId: UUID, entryId: String, containerId: String): Result<ComicBookCollectionEntry> {
+    suspend fun moveComicBookCollectionEntry(
+        userId: UUID,
+        entryId: String,
+        containerId: String,
+    ): Result<ComicBookCollectionEntry> {
         val eId = runCatching { UUID.fromString(entryId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
         val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
@@ -145,7 +176,10 @@ class ContainerService(
         return Result.Success(entry)
     }
 
-    suspend fun removeComicBookCollectionEntryFromContainer(userId: UUID, entryId: String): Result<ComicBookCollectionEntry> {
+    suspend fun removeComicBookCollectionEntryFromContainer(
+        userId: UUID,
+        entryId: String,
+    ): Result<ComicBookCollectionEntry> {
         val eId = runCatching { UUID.fromString(entryId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
         val entry = store.removeFromContainer(userId, eId) ?: return Result.Failure(ApplicationError.NotFound)

@@ -8,31 +8,34 @@ import com.guturner.longbox.contract.session.dtos.RefreshRequest
 import com.guturner.longbox.contract.session.dtos.TokenResponse
 import com.guturner.longbox.server.common.SESSION_AUTH
 import com.guturner.longbox.server.common.UserPrincipal
+import com.guturner.longbox.server.session.persistence.AuthStore
 import com.guturner.longbox.server.session.services.IssuedTokens
 import com.guturner.longbox.server.session.services.SignInResult
 import com.guturner.longbox.server.session.services.TokenService
-import com.guturner.longbox.server.session.persistence.AuthStore
 import io.ktor.http.Cookie
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.auth.HttpAuthHeader
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.parseAuthorizationHeader
 import io.ktor.server.auth.principal
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
+import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
-import io.ktor.http.auth.HttpAuthHeader
-import io.ktor.server.request.receive
 
 const val ACCESS_COOKIE = "lb_access"
 const val REFRESH_COOKIE = "lb_refresh"
 val AUTH_RATE_LIMIT = RateLimitName("auth")
 
-fun Route.authRoutes(tokens: TokenService, users: AuthStore) {
+fun Route.authRoutes(
+    tokens: TokenService,
+    users: AuthStore,
+) {
     route("$API_V1/auth") {
         rateLimit(AUTH_RATE_LIMIT) {
             post("google") {
@@ -43,8 +46,10 @@ fun Route.authRoutes(tokens: TokenService, users: AuthStore) {
                 when (val result = tokens.signInWithGoogle(request.idToken)) {
                     SignInResult.InvalidToken ->
                         call.respond(HttpStatusCode.Unauthorized, ApplicationErrorDto("invalid_token", "Google sign-in could not be verified"))
+
                     SignInResult.NotAllowed ->
                         call.respond(HttpStatusCode.Forbidden, ApplicationErrorDto("not_allowed", "This account is not allowed on this server"))
+
                     is SignInResult.Success ->
                         call.respondTokens(result.tokens, asCookies = request.client == "web")
                 }
@@ -78,7 +83,10 @@ fun Route.authRoutes(tokens: TokenService, users: AuthStore) {
     }
 }
 
-private suspend fun ApplicationCall.respondTokens(tokens: IssuedTokens, asCookies: Boolean) {
+private suspend fun ApplicationCall.respondTokens(
+    tokens: IssuedTokens,
+    asCookies: Boolean,
+) {
     if (asCookies) {
         // OWASP Session Management: Secure + HttpOnly + SameSite=Strict, narrowest useful Path.
         response.cookies.append(authCookie(ACCESS_COOKIE, tokens.accessToken, tokens.accessExpiresInSeconds, "/api"))
@@ -94,7 +102,12 @@ private fun ApplicationCall.clearAuthCookies() {
     response.cookies.append(authCookie(REFRESH_COOKIE, "", 0, "$API_V1/auth"))
 }
 
-private fun authCookie(name: String, value: String, maxAgeSeconds: Long, path: String) = Cookie(
+private fun authCookie(
+    name: String,
+    value: String,
+    maxAgeSeconds: Long,
+    path: String,
+) = Cookie(
     name = name,
     value = value,
     maxAge = maxAgeSeconds.toInt(),

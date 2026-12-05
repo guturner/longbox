@@ -4,10 +4,10 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
-import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +19,10 @@ class MockComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> 
     override fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>> = entries
     override suspend fun refreshComicBookCollection(): Result<Unit> = Result.Success(Unit)
 
-    override suspend fun queueComicBookScan(barcode: ComicBookBarcode, targetContainerId: ContainerId?): Result<ComicBookCollectionEntry> {
+    override suspend fun queueComicBookScan(
+        barcode: ComicBookBarcode,
+        targetContainerId: ContainerId?,
+    ): Result<ComicBookCollectionEntry> {
         scanned += barcode
 
         val entry = ComicBookCollectionEntry(
@@ -28,7 +31,7 @@ class MockComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> 
             ComicBookCollectionEntryLifecycleState.PENDING,
             null,
             null,
-            0
+            0,
         )
         entries.value += entry
 

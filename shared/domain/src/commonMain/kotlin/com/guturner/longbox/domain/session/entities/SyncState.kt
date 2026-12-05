@@ -9,5 +9,5 @@ data class SyncState(
     val isServerReachable: Boolean,
     val pendingChanges: Int,
     val lastSyncedAtEpochMillis: Long?,
-    val isSyncing: Boolean = false
+    val isSyncing: Boolean = false,
 )

@@ -10,7 +10,7 @@ plugins {
 kotlin {
     jvmToolchain(21)
 
-    androidLibrary {
+    android {
         namespace = "com.guturner.longbox.ui"
         compileSdk = 37
         minSdk = 28
@@ -24,11 +24,11 @@ kotlin {
             api(project(":shared:presentation"))
             api(project(":shared:data")) // only AppGraph (the client composition root) touches it
 
-            api(compose.runtime)
-            api(compose.foundation)
-            api(compose.material3)
-            api(compose.materialIconsExtended)
-            api(compose.ui)
+            api(libs.compose.runtime)
+            api(libs.compose.foundation)
+            api(libs.compose.material3)
+            api(libs.compose.material.icons.extended)
+            api(libs.compose.ui)
 
             implementation(libs.lifecycle.viewmodel.compose)
             implementation(libs.lifecycle.runtime.compose)
@@ -36,7 +36,7 @@ kotlin {
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
             implementation(libs.kotlinx.serialization.json)
-            implementation(compose.components.resources)
+            implementation(libs.compose.components.resources)
         }
     }
 }

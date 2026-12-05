@@ -6,10 +6,10 @@ data class StoryArc(
     val id: StoryArcId,
     val name: String,
     val description: String?,
-    val imageUrl: String?
+    val imageUrl: String?,
 )
 
 data class StoryArcRef(
     val id: StoryArcId,
-    val name: String
+    val name: String,
 )

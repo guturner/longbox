@@ -5,5 +5,5 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class ComicBookPublisherDto(
     val id: Long,
-    val name: String
+    val name: String,
 )

@@ -7,7 +7,7 @@ package com.guturner.longbox.domain.collecting.entities
 data class CalendarDate(
     val year: Int,
     val month: Int,
-    val day: Int
+    val day: Int,
 ) : Comparable<CalendarDate> {
 
     init {
@@ -36,8 +36,7 @@ data class CalendarDate(
 
     override fun compareTo(other: CalendarDate): Int = epochDay.compareTo(other.epochDay)
 
-    override fun toString(): String =
-        "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
+    override fun toString(): String = "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
 
     companion object {
 
@@ -62,13 +61,15 @@ data class CalendarDate(
             return CalendarDate(y, m, d)
         }
 
-        private fun daysInMonth(year: Int, month: Int): Int = when (month) {
+        private fun daysInMonth(
+            year: Int,
+            month: Int,
+        ): Int = when (month) {
             2 -> if (isLeap(year)) 29 else 28
             4, 6, 9, 11 -> 30
             else -> 31
         }
 
-        private fun isLeap(year: Int): Boolean =
-            (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+        private fun isLeap(year: Int): Boolean = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
     }
 }

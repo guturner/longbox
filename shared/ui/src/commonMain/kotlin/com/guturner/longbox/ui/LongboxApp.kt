@@ -29,24 +29,24 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
-import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
-import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.StoryArcId
-import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
+import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
-import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
-import com.guturner.longbox.presentation.pulling.views.PullListViewModel
 import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewModel
+import com.guturner.longbox.presentation.pulling.views.PullListViewModel
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
 import com.guturner.longbox.presentation.scanning.views.ScanViewModel
 import com.guturner.longbox.presentation.session.constants.SessionPhase
 import com.guturner.longbox.presentation.session.views.SessionViewModel
 import com.guturner.longbox.presentation.sorting.states.ContainerState
 import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
+import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
 import com.guturner.longbox.ui.collecting.ComicBookCollectionScreen
 import com.guturner.longbox.ui.collecting.ComicBookDetailScreen
 import com.guturner.longbox.ui.components.CenteredMessage
@@ -61,13 +61,24 @@ import com.guturner.longbox.ui.sorting.StoryArcScreen
 import kotlinx.serialization.Serializable
 
 @Serializable internal data object LibraryRoute
+
 @Serializable internal data class ComicRoute(val id: Long)
+
 @Serializable internal data class CreatorRoute(val id: Long)
+
 @Serializable internal data class StoryArcRoute(val id: Long)
+
 @Serializable internal data object ReleasesRoute
+
 @Serializable internal data object PullListRoute
-@Serializable internal data class ScanRoute(val check: Boolean, val containerId: String? = null)
+
+@Serializable internal data class ScanRoute(
+    val check: Boolean,
+    val containerId: String? = null,
+)
+
 @Serializable internal data object ContainersRoute
+
 @Serializable internal data object HelpRoute
 
 /** Root of every client. Platform shells only supply [graph] and [platform].
@@ -92,8 +103,18 @@ fun LongboxApp(
             val session = viewModel { SessionViewModel(graph.sessionRepository) }
             when (session.phase.collectAsStateWithLifecycle().value) {
                 SessionPhase.RESTORING -> CenteredMessage("Opening your longbox…")
+
                 SessionPhase.SIGNED_OUT -> SignInScreen(session)
-                SessionPhase.SIGNED_IN -> SignedInApp(graph, platform, themeMode, onSignOut = session::signOut, onThemeModeChange = graph::setThemeMode, pendingContainerId = pendingContainerId, onContainerNavConsumed = onContainerNavConsumed)
+
+                SessionPhase.SIGNED_IN -> SignedInApp(
+                    graph,
+                    platform,
+                    themeMode,
+                    onSignOut = session::signOut,
+                    onThemeModeChange = graph::setThemeMode,
+                    pendingContainerId = pendingContainerId,
+                    onContainerNavConsumed = onContainerNavConsumed,
+                )
             }
         }
     }
@@ -115,12 +136,22 @@ private fun SignedInApp(
     val goHome: () -> Unit = { nav.popBackStack(LibraryRoute, inclusive = false) }
     // Activity/window-scoped so filters survive navigating into details and back.
     val comicBookCollectionViewModel: ComicBookCollectionViewModel = viewModel {
-        ComicBookCollectionViewModel(graph.viewComicBookCollection, graph.refreshComicBookCollection, graph.removeComicBookFromCollection, graph.syncRepository, graph.containerRepository)
+        ComicBookCollectionViewModel(
+            graph.viewComicBookCollection,
+            graph.refreshComicBookCollection,
+            graph.removeComicBookFromCollection,
+            graph.syncRepository,
+            graph.containerRepository,
+        )
     }
-    val containersVm: ContainerViewModel = viewModel { ContainerViewModel(graph.containerRepository, graph.collectionRepository.observeComicBookCollectionEntries()) }
+    val containersVm: ContainerViewModel = viewModel {
+        ContainerViewModel(graph.containerRepository, graph.collectionRepository.observeComicBookCollectionEntries())
+    }
     val containersState: ContainerState by containersVm.state.collectAsStateWithLifecycle()
     val pullListVm: PullListViewModel = viewModel { PullListViewModel(graph.pullList, graph.collectionRepository, graph.lookupWeeklyPullList, graph.clock) }
-    val manualScan: ScanViewModel = viewModel(key = "manual-scan") { ScanViewModel(graph.queueComicBookScan, graph.checkComicBookOwnership, graph.nowMillis, containerRepository = graph.containerRepository) }
+    val manualScan: ScanViewModel = viewModel(key = "manual-scan") {
+        ScanViewModel(graph.queueComicBookScan, graph.checkComicBookOwnership, graph.nowMillis, containerRepository = graph.containerRepository)
+    }
     var showManualEntry by remember { mutableStateOf(false) }
     var activeContainer by remember { mutableStateOf<Container?>(null) }
     val coverSize by graph.coverSize.collectAsStateWithLifecycle()
@@ -185,8 +216,14 @@ private fun SignedInApp(
             CreatorScreen(
                 viewModel = vm,
                 onGoHome = goHome,
-                onShowAsWriter = { comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(writerIds = setOf(id))); goHome() },
-                onShowAsArtist = { comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(artistIds = setOf(id))); goHome() },
+                onShowAsWriter = {
+                    comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(writerIds = setOf(id)))
+                    goHome()
+                },
+                onShowAsArtist = {
+                    comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(artistIds = setOf(id)))
+                    goHome()
+                },
             )
         }
         composable<StoryArcRoute> { entry ->
@@ -195,7 +232,10 @@ private fun SignedInApp(
             StoryArcScreen(
                 viewModel = vm,
                 onGoHome = goHome,
-                onShowInLibrary = { comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(storyArcIds = setOf(id))); goHome() },
+                onShowInLibrary = {
+                    comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(storyArcIds = setOf(id)))
+                    goHome()
+                },
             )
         }
         composable<ReleasesRoute> {
@@ -213,7 +253,14 @@ private fun SignedInApp(
             val route = entry.toRoute<ScanRoute>()
             val initialContainerId = route.containerId?.let { ContainerId(it) }
             val vm = viewModel(key = "scan-${route.check}-${route.containerId}") {
-                ScanViewModel(graph.queueComicBookScan, graph.checkComicBookOwnership, graph.nowMillis, if (route.check) ScanMode.CHECK else ScanMode.ADD, graph.containerRepository, initialContainerId)
+                ScanViewModel(
+                    graph.queueComicBookScan,
+                    graph.checkComicBookOwnership,
+                    graph.nowMillis,
+                    if (route.check) ScanMode.CHECK else ScanMode.ADD,
+                    graph.containerRepository,
+                    initialContainerId,
+                )
             }
             ScanScreen(vm, scanner, onClose = { nav.popBackStack() })
         }
@@ -264,7 +311,8 @@ private fun HelpScreen(onGoBack: () -> Unit) {
             item {
                 HelpSection(
                     "Container types",
-                    "Stack — comics on the shelf, no size limit.\nShort box — up to 100 comics.\nLong box — up to 250 comics.\n\nTap a container on the home screen to browse its contents.",
+                    "Stack — comics on the shelf, no size limit.\nShort box — up to 100 comics.\nLong box — up to 250 comics.\n\n" +
+                        "Tap a container on the home screen to browse its contents.",
                 )
             }
             item {
@@ -276,7 +324,8 @@ private fun HelpScreen(onGoBack: () -> Unit) {
             item {
                 HelpSection(
                     "Barcode scanning",
-                    "Comics use EAN-13 (12-digit) + EAN-5 (5-digit add-on) barcodes. Keep the full barcode in frame to capture all 17 digits — the add-on identifies the specific cover and issue number.",
+                    "Comics use EAN-13 (12-digit) + EAN-5 (5-digit add-on) barcodes. Keep the full barcode in frame to capture all 17 digits — " +
+                        "the add-on identifies the specific cover and issue number.",
                 )
             }
             item {
@@ -288,7 +337,8 @@ private fun HelpScreen(onGoBack: () -> Unit) {
             item {
                 HelpSection(
                     "Box view",
-                    "When browsing a container, tap the box icon in the top-right to switch between grid and box-browse view. In box view, long-press the peek strip at the bottom to activate fast-scroll (3× drag speed).",
+                    "When browsing a container, tap the box icon in the top-right to switch between grid and box-browse view. " +
+                        "In box view, long-press the peek strip at the bottom to activate fast-scroll (3× drag speed).",
                 )
             }
         }
@@ -296,7 +346,10 @@ private fun HelpScreen(onGoBack: () -> Unit) {
 }
 
 @Composable
-private fun HelpSection(title: String, body: String) {
+private fun HelpSection(
+    title: String,
+    body: String,
+) {
     Column(Modifier.padding(vertical = 10.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         Text(

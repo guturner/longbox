@@ -5,8 +5,8 @@ import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper.asComicB
 import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper.asComicBookDto
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
-import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ContainerId
 
 object ComicBookCollectionEntryMapper {
     fun asComicBookCollectionEntryDto(entry: ComicBookCollectionEntry): ComicBookCollectionEntryDto = ComicBookCollectionEntryDto(
