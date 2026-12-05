@@ -42,14 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.MultiFormatReader
-import com.google.zxing.NotFoundException
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.ResultMetadataType
-import com.google.zxing.common.HybridBinarizer
 import com.guturner.longbox.ui.ScannerContent
 import java.util.concurrent.Executors
 
@@ -149,75 +141,27 @@ private fun BarcodeGuideOverlay(modifier: Modifier = Modifier) {
 }
 
 /**
- * Decodes UPC-A/EAN-13 plus the 5-digit add-on.
- *
- * To guard against transient misreads (motion blur, partial occlusion), the same main code must
- * appear in [CONFIRM_FRAMES] consecutive frames before the result is accepted. The add-on is
- * captured from any frame during that window; if the grace period ([MAIN_ONLY_GRACE_MS]) elapses
- * without seeing an add-on the main code is accepted alone so pre-1990s books still scan.
+ * CameraX glue: pulls the Y plane out of each frame, turns it upright, and hands it to
+ * [ComicBarcodeDecoder] and [ComicBarcodeConfirmer], which hold the actual logic.
  */
 private class ComicBarcodeAnalyzer(
     private val onCode: (main: String, addOn: String?) -> Unit,
 ) : ImageAnalysis.Analyzer {
 
-    private val reader = MultiFormatReader().apply {
-        setHints(
-            mapOf(
-                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.UPC_A, BarcodeFormat.EAN_13),
-                DecodeHintType.TRY_HARDER to true,
-            ),
-        )
-    }
-
-    // Mutable state tracking the in-progress read.
-    private var pendingMain: String? = null
-    private var pendingAddOn: String? = null
-    private var mainCount: Int = 0
-    private var mainFirstSeen: Long = 0L
+    private val decoder = ComicBarcodeDecoder()
+    private val confirmer = ComicBarcodeConfirmer()
 
     override fun analyze(image: ImageProxy) {
         image.use {
             val (bytes, width, height) = lumaUpright(image)
-            val source = PlanarYUVLuminanceSource(bytes, width, height, 0, 0, width, height, false)
-            val result = try {
-                reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))
-            } catch (_: NotFoundException) {
-                return
-            } finally {
-                reader.reset()
-            }
-
-            val addOn = result.resultMetadata?.get(ResultMetadataType.UPC_EAN_EXTENSION) as? String
-            val now = System.currentTimeMillis()
-
-            if (result.text != pendingMain) {
-                // New barcode seen — reset confirmation window.
-                pendingMain = result.text
-                pendingAddOn = addOn?.takeIf { it.length == 5 }
-                mainCount = 1
-                mainFirstSeen = now
-            } else {
-                mainCount++
-                // Grab add-on the first time we see it in this window.
-                if (pendingAddOn == null && addOn?.length == 5) pendingAddOn = addOn
-            }
-
-            val confirmed = mainCount >= CONFIRM_FRAMES
-            val addOnSettled = pendingAddOn != null || (now - mainFirstSeen > MAIN_ONLY_GRACE_MS)
-
-            if (confirmed && addOnSettled) {
-                val finalAddOn = pendingAddOn
-                Log.d("LONGBOX-SCAN", "emit: code=${result.text} addOn=$finalAddOn (${if (finalAddOn != null) "17-digit" else "12-digit only — may not resolve in Metron"})")
-                pendingMain = null
-                pendingAddOn = null
-                mainCount = 0
-                onCode(result.text, finalAddOn)
-            }
+            val decoded = decoder.decode(bytes, width, height) ?: return
+            val read = confirmer.onFrame(decoded.mainCode, decoded.addOn, System.currentTimeMillis()) ?: return
+            Log.d("LONGBOX-SCAN", "emit: code=${read.mainCode} addOn=${read.addOn} (${if (read.addOn != null) "17-digit" else "12-digit only — may not resolve in Metron"})")
+            onCode(read.mainCode, read.addOn)
         }
     }
 
-    /** Y plane, rotated so barcodes held level in portrait are horizontal for the 1D reader. 1D symbols decode
-     *  in either direction, so one rotation direction serves both 90° and 270°. */
+    /** Y plane, rotated so barcodes held level in portrait are horizontal for the 1D reader. */
     private fun lumaUpright(image: ImageProxy): Triple<ByteArray, Int, Int> {
         val plane = image.planes[0]
         val width = image.width
@@ -230,21 +174,8 @@ private class ComicBarcodeAnalyzer(
             buffer.get(luma, row * width, width)
         }
         return when (image.imageInfo.rotationDegrees) {
-            90, 270 -> {
-                val rotated = ByteArray(luma.size)
-                for (y in 0 until height) for (x in 0 until width) rotated[x * height + (height - 1 - y)] = luma[y * width + x]
-                Triple(rotated, height, width)
-            }
+            90, 270 -> ComicBarcodeDecoder.rotate90(luma, width, height)
             else -> Triple(luma, width, height)
         }
-    }
-
-    private companion object {
-        /** Frames the same main code must appear in before the result is emitted. */
-        const val CONFIRM_FRAMES = 3
-        /** How long to wait for the EAN-5 add-on before accepting the main code alone.
-         *  The add-on symbol is physically smaller and often clips at the edge of the frame;
-         *  2.5 s gives the camera more chances to capture it without frustrating the user. */
-        const val MAIN_ONLY_GRACE_MS = 2_500L
     }
 }

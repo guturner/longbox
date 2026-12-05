@@ -1,118 +1,695 @@
 package com.guturner.longbox.presentation.collecting.views
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
-import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
-import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.labeling.entities.ContainerLabel
-import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
+import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.session.repositories.SyncRepository
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.presentation.Fixtures
+import com.guturner.longbox.presentation.MockComicBookCollectionRepository
+import com.guturner.longbox.presentation.MockContainerRepository
+import com.guturner.longbox.presentation.common.UiMessage
+import com.guturner.longbox.presentation.common.toUiMessage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ComicBookCollectionViewModelTest {
 
-    /** Records calls to refreshComicBookCollection() so tests can assert the collection was re-synced. */
-    private class RecordingComicBookCollectionRepository : ComicBookCollectionRepository {
-        var refreshCount = 0
-        override fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>> = flowOf(emptyList())
-        override suspend fun refreshComicBookCollection(): Result<Unit> { refreshCount++; return Result.Success(Unit) }
-        override suspend fun queueComicBookScan(barcode: ComicBookBarcode, targetContainerId: ContainerId?): Result<ComicBookCollectionEntry> =
-            Result.Failure(ApplicationError.Unexpected("stub"))
-        override suspend fun removeComicBookCollectionEntry(id: ComicBookCollectionEntryId): Result<Unit> = Result.Success(Unit)
-    }
-
-    /** Always returns success for move / remove operations. */
-    private class AlwaysSuccessfulContainerRepository : ContainerRepository {
-        override fun observeContainers(): Flow<List<Container>> = flowOf(emptyList())
-        override suspend fun refreshContainers(): Result<Unit> = Result.Success(Unit)
-        override suspend fun createContainer(name: String, kind: ContainerKind, clientMutationId: String?): Result<Container> =
-            Result.Failure(ApplicationError.Unexpected("stub"))
-        override suspend fun renameContainer(id: ContainerId, newName: String): Result<Container> =
-            Result.Failure(ApplicationError.Unexpected("stub"))
-        override suspend fun updateContainerLabel(id: ContainerId, label: ContainerLabel?): Result<Container> =
-            Result.Failure(ApplicationError.Unexpected("stub"))
-        override suspend fun reorderContainers(orderedIds: List<ContainerId>): Result<Unit> = Result.Success(Unit)
-        override suspend fun reorderComicBookCollectionEntriesInContainer(containerId: ContainerId, orderedComicBookCollectionEntryIds: List<ComicBookCollectionEntryId>): Result<Unit> = Result.Success(Unit)
-        override suspend fun deleteContainer(id: ContainerId): Result<Unit> = Result.Success(Unit)
-        override suspend fun moveComicBookCollectionEntryToContainer(comicBookCollectionEntryId: ComicBookCollectionEntryId, containerId: ContainerId): Result<ComicBookCollectionEntry> =
-            Result.Success(ComicBookCollectionEntry(comicBookCollectionEntryId, "", ComicBookCollectionEntryLifecycleState.IN_BOX, null, null, 0, containerId = containerId))
-        override suspend fun removeComicBookCollectionEntryFromContainer(comicBookCollectionEntryId: ComicBookCollectionEntryId): Result<ComicBookCollectionEntry> =
-            Result.Success(ComicBookCollectionEntry(comicBookCollectionEntryId, "", ComicBookCollectionEntryLifecycleState.IN_STACK, null, null, 0))
-        override fun observeContainerSlotMap(): Flow<List<String?>> = flowOf(emptyList())
-        override suspend fun updateContainerSlotMap(map: List<String?>) = Unit
-    }
-
-    private object MockSyncRepository : SyncRepository {
-        override val state: StateFlow<SyncState> =
-            MutableStateFlow(SyncState(isServerReachable = true, pendingChanges = 0, lastSyncedAtEpochMillis = null))
+    /** Starts at home (server reachable, nothing queued); tests flip it to simulate roaming. */
+    private class MutableSyncRepository : SyncRepository {
+        override val state = MutableStateFlow(SyncState(isServerReachable = true, pendingChanges = 0, lastSyncedAtEpochMillis = null))
         override suspend fun syncNow(): Result<Unit> = Result.Success(Unit)
     }
 
-    private lateinit var comicBookCollectionRepository: RecordingComicBookCollectionRepository
+    private val mainDispatcher = UnconfinedTestDispatcher()
+    private val comicBookCollectionRepository = MockComicBookCollectionRepository()
+    private val containerRepository = MockContainerRepository()
+    private val syncRepository = MutableSyncRepository()
     private lateinit var viewModel: ComicBookCollectionViewModel
+
+    private val dcComicBook = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)
+    private val imageComicBook = Fixtures.comicBook(2, Fixtures.imageComicsComicBookPublisher)
+    private val dynamiteComicBook = Fixtures.comicBook(3, Fixtures.dynamiteEntertainmentComicBookPublisher)
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
-        comicBookCollectionRepository = RecordingComicBookCollectionRepository()
-        viewModel = ComicBookCollectionViewModel(
-            viewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(comicBookCollectionRepository),
-            refreshComicBookCollectionUseCase = RefreshComicBookCollectionUseCase(comicBookCollectionRepository),
-            removeComicBookFromCollectionUseCase = RemoveComicBookFromCollectionUseCase(comicBookCollectionRepository),
-            syncRepository = MockSyncRepository,
-            containerRepository = AlwaysSuccessfulContainerRepository(),
-        )
+        Dispatchers.setMain(mainDispatcher)
+        viewModel = newViewModel(containerRepository)
     }
 
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
+    private fun newViewModel(containerRepository: ContainerRepository?) = ComicBookCollectionViewModel(
+        viewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(comicBookCollectionRepository),
+        refreshComicBookCollectionUseCase = RefreshComicBookCollectionUseCase(comicBookCollectionRepository),
+        removeComicBookFromCollectionUseCase = RemoveComicBookFromCollectionUseCase(comicBookCollectionRepository),
+        syncRepository = syncRepository,
+        containerRepository = containerRepository,
+    )
+
+    private fun displayedIds() = viewModel.state.value.comicBookCollectionEntries.map { it.id }
+
+    private fun advancePastPollInterval() {
+        mainDispatcher.scheduler.advanceTimeBy(POLL_INTERVAL_MS)
+        mainDispatcher.scheduler.runCurrent()
+    }
+
+    @Test
+    fun testInitRefreshesCollection() {
+        // Given / When: the view model was created in setup()
+
+        // Then: the library is re-synced once on open, and the spinner is off again
+        assertEquals(1, comicBookCollectionRepository.refreshCount,
+            "Opening the library must refresh once so the user sees the latest server state")
+        assertFalse(viewModel.state.value.isRefreshing)
+        assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun testStateReflectsRepositoryEntriesAndCounts() {
+        // Given: two resolved comics and one scan still waiting on the catalog
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook),
+            Fixtures.comicBookCollectionEntry(E3, state = ComicBookCollectionEntryLifecycleState.PENDING),
+        )
+
+        // Then
+        val state = viewModel.state.value
+        assertEquals(3, state.comicBookCollectionEntries.size)
+        assertEquals(3, state.totalInCollection)
+        assertEquals(1, state.pendingCount)
+        assertEquals(listOf("DC Comics", "Image Comics"), state.facets.publishers.map { it.label }.sorted())
+    }
+
+    @Test
+    fun testIsRefreshingWhileRefreshIsInFlight() {
+        // Given: the server is slow to answer
+        val gate = CompletableDeferred<Unit>()
+        comicBookCollectionRepository.refreshGate = gate
+
+        // When
+        viewModel.refresh()
+
+        // Then: the spinner shows until the refresh completes
+        assertTrue(viewModel.state.value.isRefreshing)
+        gate.complete(Unit)
+        mainDispatcher.scheduler.runCurrent()
+        assertFalse(viewModel.state.value.isRefreshing)
+    }
+
+    @Test
+    fun testRefreshFailureShowsMessage() {
+        // Given: roaming without Tailscale
+        comicBookCollectionRepository.refreshError = ApplicationError.Offline
+
+        // When
+        viewModel.refresh()
+
+        // Then
+        assertEquals(ApplicationError.Offline.toUiMessage(), viewModel.state.value.message)
+        assertFalse(viewModel.state.value.isRefreshing, "A failed refresh must not leave the spinner running")
+    }
+
+    @Test
+    fun testSuccessfulRefreshClearsPreviousFailureMessage() {
+        // Given: a failed refresh left an error on screen
+        comicBookCollectionRepository.refreshError = ApplicationError.Offline
+        viewModel.refresh()
+
+        // When: back on the home network, refresh again
+        comicBookCollectionRepository.refreshError = null
+        viewModel.refresh()
+
+        // Then
+        assertNull(viewModel.state.value.message, "A stale offline error must clear once the server answers")
+    }
+
+    @Test
+    fun testDismissMessageClearsMessage() {
+        // Given
+        comicBookCollectionRepository.refreshError = ApplicationError.Unauthorized
+        viewModel.refresh()
+
+        // When
+        viewModel.dismissMessage()
+
+        // Then
+        assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun testSyncStateFlowsIntoState() {
+        // When: the device leaves the home network with two changes queued
+        val roaming = SyncState(isServerReachable = false, pendingChanges = 2, lastSyncedAtEpochMillis = 1_000L)
+        syncRepository.state.value = roaming
+
+        // Then
+        assertEquals(roaming, viewModel.state.value.sync)
+        assertTrue(viewModel.state.value.syncBanner!!.contains("2 change(s) queued"))
+    }
+
+    @Test
+    fun testPollsWhilePendingScansResolveServerSide() {
+        // Given: a scan the server is still looking up in the catalog
+        val before = comicBookCollectionRepository.refreshCount
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, state = ComicBookCollectionEntryLifecycleState.PENDING))
+
+        // When / Then: refreshes once per poll interval
+        advancePastPollInterval()
+        assertEquals(before + 1, comicBookCollectionRepository.refreshCount)
+        advancePastPollInterval()
+        assertEquals(before + 2, comicBookCollectionRepository.refreshCount)
+
+        // When: the catalog lookup resolves
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook))
+        advancePastPollInterval()
+
+        // Then: polling stops
+        assertEquals(before + 2, comicBookCollectionRepository.refreshCount,
+            "Polling must stop once nothing is pending, or the app hammers the server forever")
+    }
+
+    @Test
+    fun testDoesNotPollWhileServerIsUnreachable() {
+        // Given: roaming; the sync repository's own probe loop handles reconnection
+        syncRepository.state.value = SyncState(isServerReachable = false, pendingChanges = 0, lastSyncedAtEpochMillis = null)
+        val before = comicBookCollectionRepository.refreshCount
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, state = ComicBookCollectionEntryLifecycleState.PENDING))
+
+        // When
+        advancePastPollInterval()
+
+        // Then
+        assertEquals(before, comicBookCollectionRepository.refreshCount)
+    }
+
+    @Test
+    fun testDoesNotPollForScansQueuedOnDevice() {
+        // Given: a scan still in the device outbox; the server doesn't know about it yet
+        val before = comicBookCollectionRepository.refreshCount
+        comicBookCollectionRepository.entries.value =
+            listOf(Fixtures.comicBookCollectionEntry(E1, state = ComicBookCollectionEntryLifecycleState.PENDING, isQueuedOnDevice = true))
+
+        // When
+        advancePastPollInterval()
+
+        // Then
+        assertEquals(before, comicBookCollectionRepository.refreshCount)
+    }
+
+    @Test
+    fun testSetTextFiltersEntries() {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook), Fixtures.comicBookCollectionEntry(E2, imageComicBook))
+
+        // When
+        viewModel.setText("Series 2")
+
+        // Then
+        assertEquals("Series 2", viewModel.state.value.query.filter.text)
+        assertEquals(listOf(E2), displayedIds())
+        assertEquals(2, viewModel.state.value.totalInCollection, "The total counts the whole library, not just matches")
+    }
+
+    @Test
+    fun testToggleSeriesAddsThenRemovesFilter() {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook), Fixtures.comicBookCollectionEntry(E2, imageComicBook))
+
+        // When / Then: first tap narrows to that series
+        viewModel.toggleSeries(dcComicBook.series.id)
+        assertEquals(setOf(dcComicBook.series.id), viewModel.state.value.query.filter.seriesIds)
+        assertEquals(listOf(E1), displayedIds())
+
+        // When / Then: second tap clears it
+        viewModel.toggleSeries(dcComicBook.series.id)
+        assertTrue(viewModel.state.value.query.filter.seriesIds.isEmpty())
+        assertEquals(listOf(E1, E2), displayedIds())
+    }
+
+    @Test
+    fun testTogglePublisherFiltersEntries() {
+        // Given
+        comicBookCollectionRepository.entries.value =
+            listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook), Fixtures.comicBookCollectionEntry(E2, imageComicBook), Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook))
+
+        // When: OR within one dimension
+        viewModel.togglePublisher(Fixtures.dcComicBookPublisher.id)
+        viewModel.togglePublisher(Fixtures.dynamiteEntertainmentComicBookPublisher.id)
+
+        // Then
+        assertEquals(listOf(E1, E3), displayedIds())
+    }
+
+    @Test
+    fun testToggleContainerShowsOnlyThatContainer() {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook, containerId = C1),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook, containerId = C2),
+            Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook),
+        )
+
+        // When
+        viewModel.toggleContainer(C1)
+
+        // Then
+        assertEquals(setOf(C1), viewModel.state.value.query.filter.containerIds)
+        assertEquals(listOf(E1), displayedIds())
+    }
+
+    @Test
+    fun testCreatorAndStoryArcTogglesUpdateTheirOwnFilterDimension() {
+        // When
+        viewModel.toggleWriter(ComicBookCreatorId(10))
+        viewModel.toggleArtist(ComicBookCreatorId(20))
+        viewModel.toggleStoryArc(StoryArcId(30))
+
+        // Then: each toggle lands in its own dimension and nowhere else
+        val filter = viewModel.state.value.query.filter
+        assertEquals(setOf(ComicBookCreatorId(10)), filter.writerIds)
+        assertEquals(setOf(ComicBookCreatorId(20)), filter.artistIds)
+        assertEquals(setOf(StoryArcId(30)), filter.storyArcIds)
+        assertTrue(filter.seriesIds.isEmpty() && filter.publisherIds.isEmpty() && filter.containerIds.isEmpty())
+    }
+
+    @Test
+    fun testClearFiltersResetsFilterButKeepsSort() {
+        // Given
+        viewModel.setSort(ComicBookCollectionSort.RECENTLY_ADDED)
+        viewModel.setText("Batman")
+        viewModel.toggleSeries(ComicBookSeriesId(1))
+
+        // When
+        viewModel.clearFilters()
+
+        // Then
+        assertEquals(ComicBookCollectionQueryFilter(), viewModel.state.value.query.filter)
+        assertEquals(ComicBookCollectionSort.RECENTLY_ADDED, viewModel.state.value.query.sort,
+            "Clearing filters must not throw away the user's chosen sort")
+    }
+
+    @Test
+    fun testShowOnlyReplacesWholeFilter() {
+        // Given: an unrelated search is active
+        viewModel.setText("Batman")
+
+        // When: deep-linking from a creator page ("everything by this writer in my library")
+        val writerOnly = ComicBookCollectionQueryFilter(writerIds = setOf(ComicBookCreatorId(10)))
+        viewModel.showOnly(writerOnly)
+
+        // Then
+        assertEquals(writerOnly, viewModel.state.value.query.filter)
+    }
+
+    @Test
+    fun testSetSortReordersEntries() {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook, addedAtEpochMillis = 1),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook, addedAtEpochMillis = 2),
+            Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook, addedAtEpochMillis = 3),
+        )
+        assertEquals(listOf(E1, E2, E3), displayedIds()) // default: series then issue
+
+        // When
+        viewModel.setSort(ComicBookCollectionSort.RECENTLY_ADDED)
+
+        // Then
+        assertEquals(listOf(E3, E2, E1), displayedIds())
+    }
+
+    @Test
+    fun testApplyUserSortOverridesQuerySortUntilCleared() {
+        // Given
+        comicBookCollectionRepository.entries.value =
+            listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook), Fixtures.comicBookCollectionEntry(E2, imageComicBook), Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook))
+        val titleDescending = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false)))
+
+        // When
+        viewModel.applyUserSort(titleDescending)
+
+        // Then
+        assertEquals(titleDescending, viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E3, E2, E1), displayedIds())
+
+        // When: cleared
+        viewModel.applyUserSort(null)
+
+        // Then: back to the query's sort
+        assertNull(viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E1, E2, E3), displayedIds())
+    }
+
+    @Test
+    fun testRemoveRemovesEntry() {
+        // When
+        viewModel.remove(E1)
+
+        // Then
+        assertEquals(listOf(E1), comicBookCollectionRepository.removed)
+        assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun testRemoveFailureShowsMessage() {
+        // Given
+        comicBookCollectionRepository.removeError = ApplicationError.NotFound
+
+        // When
+        viewModel.remove(E1)
+
+        // Then
+        assertEquals(ApplicationError.NotFound.toUiMessage(), viewModel.state.value.message)
+    }
+
+    @Test
+    fun testRemoveAllUnresolvedRemovesOnlyEntriesWithoutComicBook() {
+        // Given: one resolved comic, one failed lookup, one still pending
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook),
+            Fixtures.comicBookCollectionEntry(E2, state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED),
+            Fixtures.comicBookCollectionEntry(E3, state = ComicBookCollectionEntryLifecycleState.PENDING),
+        )
+
+        // When
+        viewModel.removeAllUnresolved()
+
+        // Then
+        assertEquals(setOf(E2, E3), comicBookCollectionRepository.removed.toSet())
+    }
+
     @Test
     fun testMoveToContainerRefreshesCollection() {
+        // Given
         val before = comicBookCollectionRepository.refreshCount
-        viewModel.moveToContainer(ComicBookCollectionEntryId("e1"), ContainerId("c1"))
+
+        // When
+        viewModel.moveToContainer(E1, C1)
+
+        // Then
+        assertEquals(listOf(E1 to C1), containerRepository.moves)
+        assertEquals(1, containerRepository.refreshContainersCount, "Container entry counts must update after a move")
         assertTrue(comicBookCollectionRepository.refreshCount > before,
             "Collection must be refreshed after moveToContainer so the UI updates without a restart")
     }
 
     @Test
-    fun testMoveSelectedToRefreshesCollection() {
-        viewModel.enterSelectionMode(ComicBookCollectionEntryId("e1"))
-        viewModel.toggleSelection(ComicBookCollectionEntryId("e2"))
+    fun testMoveToContainerFailureShowsMessageAndSkipsRefresh() {
+        // Given
+        containerRepository.failingMoves = setOf(E1)
         val before = comicBookCollectionRepository.refreshCount
-        viewModel.moveSelectedTo(ContainerId("c1"))
+
+        // When
+        viewModel.moveToContainer(E1, C1)
+
+        // Then
+        assertEquals(ApplicationError.Unexpected("move failed").toUiMessage(), viewModel.state.value.message)
+        assertEquals(0, containerRepository.refreshContainersCount)
+        assertEquals(before, comicBookCollectionRepository.refreshCount)
+    }
+
+    @Test
+    fun testMoveToContainerWithoutContainerRepositoryOnlyRefreshesCollection() {
+        // Given: a build with no container support
+        val viewModel = newViewModel(containerRepository = null)
+        val before = comicBookCollectionRepository.refreshCount
+
+        // When
+        viewModel.moveToContainer(E1, C1)
+
+        // Then: no crash, no error, and the collection still re-syncs
+        assertNull(viewModel.state.value.message)
+        assertEquals(before + 1, comicBookCollectionRepository.refreshCount)
+    }
+
+    @Test
+    fun testCreateContainerAndMoveMovesIntoNewContainer() {
+        // Given
+        val before = comicBookCollectionRepository.refreshCount
+
+        // When
+        viewModel.createContainerAndMove("Long Box 1", ContainerKind.LONG_BOX, E1)
+
+        // Then
+        assertEquals(listOf("Long Box 1" to ContainerKind.LONG_BOX), containerRepository.createdContainers)
+        assertEquals(listOf(E1 to MockContainerRepository.NEW_CONTAINER_ID), containerRepository.moves)
+        assertEquals(1, containerRepository.refreshContainersCount)
+        assertTrue(comicBookCollectionRepository.refreshCount > before)
+    }
+
+    @Test
+    fun testCreateContainerFailureShowsMessageAndSkipsMove() {
+        // Given
+        containerRepository.createContainerError = ApplicationError.Offline
+
+        // When
+        viewModel.createContainerAndMove("Long Box 1", ContainerKind.LONG_BOX, E1)
+
+        // Then
+        assertEquals(ApplicationError.Offline.toUiMessage(), viewModel.state.value.message)
+        assertTrue(containerRepository.moves.isEmpty(), "Nothing to move into if the container was never created")
+    }
+
+    @Test
+    fun testCreateContainerAndMoveShowsMessageWhenMoveFails() {
+        // Given: the container is created but the move is rejected
+        containerRepository.failingMoves = setOf(E1)
+
+        // When
+        viewModel.createContainerAndMove("Long Box 1", ContainerKind.LONG_BOX, E1)
+
+        // Then
+        assertEquals(ApplicationError.Unexpected("move failed").toUiMessage(), viewModel.state.value.message)
+        assertEquals(0, containerRepository.refreshContainersCount)
+    }
+
+    @Test
+    fun testCreateContainerAndMoveIsNoOpWithoutContainerRepository() {
+        // Given
+        val viewModel = newViewModel(containerRepository = null)
+        val before = comicBookCollectionRepository.refreshCount
+
+        // When
+        viewModel.createContainerAndMove("Long Box 1", ContainerKind.LONG_BOX, E1)
+
+        // Then
+        assertNull(viewModel.state.value.message)
+        assertEquals(before, comicBookCollectionRepository.refreshCount)
+    }
+
+    @Test
+    fun testRemoveFromContainerRefreshesCollection() {
+        // Given
+        val before = comicBookCollectionRepository.refreshCount
+
+        // When
+        viewModel.removeFromContainer(E1)
+
+        // Then
+        assertEquals(listOf(E1), containerRepository.removedFromContainer)
+        assertEquals(1, containerRepository.refreshContainersCount)
+        assertTrue(comicBookCollectionRepository.refreshCount > before,
+            "Collection must be refreshed after removeFromContainer so the entry moves to unsorted view")
+    }
+
+    @Test
+    fun testRemoveFromContainerFailureShowsMessage() {
+        // Given
+        containerRepository.removeFromContainerError = ApplicationError.Offline
+
+        // When
+        viewModel.removeFromContainer(E1)
+
+        // Then
+        assertEquals(ApplicationError.Offline.toUiMessage(), viewModel.state.value.message)
+        assertEquals(0, containerRepository.refreshContainersCount)
+    }
+
+    @Test
+    fun testSaveEntryOrderSavesDisplayedOrder() {
+        // Given: the user re-sorted the container's contents by title, Z→A
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook, containerId = C1),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook, containerId = C1),
+            Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook, containerId = C1),
+        )
+        viewModel.toggleContainer(C1)
+        viewModel.applyUserSort(ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false))))
+
+        // When
+        viewModel.saveEntryOrder(C1)
+
+        // Then: the order on screen is what gets persisted
+        assertEquals(listOf(C1 to listOf(E3, E2, E1)), containerRepository.entryOrders)
+    }
+
+    @Test
+    fun testSaveEntryOrderFailureShowsMessage() {
+        // Given
+        containerRepository.reorderEntriesError = ApplicationError.Offline
+
+        // When
+        viewModel.saveEntryOrder(C1)
+
+        // Then
+        assertEquals(ApplicationError.Offline.toUiMessage(), viewModel.state.value.message)
+    }
+
+    @Test
+    fun testEnterSelectionModeSelectsOnlyThatEntry() {
+        // Given: a stale selection
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
+
+        // When: long-press a different comic
+        viewModel.enterSelectionMode(E3)
+
+        // Then
+        assertEquals(listOf(E3), viewModel.state.value.selectedEntries)
+        assertTrue(viewModel.state.value.isInSelectionMode)
+    }
+
+    @Test
+    fun testToggleSelectionAddsAndRemoves() {
+        // Given
+        viewModel.enterSelectionMode(E1)
+
+        // When / Then: tapping another comic adds it
+        viewModel.toggleSelection(E2)
+        assertEquals(listOf(E1, E2), viewModel.state.value.selectedEntries)
+
+        // When / Then: tapping both again empties the selection and leaves selection mode
+        viewModel.toggleSelection(E1)
+        viewModel.toggleSelection(E2)
+        assertTrue(viewModel.state.value.selectedEntries.isEmpty())
+        assertFalse(viewModel.state.value.isInSelectionMode)
+    }
+
+    @Test
+    fun testClearSelectionExitsSelectionMode() {
+        // Given
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
+
+        // When
+        viewModel.clearSelection()
+
+        // Then
+        assertFalse(viewModel.state.value.isInSelectionMode)
+    }
+
+    @Test
+    fun testMoveSelectedToRefreshesCollection() {
+        // Given
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
+        val before = comicBookCollectionRepository.refreshCount
+
+        // When
+        viewModel.moveSelectedTo(C1)
+
+        // Then
+        assertEquals(setOf(E1 to C1, E2 to C1), containerRepository.moves.toSet())
+        assertTrue(viewModel.state.value.selectedEntries.isEmpty())
+        assertEquals(1, containerRepository.refreshContainersCount, "Containers refresh once, not once per comic")
         assertTrue(comicBookCollectionRepository.refreshCount > before,
             "Collection must be refreshed after moveSelectedTo so moved comics leave the source container")
     }
 
     @Test
-    fun testRemoveFromContainerRefreshesCollection() {
+    fun testMoveSelectedToMarksEntriesPendingUntilMovesComplete() {
+        // Given: a slow server
+        val gate = CompletableDeferred<Unit>()
+        containerRepository.moveGate = gate
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
+
+        // When
+        viewModel.moveSelectedTo(C1)
+
+        // Then: selection clears immediately and both comics show as in flight (grayed out)
+        assertTrue(viewModel.state.value.selectedEntries.isEmpty())
+        assertEquals(setOf(E1, E2), viewModel.state.value.pendingMoveEntries)
+
+        // When: the server answers
+        gate.complete(Unit)
+        mainDispatcher.scheduler.runCurrent()
+
+        // Then
+        assertTrue(viewModel.state.value.pendingMoveEntries.isEmpty())
+    }
+
+    @Test
+    fun testMoveSelectedToPartialFailureShowsMessageAndStillRefreshes() {
+        // Given: one of the two moves is rejected
+        containerRepository.failingMoves = setOf(E2)
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
         val before = comicBookCollectionRepository.refreshCount
-        viewModel.removeFromContainer(ComicBookCollectionEntryId("e1"))
-        assertTrue(comicBookCollectionRepository.refreshCount > before,
-            "Collection must be refreshed after removeFromContainer so the entry moves to unsorted view")
+
+        // When
+        viewModel.moveSelectedTo(C1)
+
+        // Then: the user is told, nothing stays grayed out, and the successful move still shows up
+        assertEquals(UiMessage("Failed to move some comics"), viewModel.state.value.message)
+        assertTrue(viewModel.state.value.pendingMoveEntries.isEmpty())
+        assertEquals(1, containerRepository.refreshContainersCount)
+        assertTrue(comicBookCollectionRepository.refreshCount > before)
+    }
+
+    @Test
+    fun testMoveSelectedToWithEmptySelectionDoesNothing() {
+        // Given
+        val before = comicBookCollectionRepository.refreshCount
+
+        // When
+        viewModel.moveSelectedTo(C1)
+
+        // Then
+        assertTrue(containerRepository.moves.isEmpty())
+        assertEquals(0, containerRepository.refreshContainersCount)
+        assertEquals(before, comicBookCollectionRepository.refreshCount)
+    }
+
+    private companion object {
+        /** Mirrors ComicBookCollectionViewModel.POLL_INTERVAL_MS. */
+        const val POLL_INTERVAL_MS = 5_000L
+
+        val E1 = ComicBookCollectionEntryId("e1")
+        val E2 = ComicBookCollectionEntryId("e2")
+        val E3 = ComicBookCollectionEntryId("e3")
+        val C1 = ContainerId("c1")
+        val C2 = ContainerId("c2")
     }
 }
