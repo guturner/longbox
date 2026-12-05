@@ -3,6 +3,7 @@ package com.guturner.longbox.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
+import com.guturner.longbox.ui.components.WindowControls
 
 /** What each app shell provides that the shared UI can't do itself. */
 interface PlatformServices {
@@ -39,6 +40,12 @@ interface PlatformServices {
 
     /** Desktop only: quit the application. Null on mobile/web. */
     val onQuit: (() -> Unit)? get() = null
+
+    /**
+     * Desktop only: the OS title bar is hidden and the app draws its own with these controls.
+     * Null on mobile/web, which then show no window buttons at all.
+     */
+    val windowControls: WindowControls? get() = null
 }
 
 interface ScannerContent {

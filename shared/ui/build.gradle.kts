@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization) // type-safe navigation routes
+    alias(libs.plugins.kover) // per-module report only; not in the root (Codecov) aggregate
 }
 
 kotlin {
@@ -38,6 +39,14 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.compose.components.resources)
         }
+        // Compose UI tests run on the desktop JVM target, which needs Skia for the current OS.
+        named("desktopTest") {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.compose.ui.test)
+                implementation(compose.desktop.currentOs)
+            }
+        }
     }
 }
 
@@ -51,6 +60,6 @@ tasks.register<Sync>("assembleAndroidMainComposeResources") {
     dependsOn("prepareComposeResourcesTaskForCommonMain")
 }
 
-// No Compose UI tests in this module; :webApp is the wasm executable.
+// Compose UI tests run only on the desktop target (above); :webApp is the wasm executable.
 tasks.matching { it.name == "checkComposeUiTestConfigurationForWasmJs" }
     .configureEach { enabled = false }

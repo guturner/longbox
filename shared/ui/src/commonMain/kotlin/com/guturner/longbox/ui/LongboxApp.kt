@@ -50,6 +50,7 @@ import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
 import com.guturner.longbox.ui.collecting.ComicBookCollectionScreen
 import com.guturner.longbox.ui.collecting.ComicBookDetailScreen
 import com.guturner.longbox.ui.components.CenteredMessage
+import com.guturner.longbox.ui.components.WindowFrame
 import com.guturner.longbox.ui.crediting.CreatorScreen
 import com.guturner.longbox.ui.pulling.PullListScreen
 import com.guturner.longbox.ui.pulling.ReleasesScreen
@@ -100,21 +101,23 @@ fun LongboxApp(
     }
     CompositionLocalProvider(LocalPlatform provides platform) {
         LongboxTheme(isDark = isDark) {
-            val session = viewModel { SessionViewModel(graph.sessionRepository) }
-            when (session.phase.collectAsStateWithLifecycle().value) {
-                SessionPhase.RESTORING -> CenteredMessage("Opening your longbox…")
+            WindowFrame(platform.windowControls) {
+                val session = viewModel { SessionViewModel(graph.sessionRepository) }
+                when (session.phase.collectAsStateWithLifecycle().value) {
+                    SessionPhase.RESTORING -> CenteredMessage("Opening your longbox…")
 
-                SessionPhase.SIGNED_OUT -> SignInScreen(session)
+                    SessionPhase.SIGNED_OUT -> SignInScreen(session)
 
-                SessionPhase.SIGNED_IN -> SignedInApp(
-                    graph,
-                    platform,
-                    themeMode,
-                    onSignOut = session::signOut,
-                    onThemeModeChange = graph::setThemeMode,
-                    pendingContainerId = pendingContainerId,
-                    onContainerNavConsumed = onContainerNavConsumed,
-                )
+                    SessionPhase.SIGNED_IN -> SignedInApp(
+                        graph,
+                        platform,
+                        themeMode,
+                        onSignOut = session::signOut,
+                        onThemeModeChange = graph::setThemeMode,
+                        pendingContainerId = pendingContainerId,
+                        onContainerNavConsumed = onContainerNavConsumed,
+                    )
+                }
             }
         }
     }
