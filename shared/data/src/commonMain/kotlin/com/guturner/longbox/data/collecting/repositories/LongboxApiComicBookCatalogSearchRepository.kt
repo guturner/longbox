@@ -15,10 +15,7 @@ import io.ktor.client.request.parameter
 import io.ktor.http.takeFrom
 
 /** Catalog search through the Longbox server, which caches Metron. Search needs a connection; there's no offline fallback. */
-class LongboxApiComicBookCatalogSearchRepository(
-    private val apiClient: LongboxApiClient,
-) : ComicBookCatalogSearchRepository {
-
+class LongboxApiComicBookCatalogSearchRepository(private val apiClient: LongboxApiClient) : ComicBookCatalogSearchRepository {
     override suspend fun searchPublishers(query: String): Result<List<ComicBookPublisher>> = apiClient.get<PublisherSearchResponse> {
         url.takeFrom("$API_V1/catalog/publishers")
         parameter("q", query)

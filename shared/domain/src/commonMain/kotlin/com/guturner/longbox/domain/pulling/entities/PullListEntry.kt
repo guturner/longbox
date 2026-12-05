@@ -88,11 +88,9 @@ fun List<PullListEntry>.withoutSeriesOf(comicBook: ComicBook): List<PullListEntr
 }
 
 /** This pull list without anything from [comicBook]'s publisher, whether followed whole or title by title. */
-fun List<PullListEntry>.withoutPublisherOf(comicBook: ComicBook): List<PullListEntry> =
-    filterNot { it.publisherName == comicBook.publisher.name }
+fun List<PullListEntry>.withoutPublisherOf(comicBook: ComicBook): List<PullListEntry> = filterNot { it.publisherName == comicBook.publisher.name }
 
-private fun String?.asBound(): ComicBookIssueNumber? =
-    this?.trim()?.removePrefix("#")?.trim()?.takeIf { it.isNotEmpty() }?.let(::ComicBookIssueNumber)
+private fun String?.asBound(): ComicBookIssueNumber? = this?.trim()?.removePrefix("#")?.trim()?.takeIf { it.isNotEmpty() }?.let(::ComicBookIssueNumber)
 
 private fun PullListEntry.ByPublisher.exclusionSuffix(): String = when (excludedSeries.size) {
     0 -> ""

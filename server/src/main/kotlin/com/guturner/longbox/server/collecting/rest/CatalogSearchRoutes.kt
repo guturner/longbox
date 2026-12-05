@@ -46,8 +46,7 @@ fun Route.catalogSearchRoutes(search: ComicBookCatalogSearchRepository) {
 }
 
 /** The trimmed `q` parameter (empty when absent), or null when it's too long to be a real name. */
-private fun ApplicationCall.searchQuery(): String? =
-    request.queryParameters["q"].orEmpty().trim().takeIf { it.length <= MAX_SEARCH_QUERY_LENGTH }
+private fun ApplicationCall.searchQuery(): String? = request.queryParameters["q"].orEmpty().trim().takeIf { it.length <= MAX_SEARCH_QUERY_LENGTH }
 
 private suspend fun ApplicationCall.respondBadSearch() = respond(
     HttpStatusCode.BadRequest,
