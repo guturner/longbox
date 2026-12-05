@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.kover) // per-module report only; not in the root (Codecov) aggregate
 }
 
 val desktopVersion = System.getenv("DESKTOP_VERSION") ?: "0.1.0"
@@ -28,6 +29,12 @@ kotlin {
                 implementation(libs.java.keyring) // Windows Credential Manager
                 implementation(libs.lifecycle.viewmodel.compose)
                 implementation(libs.zxing.core) // QR code generation for container labels
+            }
+        }
+        named("desktopTest") {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.compose.ui.test)
             }
         }
     }

@@ -1,11 +1,7 @@
 package com.guturner.longbox.desktop
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -23,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -49,6 +44,7 @@ import com.guturner.longbox.ui.AppGraph
 import com.guturner.longbox.ui.LongboxApp
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.ScannerContent
+import com.guturner.longbox.ui.components.WindowControls
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -168,77 +164,68 @@ fun main() {
             state = windowState,
             undecorated = true,
         ) {
-            WindowDraggableArea(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize()) {
-                    // Provide a fresh ViewModelStore each time graph changes (e.g. after URL save),
-                    // so all viewModel { } calls in LongboxApp are recreated with the new graph.
-                    val vmStore = remember(graph) { ViewModelStore() }
-                    DisposableEffect(vmStore) { onDispose { vmStore.clear() } }
-                    CompositionLocalProvider(
-                        LocalViewModelStoreOwner provides object : ViewModelStoreOwner {
-                            override val viewModelStore get() = vmStore
+            // The OS title bar is hidden (undecorated); the shared UI draws its own from these controls,
+            // and only that bar drags the window.
+            val controls = remember(windowState) {
+                DesktopWindowControls(
+                    state = windowState,
+                    onClose = ::exitApplication,
+                    dragArea = { modifier, content -> WindowDraggableArea(modifier) { content() } },
+                )
+            }
+            val windowPlatform = remember(platform, controls) {
+                object : PlatformServices by platform {
+                    override val windowControls: WindowControls = controls
+                }
+            }
+            Box(Modifier.fillMaxSize()) {
+                // Provide a fresh ViewModelStore each time graph changes (e.g. after URL save),
+                // so all viewModel { } calls in LongboxApp are recreated with the new graph.
+                val vmStore = remember(graph) { ViewModelStore() }
+                DisposableEffect(vmStore) { onDispose { vmStore.clear() } }
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides object : ViewModelStoreOwner {
+                        override val viewModelStore get() = vmStore
+                    },
+                ) {
+                    LongboxApp(graph, windowPlatform)
+                }
+
+                var updateRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+                LaunchedEffect(Unit) {
+                    val release = fetchLatestRelease() ?: return@LaunchedEffect
+                    if (isNewer(release.version, APP_VERSION)) updateRelease = release
+                }
+                updateRelease?.let { release ->
+                    AlertDialog(
+                        onDismissRequest = { updateRelease = null },
+                        title = { Text("Update available") },
+                        text = { Text("Longbox ${release.version} is available. Download now?") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                Desktop.getDesktop().browse(URI(release.htmlUrl))
+                                updateRelease = null
+                            }) { Text("Download") }
                         },
-                    ) {
-                        LongboxApp(graph, platform)
-                    }
+                        dismissButton = { TextButton(onClick = { updateRelease = null }) { Text("Later") } },
+                    )
+                }
 
-                    var updateRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
-                    LaunchedEffect(Unit) {
-                        val release = fetchLatestRelease() ?: return@LaunchedEffect
-                        if (isNewer(release.version, APP_VERSION)) updateRelease = release
-                    }
-                    updateRelease?.let { release ->
-                        AlertDialog(
-                            onDismissRequest = { updateRelease = null },
-                            title = { Text("Update available") },
-                            text = { Text("Longbox ${release.version} is available. Download now?") },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    Desktop.getDesktop().browse(URI(release.htmlUrl))
-                                    updateRelease = null
-                                }) { Text("Download") }
-                            },
-                            dismissButton = { TextButton(onClick = { updateRelease = null }) { Text("Later") } },
-                        )
-                    }
-
-                    if (showSettings) {
-                        SettingsDialog(
-                            current = DesktopConfig.load(appDir),
-                            onSave = { updated ->
-                                updated.save(appDir)
-                                serverUrl = updated.serverUrl
-                                showSettings = false
-                            },
-                            // Don't allow dismissing on first run until a real URL is configured.
-                            onDismiss = { if (serverUrl != DEFAULT_SERVER_URL) showSettings = false },
-                        )
-                    }
-
-                    // Minimal window controls: minimize and close, overlaid at top-right corner.
-                    Row(
-                        modifier = Modifier.align(Alignment.TopEnd).padding(end = 2.dp, top = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
-                    ) {
-                        WindowControlButton(onClick = { windowState.isMinimized = true }) { Text("−") }
-                        WindowControlButton(onClick = ::exitApplication) { Text("×") }
-                    }
+                if (showSettings) {
+                    SettingsDialog(
+                        current = DesktopConfig.load(appDir),
+                        onSave = { updated ->
+                            updated.save(appDir)
+                            serverUrl = updated.serverUrl
+                            showSettings = false
+                        },
+                        // Don't allow dismissing on first run until a real URL is configured.
+                        onDismiss = { if (serverUrl != DEFAULT_SERVER_URL) showSettings = false },
+                    )
                 }
             }
         }
     }
-}
-
-@Composable
-private fun WindowControlButton(
-    onClick: () -> Unit,
-    content: @Composable RowScope.() -> Unit,
-) {
-    TextButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-        content = content,
-    )
 }
 
 // ── Settings dialog ───────────────────────────────────────────────────────────

@@ -205,9 +205,8 @@ internal fun ContainersScreen(
     Scaffold(
         topBar = {
             Column(Modifier.statusBarsPadding()) {
-                val trailingReserve = if (platform.isCompactLayout) 0.dp else 72.dp
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp + trailingReserve, top = 12.dp, bottom = 12.dp),
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
