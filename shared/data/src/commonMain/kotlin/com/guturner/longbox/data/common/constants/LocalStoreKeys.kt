@@ -6,5 +6,7 @@ object LocalStoreKeys {
     const val COVER_SIZE = "cover-size-v1"
     const val CONTAINERS = "containers-cache-v1"
     const val THEME_MODE = "theme-mode-v1"
-    const val SLOT_MAP = "slot-map-v1"
+    /** The per-device shelf layout from before layouts synced; read once to carry it over, then deleted. */
+    const val LEGACY_SLOT_MAP = "slot-map-v1"
+    const val PENDING_SHELF_LAYOUT = "shelf-layout-pending-v1"
 }

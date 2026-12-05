@@ -11,6 +11,7 @@ import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryTo
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
+import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.TestSessions
@@ -260,6 +261,36 @@ class ContainerRoutesTest {
         // Then
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertTrue(store.reorders.isEmpty())
+    }
+
+    @Test
+    fun testUpdateLayoutReturnsTheSavedShelves() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val a = store.givenContainer(userId, "A")
+        val b = store.givenContainer(userId, "B")
+
+        // When
+        val response = client.put("$API_V1/containers/layout") { jsonBody(UpdateContainerLayoutRequest(listOf(null, b.id.value, a.id.value))) }
+
+        // Then
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(listOf("B" to 2, "A" to 3), response.body<ContainerListResponse>().containers.map { it.name to it.sortOrder })
+    }
+
+    @Test
+    fun testUpdateLayoutWithMalformedIdChangesNothing() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+
+        // When
+        val response = client.put("$API_V1/containers/layout") { jsonBody(UpdateContainerLayoutRequest(listOf("not-a-uuid"))) }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(store.layouts.isEmpty())
     }
 
     @Test

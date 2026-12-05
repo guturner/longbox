@@ -11,5 +11,6 @@ data class Container(
     val entryCount: Int,
     val createdAtEpochMillis: Long,
     val label: ContainerLabel? = null,
+    /** 1-based shelf slot, shared by every device on the account (see [ShelfLayout]); 0 = not placed yet. */
     val sortOrder: Int = 0,
 )

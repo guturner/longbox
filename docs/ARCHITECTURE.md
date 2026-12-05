@@ -71,16 +71,20 @@ The NAS is only reachable at home (or over a VPN). Each client follows Android's
 
 ## Container grid layout
 
-Containers are arranged in a sparse 3-column grid. The layout is stored client-side as a `List<String?>` (slot map) where each index is one slot and `null` means empty. This lets the user leave gaps anywhere, unlike the previous shelf-break model which could only mark row starts.
+Containers are arranged in a sparse 3-column grid, shared by every device on the account. The layout is a `List<String?>` (slot map) where each index is one slot and `null` means empty. This lets the user leave gaps anywhere, unlike the previous shelf-break model which could only mark row starts.
 
 ```
-ContainerRepository.observeSlotMap(): Flow<List<String?>>   ← locally persisted
-ContainerRepository.updateSlotMap(map: List<String?>)       ← written on every drag
+ContainerRepository.observeContainerSlotMap(): Flow<List<String?>>   ← derived from the cached containers
+ContainerRepository.updateContainerSlotMap(map: List<String?>)       ← shown at once, then PUT /containers/layout
 ```
 
-The slot map contains container ids (strings). `ContainersViewModel` joins it against the live container list: unknown ids are filtered out, and containers not yet in the map are appended. `moveContainerToSlot` swaps source and target slots. Dropping below all rows appends a new slot at `slotMap.size`.
+The server stores each container's slot as its 1-based `sort_order` (slot index + 1); a gap between sort orders is an empty slot, and `(user_id, sort_order)` stays unique. `ShelfLayout` (domain) holds the rules both sides share: `assign` works out the slots when a layout is saved — ids that no longer exist count as empty, and containers the layout leaves out (created on another device since it was read) keep their slot if free, otherwise take the first free one — and `grid` expands sort orders back into a slot map. A new container takes the first empty slot.
 
-The slot map is persisted in `LocalStore` (key `slot-map-v1`) using `ListSerializer(String.serializer().nullable)` from `kotlinx.serialization`. It is never sent to the server.
+`ContainersViewModel` joins the slot map against the live container list: unknown ids are filtered out, and containers not yet in the map are appended. `moveContainerToSlot` swaps source and target slots. Dropping below all rows appends a new slot at `slotMap.size`.
+
+A move made while the server is unreachable is kept on the device (key `shelf-layout-pending-v1`), stays on screen, and is saved on the next refresh; saves go out one at a time so an older layout never lands after a newer one. Other devices pick up a move when they next refresh their containers.
+
+Before layouts synced, each device kept its own under `slot-map-v1`. On first launch after updating, that layout is sent once with `onlyIfUnarranged`: the server saves it only if the account's shelves are still in creation order, so the first device to update keeps its arrangement and the rest adopt it. The old key is then deleted.
 
 ## Pull list
 

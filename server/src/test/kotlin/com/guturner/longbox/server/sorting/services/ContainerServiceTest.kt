@@ -225,6 +225,112 @@ class ContainerServiceTest {
         assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
     }
 
+    // ── Shelf layout ─────────────────────────────────────────────────────────
+
+    @Test
+    fun testUpdateLayoutSavesSlotsForTheAccount() = runTest {
+        // Given
+        val a = store.givenContainer(userId, "A")
+        val b = store.givenContainer(userId, "B")
+
+        // When — b moves to the front, a drops to the second row
+        val result = service.updateLayout(userId, listOf(b.id.value, null, null, null, null, a.id.value))
+
+        // Then: 1-based slots, so the gap stays a gap on every device
+        assertIs<Result.Success<List<Container>>>(result)
+        assertEquals(listOf("B" to 1, "A" to 6), result.value.map { it.name to it.sortOrder })
+    }
+
+    @Test
+    fun testUpdateLayoutRejectsMalformedIdWithoutSaving() = runTest {
+        // Given
+        val a = store.givenContainer(userId, "A")
+
+        // When
+        val result = service.updateLayout(userId, listOf(a.id.value, "not-a-uuid"))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists.")), result)
+        assertTrue(store.layouts.isEmpty())
+    }
+
+    @Test
+    fun testUpdateLayoutRejectsAContainerInTwoSlots() = runTest {
+        // Given
+        val a = store.givenContainer(userId, "A")
+
+        // When
+        val result = service.updateLayout(userId, listOf(a.id.value, a.id.value))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("A container can only sit in one spot on the shelves.")), result)
+        assertTrue(store.layouts.isEmpty())
+    }
+
+    @Test
+    fun testUpdateLayoutRejectsAnOversizedGrid() = runTest {
+        // When
+        val result = service.updateLayout(userId, List(MAX_SHELF_SLOTS + 1) { null })
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("That shelf layout is too big.")), result)
+        assertTrue(store.layouts.isEmpty())
+    }
+
+    @Test
+    fun testUpdateLayoutCannotMoveAnotherUsersContainer() = runTest {
+        // Given
+        val theirs = store.givenContainer(otherUserId, "Theirs")
+
+        // When
+        val result = service.updateLayout(userId, listOf(null, null, theirs.id.value))
+
+        // Then: their id counts as an empty slot
+        assertIs<Result.Success<List<Container>>>(result)
+        assertEquals(1, store.containers.getValue(theirs.uuid).sortOrder)
+    }
+
+    @Test
+    fun testUpdateLayoutOnlyIfUnarrangedLeavesArrangedShelvesAlone() = runTest {
+        // Given — already arranged out of creation order on another device
+        val a = store.givenContainer(userId, "A", sortOrder = 2)
+        val b = store.givenContainer(userId, "B", sortOrder = 1)
+
+        // When
+        val result = service.updateLayout(userId, listOf(a.id.value, b.id.value), onlyIfUnarranged = true)
+
+        // Then
+        assertIs<Result.Success<List<Container>>>(result)
+        assertEquals(2, store.containers.getValue(a.uuid).sortOrder)
+        assertEquals(1, store.containers.getValue(b.uuid).sortOrder)
+    }
+
+    @Test
+    fun testUpdateLayoutOnlyIfUnarrangedSavesOverCreationOrder() = runTest {
+        // Given
+        val a = store.givenContainer(userId, "A")
+        val b = store.givenContainer(userId, "B")
+
+        // When
+        service.updateLayout(userId, listOf(b.id.value, a.id.value), onlyIfUnarranged = true)
+
+        // Then
+        assertEquals(2, store.containers.getValue(a.uuid).sortOrder)
+        assertEquals(1, store.containers.getValue(b.uuid).sortOrder)
+    }
+
+    @Test
+    fun testUpdateLayoutDatabaseFailureReturnsError() = runTest {
+        // Given
+        store.writeFailure = IllegalStateException("connection reset")
+
+        // When
+        val result = service.updateLayout(userId, listOf(UUID.randomUUID().toString()))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
+    }
+
     @Test
     fun testReorderEntries() = runTest {
         // Given

@@ -13,6 +13,7 @@ data class ContainerDto(
     val labelText: String? = null,
     val labelTextPosition: String? = null,
     val labelShowInQr: Boolean = true,
+    /** 1-based shelf slot (slot index + 1). Gaps are empty slots, so values needn't be contiguous. */
     val sortOrder: Int = 0
 )
 
@@ -41,6 +42,20 @@ data class MoveComicBookCollectionEntryToContainerRequest(
 @Serializable
 data class ReorderContainersRequest(
     val containerIds: List<String>
+)
+
+/**
+ * Saves the shelf layout for the account, so every device shows the same shelves.
+ *
+ * [slots] is read left to right, row by row: index `i` is slot `i`, null is an empty slot.
+ * Unknown ids are treated as empty; containers left out keep their slot if it's still free.
+ * With [onlyIfUnarranged], the layout is only saved if the account's shelves are still in
+ * creation order — used once per device to carry over a layout saved before layouts synced.
+ */
+@Serializable
+data class UpdateContainerLayoutRequest(
+    val slots: List<String?>,
+    val onlyIfUnarranged: Boolean = false
 )
 
 /** Clears label when logo is null. */

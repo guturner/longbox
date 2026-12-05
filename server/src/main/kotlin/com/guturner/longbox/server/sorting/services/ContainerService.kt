@@ -71,6 +71,28 @@ class ContainerService(
             )
     }
 
+    /**
+     * Saves the account's shelf layout. [slots] is read row by row (index i is slot i, null is
+     * empty); ids that no longer exist count as empty, since another device may have deleted them.
+     */
+    suspend fun updateLayout(userId: UUID, slots: List<String?>, onlyIfUnarranged: Boolean = false): Result<List<Container>> {
+        if (slots.size > MAX_SHELF_SLOTS) return Result.Failure(ApplicationError.InvalidInput("That shelf layout is too big."))
+        val ids = slots.map { slot ->
+            if (slot == null) null
+            else runCatching { UUID.fromString(slot) }.getOrNull()
+                ?: return Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists."))
+        }
+        val placed = ids.filterNotNull()
+        if (placed.size != placed.toSet().size) {
+            return Result.Failure(ApplicationError.InvalidInput("A container can only sit in one spot on the shelves."))
+        }
+        return runCatching { store.updateLayout(userId, ids, onlyIfUnarranged) }
+            .fold(
+                onSuccess = { Result.Success(it) },
+                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "updateLayout failed")) },
+            )
+    }
+
     suspend fun reorderEntries(userId: UUID, containerId: String, entryIds: List<String>): Result<Unit> {
         val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
@@ -133,3 +155,6 @@ class ContainerService(
 }
 
 private const val NAME_LENGTH_MESSAGE = "Names must be 1 to 100 characters."
+
+/** Far more shelf slots than anyone fills by hand; keeps a bad request from writing a huge grid. */
+internal const val MAX_SHELF_SLOTS = 10_000
