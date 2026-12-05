@@ -8,7 +8,6 @@ import com.guturner.longbox.contract.session.dtos.RefreshRequest
 import com.guturner.longbox.contract.session.dtos.TokenResponse
 import com.guturner.longbox.server.common.SESSION_AUTH
 import com.guturner.longbox.server.common.UserPrincipal
-import com.guturner.longbox.server.session.persistence.AuthStore
 import com.guturner.longbox.server.session.services.IssuedTokens
 import com.guturner.longbox.server.session.services.SignInResult
 import com.guturner.longbox.server.session.services.TokenService
@@ -32,10 +31,7 @@ const val ACCESS_COOKIE = "lb_access"
 const val REFRESH_COOKIE = "lb_refresh"
 val AUTH_RATE_LIMIT = RateLimitName("auth")
 
-fun Route.authRoutes(
-    tokens: TokenService,
-    users: AuthStore,
-) {
+fun Route.authRoutes(tokens: TokenService) {
     route("$API_V1/auth") {
         rateLimit(AUTH_RATE_LIMIT) {
             post("google") {
@@ -75,7 +71,7 @@ fun Route.authRoutes(
 
         authenticate(SESSION_AUTH) {
             get("me") {
-                val user = users.user(call.principal<UserPrincipal>()!!.userId)
+                val user = tokens.user(call.principal<UserPrincipal>()!!.userId)
                     ?: return@get call.respond(HttpStatusCode.Unauthorized)
                 call.respond(MeResponse(user.email, user.displayName))
             }

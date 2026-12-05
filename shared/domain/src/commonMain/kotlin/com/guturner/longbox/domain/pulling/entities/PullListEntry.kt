@@ -1,8 +1,8 @@
 package com.guturner.longbox.domain.pulling.entities
 
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.common.ComicBookSeriesId
-import com.guturner.longbox.domain.scanning.entities.ComicBookIssueNumber
 
 /**
  * A single entry on the user's pull list: every issue from a publisher (minus any excluded

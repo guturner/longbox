@@ -8,8 +8,7 @@ import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
-import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
-import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import com.guturner.longbox.server.collecting.persistence.EntryContainerAssigner
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -17,10 +16,10 @@ import java.util.UUID
 /** Application service for the collection. Re-validates every barcode: never trust the client. */
 class ComicBookCollectionService(
     private val store: ComicBookCollectionStore,
-    private val worker: ScanComicBookConsumer,
+    private val worker: ScanWorker,
     private val events: EntryEventPublisher,
     private val now: () -> Instant = Instant::now,
-    private val containerStore: ContainerStore? = null,
+    private val containerAssigner: EntryContainerAssigner? = null,
 ) {
 
     suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = store.list(userId)
@@ -61,7 +60,7 @@ class ComicBookCollectionService(
         // container id is invalid or doesn't belong to this user — the entry just lands unorganised).
         if (!isCopyIncrement && targetContainerId != null) {
             val containerId = runCatching { UUID.fromString(targetContainerId) }.getOrNull()
-            if (containerId != null) containerStore?.moveEntry(userId, id, containerId)
+            if (containerId != null) containerAssigner?.moveEntry(userId, id, containerId)
         }
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.Unexpected("insert failed"))
     }

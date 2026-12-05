@@ -41,6 +41,10 @@ jobs:
       - name: Check formatting (ktlint)
         run: ./gradlew ktlintCheck
 
+      # Same check `./gradlew build` runs: fails the workflow when a Clean Architecture rule is broken.
+      - name: Check architecture (ArchUnit)
+        run: ./gradlew :architecture:test
+
       # ── Produces XML and HTML reports ─────────────────────────
       - name: Generate coverage reports
         run: |

@@ -14,13 +14,13 @@ import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.server.MockContainerStore
+import com.guturner.longbox.server.RecordingContainerEventPublisher
+import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
-import com.guturner.longbox.server.collecting.events.RecordingEventPublisher
 import com.guturner.longbox.server.jsonBody
 import com.guturner.longbox.server.jsonClient
 import com.guturner.longbox.server.longboxApi
-import com.guturner.longbox.server.sorting.events.RecordingContainerEventPublisher
 import com.guturner.longbox.server.sorting.services.ContainerService
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body

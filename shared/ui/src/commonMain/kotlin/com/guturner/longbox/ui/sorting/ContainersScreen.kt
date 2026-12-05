@@ -82,11 +82,11 @@ import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.ThemeMode
-import com.guturner.longbox.ui.collecting.AppSettingsDialog
-import com.guturner.longbox.ui.collecting.LogViewerDialog
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.RainbowStripe
+import com.guturner.longbox.ui.logging.LogViewerDialog
 import com.guturner.longbox.ui.rainbowFor
+import com.guturner.longbox.ui.settings.AppSettingsDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import longbox.shared.ui.generated.resources.Res

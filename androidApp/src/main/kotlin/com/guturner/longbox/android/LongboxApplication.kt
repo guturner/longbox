@@ -5,9 +5,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import com.guturner.longbox.data.session.entities.SessionTransport
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.domain.collecting.entities.Clock
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.ui.AppGraph
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CoroutineScope

@@ -1,14 +1,15 @@
 package com.guturner.longbox.presentation
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
@@ -24,12 +25,12 @@ import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.matches
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
+import com.guturner.longbox.domain.scanning.repositories.ComicBookScanRepository
 import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.session.repositories.SessionRepository
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
-import com.guturner.longbox.domain.sorting.entities.StoryArc
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -134,7 +135,9 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
  * Behaves like the offline-first collection repository: [entries] is observable and can be swapped
  * mid-test, and scans are queued as pending entries — on the device by default, as while roaming.
  */
-class MockComicBookCollectionRepository : ComicBookCollectionRepository {
+class MockComicBookCollectionRepository :
+    ComicBookCollectionRepository,
+    ComicBookScanRepository {
     val entries = MutableStateFlow(emptyList<ComicBookCollectionEntry>())
 
     var refreshCount = 0

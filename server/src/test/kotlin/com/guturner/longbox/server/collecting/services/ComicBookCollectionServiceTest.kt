@@ -3,14 +3,14 @@ package com.guturner.longbox.server.collecting.services
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.ComicBookBarcodeError
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeError
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.server.MockComicBookBarcodeRepository
 import com.guturner.longbox.server.MockComicBookCollectionStore
 import com.guturner.longbox.server.MockContainerStore
+import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
-import com.guturner.longbox.server.collecting.events.RecordingEventPublisher
 import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import kotlinx.coroutines.test.TestScope
@@ -36,7 +36,7 @@ class ComicBookCollectionServiceTest {
     private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(noOpLookup), events, now = { now })
 
     private fun buildService(containerStore: ContainerStore? = null) =
-        ComicBookCollectionService(store, consumer, events, now = { now }, containerStore = containerStore)
+        ComicBookCollectionService(store, consumer, events, now = { now }, containerAssigner = containerStore)
 
     /** Starts the real consumer loop; it polls once, then idles until woken or IDLE_POLL passes. */
     private fun TestScope.startConsumer() {

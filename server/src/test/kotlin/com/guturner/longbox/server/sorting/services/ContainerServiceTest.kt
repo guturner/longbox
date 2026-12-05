@@ -11,10 +11,10 @@ import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.MockContainerStore
+import com.guturner.longbox.server.RecordingContainerEventPublisher
+import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
-import com.guturner.longbox.server.collecting.events.RecordingEventPublisher
 import com.guturner.longbox.server.sorting.events.ContainerEvent
-import com.guturner.longbox.server.sorting.events.RecordingContainerEventPublisher
 import kotlinx.coroutines.test.runTest
 import java.time.Instant
 import java.util.UUID

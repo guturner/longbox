@@ -1,6 +1,6 @@
 package com.guturner.longbox.domain.scanning.results
 
-import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeError
+import com.guturner.longbox.domain.common.ComicBookBarcodeError
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 
 sealed interface ComicBookBarcodeParseResult {

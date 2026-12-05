@@ -1,6 +1,6 @@
 package com.guturner.longbox.data.common.stores
 
-import com.guturner.longbox.data.session.entities.StoredTokens
+import com.guturner.longbox.data.common.entities.StoredTokens
 
 /**
  * Platform secure storage (OWASP MASVS-STORAGE): Android Keystore, Windows Credential Manager.

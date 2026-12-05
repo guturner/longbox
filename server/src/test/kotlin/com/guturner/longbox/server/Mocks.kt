@@ -1,13 +1,14 @@
 package com.guturner.longbox.server
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
@@ -21,15 +22,18 @@ import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeReposit
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
-import com.guturner.longbox.domain.sorting.entities.StoryArc
+import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
+import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
 import com.guturner.longbox.server.collecting.persistence.QueuedScan
+import com.guturner.longbox.server.session.entities.AppUser
 import com.guturner.longbox.server.session.entities.GoogleIdentityVerifier
 import com.guturner.longbox.server.session.entities.VerifiedGoogleUser
-import com.guturner.longbox.server.session.persistence.AppUser
 import com.guturner.longbox.server.session.persistence.AuthStore
 import com.guturner.longbox.server.session.persistence.StoredToken
 import com.guturner.longbox.server.session.persistence.TokenKind
+import com.guturner.longbox.server.sorting.events.ContainerEvent
+import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import java.time.Instant
 import java.util.Base64
@@ -479,5 +483,21 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
         return error?.let { Result.Failure(it) } ?: Result.Success(
             series.filter { it.displayName.contains(query, ignoreCase = true) && (publisherId == null || it.publisher.id == publisherId) },
         )
+    }
+}
+
+/** Keeps every collection entry event it is given. */
+class RecordingEventPublisher : EntryEventPublisher {
+    val recorded = mutableListOf<ComicBookCollectionEntryEvent>()
+    override suspend fun publish(event: ComicBookCollectionEntryEvent) {
+        recorded += event
+    }
+}
+
+/** Keeps every container event it is given. */
+class RecordingContainerEventPublisher : ContainerEventPublisher {
+    val recorded = mutableListOf<ContainerEvent>()
+    override suspend fun publish(event: ContainerEvent) {
+        recorded += event
     }
 }

@@ -21,6 +21,7 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
+import com.guturner.longbox.domain.scanning.repositories.ComicBookScanRepository
 import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import io.ktor.client.request.setBody
@@ -58,6 +59,7 @@ class OfflineFirstComicBookCollectionRepository(
     private val scope: CoroutineScope,
     private val nowMillis: () -> Long,
 ) : ComicBookCollectionRepository,
+    ComicBookScanRepository,
     SyncRepository {
 
     private val json = apiClient.json

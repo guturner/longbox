@@ -2,10 +2,10 @@ package com.guturner.longbox.presentation.scanning.views
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.guturner.longbox.domain.collecting.usecases.CheckComicBookOwnershipUseCase
-import com.guturner.longbox.domain.collecting.usecases.ComicBookOwnership
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.scanning.results.ComicBookOwnership
+import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseCase
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository

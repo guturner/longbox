@@ -1,12 +1,12 @@
 package com.guturner.longbox.data.collecting.repositories
 
-import com.guturner.longbox.contract.collecting.dtos.MAX_RELEASE_PUBLISHERS
 import com.guturner.longbox.contract.common.API_V1
+import com.guturner.longbox.contract.common.MAX_RELEASE_PUBLISHERS
 import com.guturner.longbox.data.common.clients.LongboxApiClient
+import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.InMemoryKeyValueStore
-import com.guturner.longbox.data.session.entities.SessionTransport
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher

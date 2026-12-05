@@ -9,6 +9,7 @@ import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEve
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
 import com.guturner.longbox.server.collecting.persistence.QueuedScan
+import com.guturner.longbox.server.collecting.services.ScanWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -30,11 +31,11 @@ class ScanComicBookConsumer(
     private val resolveBarcodeUseCase: ResolveBarcodeUseCase,
     private val events: EntryEventPublisher,
     private val now: () -> Instant = Instant::now,
-) {
+) : ScanWorker {
     private val log = LoggerFactory.getLogger(ScanComicBookConsumer::class.java)
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
-    fun wakeUp() {
+    override fun wakeUp() {
         wake.trySend(Unit)
     }
 

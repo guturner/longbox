@@ -40,7 +40,6 @@ import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -68,7 +67,6 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
-import com.guturner.longbox.domain.logging.entities.AppLoggerEntry
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
@@ -76,13 +74,13 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.Facet
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
-import com.guturner.longbox.ui.ThemeMode
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.PendingCover
 import com.guturner.longbox.ui.components.RainbowStripe
+import com.guturner.longbox.ui.components.relativeTime
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
 
 private enum class FacetKind(val label: String) {
@@ -532,21 +530,6 @@ private fun ComicBookCollectionTile(
     }
 }
 
-// ── Relative-time helper ──────────────────────────────────────────────────────
-
-private fun relativeTime(
-    epochMillis: Long,
-    nowMillis: Long,
-): String {
-    val diff = nowMillis - epochMillis
-    return when {
-        diff < 60_000L -> "just now"
-        diff < 3_600_000L -> "${diff / 60_000L}m ago"
-        diff < 86_400_000L -> "${diff / 3_600_000L}h ago"
-        else -> "${diff / 86_400_000L}d ago"
-    }
-}
-
 // ── Comic book diagnostics dialog (FEAT-22) ───────────────────────────────────
 
 @Composable
@@ -607,101 +590,6 @@ private fun DiagRow(
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodySmall)
     }
-}
-
-// ── App settings dialog (FEAT-13) ─────────────────────────────────────────────
-
-@Composable
-internal fun AppSettingsDialog(
-    coverSize: CoverSize,
-    themeMode: ThemeMode,
-    onCoverSizeChange: (CoverSize) -> Unit,
-    onThemeModeChange: (ThemeMode) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Settings") },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Cover size", style = MaterialTheme.typography.labelMedium)
-                CoverSize.entries.forEach { size ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onCoverSizeChange(size) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = coverSize == size, onClick = { onCoverSizeChange(size) })
-                        Text(size.label, Modifier.padding(start = 4.dp))
-                    }
-                }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                Text("Theme", style = MaterialTheme.typography.labelMedium)
-                ThemeMode.entries.forEach { mode ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onThemeModeChange(mode) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = themeMode == mode, onClick = { onThemeModeChange(mode) })
-                        Text(mode.label, Modifier.padding(start = 4.dp))
-                    }
-                }
-            }
-        },
-    )
-}
-
-// ── Log viewer dialog (FEAT-12) ───────────────────────────────────────────────
-
-@Composable
-internal fun LogViewerDialog(
-    entries: List<AppLoggerEntry>,
-    onDismiss: () -> Unit,
-) {
-    val capturedNow = remember { entries.lastOrNull()?.addedAtEpochMillis?.plus(1) ?: 0L }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("App logs (${entries.size})") },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        text = {
-            if (entries.isEmpty()) {
-                Text("No log entries yet.", style = MaterialTheme.typography.bodySmall)
-            } else {
-                LazyColumn(Modifier.height(360.dp)) {
-                    items(entries.reversed()) { e ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                e.logLevel.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = when (e.logLevel) {
-                                    'E' -> MaterialTheme.colorScheme.error
-                                    'W' -> MaterialTheme.colorScheme.tertiary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.width(12.dp),
-                            )
-                            Text(
-                                relativeTime(e.addedAtEpochMillis, capturedNow),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(60.dp),
-                            )
-                            Text(
-                                "[${e.tag}] ${e.message}",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-            }
-        },
-    )
 }
 
 // ── Entry sort dialog (FEAT-26b) ──────────────────────────────────────────────

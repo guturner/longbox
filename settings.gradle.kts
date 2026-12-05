@@ -56,3 +56,4 @@ include(":androidApp")
 include(":desktopApp")
 include(":webApp")
 include(":server")
+include(":architecture") // ArchUnit tests for the Clean Architecture rules across all of the above

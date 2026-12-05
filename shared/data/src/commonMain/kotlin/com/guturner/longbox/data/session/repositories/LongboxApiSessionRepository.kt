@@ -4,8 +4,8 @@ import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.session.dtos.GoogleSignInRequest
 import com.guturner.longbox.contract.session.dtos.TokenResponse
 import com.guturner.longbox.data.common.clients.LongboxApiClient
-import com.guturner.longbox.data.session.entities.SessionTransport
-import com.guturner.longbox.data.session.entities.StoredTokens
+import com.guturner.longbox.data.common.entities.SessionTransport
+import com.guturner.longbox.data.common.entities.StoredTokens
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.session.repositories.SessionRepository

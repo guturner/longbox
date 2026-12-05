@@ -13,8 +13,8 @@ import com.guturner.longbox.domain.Fixtures.penciller
 import com.guturner.longbox.domain.Fixtures.snyderComicBookCreator
 import com.guturner.longbox.domain.Fixtures.writer
 import com.guturner.longbox.domain.Fixtures.xMenComicBookSeries
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -1,6 +1,6 @@
 package com.guturner.longbox.domain.pulling.entities
 
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.domain.common.CalendarDate
 
 data class ComicBookReleaseWeek(
     val start: CalendarDate,

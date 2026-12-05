@@ -1,10 +1,10 @@
 package com.guturner.longbox.presentation.crediting.views
 
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.domain.collecting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
-import com.guturner.longbox.domain.crediting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.presentation.MockComicBookCatalogRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage

@@ -2,7 +2,7 @@ package com.guturner.longbox.data.collecting.repositories
 
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.data.common.clients.LongboxApiClient
-import com.guturner.longbox.data.session.entities.SessionTransport
+import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId

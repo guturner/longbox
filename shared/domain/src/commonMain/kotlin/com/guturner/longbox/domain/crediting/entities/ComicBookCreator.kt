@@ -1,6 +1,6 @@
 package com.guturner.longbox.domain.crediting.entities
 
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.crediting.constants.ComicBookCreatorRole
 
