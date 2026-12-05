@@ -2,13 +2,13 @@ package com.guturner.longbox.server.collecting.clients.metron
 
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.server.common.MetronConfig
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronArc
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronCreator
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssue
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssueListItem
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronPage
 import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
+import com.guturner.longbox.server.common.MetronConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
@@ -33,11 +33,7 @@ import java.io.IOException
  *  - Pagination links are only followed if they stay on metron.cloud (OWASP API10:2023,
  *    unsafe consumption of APIs).
  */
-class MetronClient(
-    private val config: MetronConfig,
-    private val limiter: MetronRateLimiter,
-    private val http: HttpClient = defaultHttpClient(),
-) {
+class MetronClient(private val config: MetronConfig, private val limiter: MetronRateLimiter, private val http: HttpClient = defaultHttpClient()) {
     private val log = LoggerFactory.getLogger(MetronClient::class.java)
 
     suspend fun issuesByUpc(code: String): Result<List<MetronIssueListItem>> =
@@ -63,6 +59,7 @@ class MetronClient(
     private suspend inline fun <reified T> getOne(path: String): Result<T?> =
         when (val response = send(Url(BASE + path))) {
             is Result.Failure -> response
+
             is Result.Success -> when (response.value.status) {
                 HttpStatusCode.NotFound -> Result.Success(null)
                 else -> Result.Success(response.value.body<T>())
@@ -118,12 +115,15 @@ class MetronClient(
                 limiter.backOff(retryAfter)
                 Result.Failure(ApplicationError.RateLimited(retryAfter))
             }
+
             response.status == HttpStatusCode.Unauthorized || response.status == HttpStatusCode.Forbidden -> {
                 log.error("Metron rejected our credentials (HTTP {}); stopping retries", response.status.value)
                 Result.Failure(ApplicationError.Unauthorized)
             }
+
             response.status.value in 200..299 || response.status == HttpStatusCode.NotFound ->
                 Result.Success(response)
+
             else -> Result.Failure(ApplicationError.Unexpected("Metron HTTP ${response.status.value}"))
         }
     }
@@ -133,7 +133,10 @@ class MetronClient(
         private const val BASE = "https://$METRON_HOST/api/"
         private const val SECONDS_PER_HOUR = 3_600L
 
-        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        val json = Json {
+            ignoreUnknownKeys = true
+            explicitNulls = false
+        }
 
         fun defaultHttpClient() = HttpClient(OkHttp) {
             expectSuccess = false

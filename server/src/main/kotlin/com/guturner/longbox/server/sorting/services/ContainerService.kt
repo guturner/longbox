@@ -3,13 +3,13 @@ package com.guturner.longbox.server.sorting.services
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.server.sorting.events.ContainerEvent
-import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
+import com.guturner.longbox.server.sorting.events.ContainerEvent
+import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import java.time.Instant
 import java.util.UUID
@@ -78,9 +78,12 @@ class ContainerService(
     suspend fun updateLayout(userId: UUID, slots: List<String?>, onlyIfUnarranged: Boolean = false): Result<List<Container>> {
         if (slots.size > MAX_SHELF_SLOTS) return Result.Failure(ApplicationError.InvalidInput("That shelf layout is too big."))
         val ids = slots.map { slot ->
-            if (slot == null) null
-            else runCatching { UUID.fromString(slot) }.getOrNull()
-                ?: return Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists."))
+            if (slot == null) {
+                null
+            } else {
+                runCatching { UUID.fromString(slot) }.getOrNull()
+                    ?: return Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists."))
+            }
         }
         val placed = ids.filterNotNull()
         if (placed.size != placed.toSet().size) {
@@ -124,7 +127,9 @@ class ContainerService(
         return if (store.delete(userId, id)) {
             containerEvents.publish(ContainerEvent.Deleted(id, now()))
             Result.Success(Unit)
-        } else Result.Failure(ApplicationError.NotFound)
+        } else {
+            Result.Failure(ApplicationError.NotFound)
+        }
     }
 
     suspend fun moveComicBookCollectionEntry(userId: UUID, entryId: String, containerId: String): Result<ComicBookCollectionEntry> {

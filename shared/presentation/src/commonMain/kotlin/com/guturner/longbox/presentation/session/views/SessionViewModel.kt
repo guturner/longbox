@@ -16,9 +16,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class SessionViewModel(
-    private val sessionRepository: SessionRepository,
-) : ViewModel() {
+class SessionViewModel(private val sessionRepository: SessionRepository) : ViewModel() {
 
     private val restoring = MutableStateFlow(true)
     private val messageState = MutableStateFlow<UiMessage?>(null)

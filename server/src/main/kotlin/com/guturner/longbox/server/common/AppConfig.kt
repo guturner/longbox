@@ -57,13 +57,7 @@ data class DatabaseConfig(val jdbcUrl: String, val username: String, val passwor
     override fun toString() = "DatabaseConfig(jdbcUrl=$jdbcUrl, username=$username, password=***)"
 }
 
-data class MetronConfig(
-    val username: String,
-    val password: String,
-    val userAgent: String,
-    val requestsPerMinute: Int,
-    val requestsPerDay: Int,
-) {
+data class MetronConfig(val username: String, val password: String, val userAgent: String, val requestsPerMinute: Int, val requestsPerDay: Int) {
     override fun toString() = "MetronConfig(username=$username, password=***, userAgent=$userAgent)"
 }
 

@@ -1,28 +1,28 @@
 package com.guturner.longbox.ui
 
-import com.guturner.longbox.data.common.stores.KeyValueStore
-import com.guturner.longbox.data.common.constants.LocalStoreKeys
-import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogRepository
-import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
-import com.guturner.longbox.data.pulling.repositories.KeyValueStorePullListRepository
 import com.guturner.longbox.data.collecting.repositories.OfflineFirstComicBookCollectionRepository
-import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
+import com.guturner.longbox.data.common.clients.LongboxApiClient
+import com.guturner.longbox.data.common.constants.LocalStoreKeys
+import com.guturner.longbox.data.common.stores.KeyValueStore
+import com.guturner.longbox.data.pulling.repositories.KeyValueStorePullListRepository
 import com.guturner.longbox.data.session.entities.SessionTransport
+import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
+import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
 import com.guturner.longbox.domain.collecting.entities.Clock
-import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
-import com.guturner.longbox.domain.pulling.repositories.PullListRepository
-import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.collecting.usecases.CheckComicBookOwnershipUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
-import com.guturner.longbox.domain.crediting.usecases.LookupComicBookCreatorInCatalogUseCase
-import com.guturner.longbox.domain.sorting.usecases.LookupStoryArcInCatalogUseCase
-import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
-import com.guturner.longbox.domain.collecting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
-import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
+import com.guturner.longbox.domain.collecting.usecases.ViewComicBookCollectionUseCase
+import com.guturner.longbox.domain.crediting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.domain.logging.entities.AppLogger
+import com.guturner.longbox.domain.pulling.repositories.PullListRepository
+import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
+import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
+import com.guturner.longbox.domain.session.repositories.SyncRepository
+import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.sorting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.ui.components.CoverSize
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
@@ -46,31 +46,31 @@ class AppGraph(
 ) {
     private val api = LongboxApiClient(engine, baseUrl, transport)
 
-    private val _coverSize = MutableStateFlow(CoverSize.MEDIUM)
-    internal val coverSize: StateFlow<CoverSize> = _coverSize.asStateFlow()
+    private val coverSizeState = MutableStateFlow(CoverSize.MEDIUM)
+    internal val coverSize: StateFlow<CoverSize> = coverSizeState.asStateFlow()
 
-    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
-    internal val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+    private val themeModeState = MutableStateFlow(ThemeMode.SYSTEM)
+    internal val themeMode: StateFlow<ThemeMode> = themeModeState.asStateFlow()
 
     init {
         AppLogger.nowMillis = nowMillis
         appScope.launch {
             localStore.read(LocalStoreKeys.COVER_SIZE)
                 ?.let { name -> CoverSize.entries.find { it.name == name } }
-                ?.let { _coverSize.value = it }
+                ?.let { coverSizeState.value = it }
             localStore.read(LocalStoreKeys.THEME_MODE)
                 ?.let { name -> ThemeMode.entries.find { it.name == name } }
-                ?.let { _themeMode.value = it }
+                ?.let { themeModeState.value = it }
         }
     }
 
     internal fun setCoverSize(size: CoverSize) {
-        _coverSize.value = size
+        coverSizeState.value = size
         appScope.launch { localStore.write(LocalStoreKeys.COVER_SIZE, size.name) }
     }
 
     internal fun setThemeMode(mode: ThemeMode) {
-        _themeMode.value = mode
+        themeModeState.value = mode
         appScope.launch { localStore.write(LocalStoreKeys.THEME_MODE, mode.name) }
     }
 

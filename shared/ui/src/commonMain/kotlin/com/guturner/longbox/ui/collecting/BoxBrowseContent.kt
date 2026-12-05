@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,16 +55,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import coil3.compose.AsyncImage
-import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
-import com.guturner.longbox.domain.common.ComicBookId
-import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.components.PendingCover
-import kotlin.math.abs
-import kotlin.math.sign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sign
 
 private const val PEEK_HEIGHT_DP = 56
 private const val PEEK_COVER_WIDTH_DP = 44
@@ -163,13 +163,19 @@ internal fun BoxBrowseContent(
                                 onToggleSelection?.invoke(entry.id)
                             } else {
                                 val comic = entry.comicBook
-                                if (comic != null) onOpenComic(comic.id)
-                                else if (!entry.isQueuedOnDevice) onOpenDiagnostics?.invoke(entry)
+                                if (comic != null) {
+                                    onOpenComic(comic.id)
+                                } else if (!entry.isQueuedOnDevice) {
+                                    onOpenDiagnostics?.invoke(entry)
+                                }
                             }
                         },
                         onLongClick = {
-                            if (isSelectionMode) onToggleSelection?.invoke(entry.id)
-                            else onEnterSelection?.invoke(entry.id) ?: onMoveEntry(entry.id)
+                            if (isSelectionMode) {
+                                onToggleSelection?.invoke(entry.id)
+                            } else {
+                                onEnterSelection?.invoke(entry.id) ?: onMoveEntry(entry.id)
+                            }
                         },
                     ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
@@ -202,8 +208,11 @@ internal fun BoxBrowseContent(
                                 )
                             }
                         }
+
                         entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedBarcode}", colorKey)
+
                         entry.state == ComicBookCollectionEntryLifecycleState.PENDING -> PendingCover("Still Processing", colorKey)
+
                         else -> PendingCover("Still Processing", colorKey, spinning = false)
                     }
                     if (!isSelectionMode && entry.comicBook == null) {
@@ -223,8 +232,11 @@ internal fun BoxBrowseContent(
                                 .size(26.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (selIdx >= 0) MaterialTheme.colorScheme.primary
-                                    else Color.White.copy(alpha = 0.7f),
+                                    if (selIdx >= 0) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.White.copy(alpha = 0.7f)
+                                    },
                                 )
                                 .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
                             contentAlignment = Alignment.Center,
@@ -289,7 +301,7 @@ internal fun BoxBrowseContent(
                                     val halfWidth = peekRowWidth / 2f
                                     if (halfWidth <= 0f) continue
                                     val offset = fingerXRef[0] - halfWidth
-                                    val deadZone = halfWidth * 0.10f   // 10% dead zone at centre
+                                    val deadZone = halfWidth * 0.10f // 10% dead zone at centre
                                     if (abs(offset) <= deadZone) continue
                                     val normalised = ((abs(offset) - deadZone) / (halfWidth - deadZone)).coerceIn(0f, 1f)
                                     // Max velocity: 8 pages/second at the strip edge (60 fps assumed)
@@ -348,11 +360,15 @@ internal fun BoxBrowseContent(
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .then(
-                                    if (isCurrent) Modifier.border(
-                                        2.dp,
-                                        MaterialTheme.colorScheme.primary,
-                                        RoundedCornerShape(3.dp),
-                                    ) else Modifier,
+                                    if (isCurrent) {
+                                        Modifier.border(
+                                            2.dp,
+                                            MaterialTheme.colorScheme.primary,
+                                            RoundedCornerShape(3.dp),
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
                                 )
                                 .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
                         ) {

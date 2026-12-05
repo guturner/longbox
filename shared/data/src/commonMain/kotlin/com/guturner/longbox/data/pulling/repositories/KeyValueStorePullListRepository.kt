@@ -35,9 +35,10 @@ class KeyValueStorePullListRepository(
 ) : PullListRepository {
 
     private val state = MutableStateFlow<List<PullListEntry>>(emptyList())
+
     // weekStart.toString() → Set<ComicId>
     private val checks = MutableStateFlow<Map<String, Set<Long>>>(emptyMap())
-    private val skips  = MutableStateFlow<Map<String, Set<Long>>>(emptyMap())
+    private val skips = MutableStateFlow<Map<String, Set<Long>>>(emptyMap())
 
     // Deferred so callers can await initial load before mutating state; avoids overwriting
     // previously-saved entries when the user acts before the first disk read completes.

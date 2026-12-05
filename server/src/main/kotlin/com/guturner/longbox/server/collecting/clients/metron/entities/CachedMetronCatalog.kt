@@ -12,15 +12,15 @@ import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepos
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
-import com.guturner.longbox.domain.common.map
-import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.sorting.entities.StoryArc
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.map
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
+import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
+import com.guturner.longbox.domain.sorting.entities.StoryArc
 import com.guturner.longbox.server.collecting.clients.metron.MetronClient
 import com.guturner.longbox.server.collecting.clients.metron.mappers.MetronMapper
 import com.guturner.longbox.server.common.Database
@@ -43,7 +43,8 @@ class CachedMetronCatalog(
     private val metron: MetronClient,
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val now: () -> Instant = Instant::now,
-) : ComicBookCatalogRepository, ComicBookBarcodeRepository {
+) : ComicBookCatalogRepository,
+    ComicBookBarcodeRepository {
 
     private val releasesCache = ConcurrentHashMap<String, Pair<Instant, List<ComicBook>>>()
 
@@ -69,6 +70,7 @@ class CachedMetronCatalog(
         }
         return when (val detail = fetchAndStoreIssue(match.id)) {
             is Result.Failure -> detail
+
             is Result.Success -> {
                 db.transaction { upsertUpc(barcode, match.id) }
                 Result.Success(detail.value)
@@ -83,6 +85,7 @@ class CachedMetronCatalog(
 
         return when (val fresh = fetchAndStoreIssue(id.value)) {
             is Result.Success -> fresh.value?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
+
             // Serve stale data rather than failing when Metron is unavailable or we are throttled.
             is Result.Failure -> comic?.let { Result.Success(it) } ?: fresh
         }
@@ -116,6 +119,7 @@ class CachedMetronCatalog(
         for (publisherName in DEFAULT_PULL_LIST_PUBLISHERS) {
             when (val page = metron.releases(from.toString(), to.toString(), publisherName)) {
                 is Result.Failure -> return page
+
                 is Result.Success -> {
                     // Metron list results omit the publisher; the id is unknown here, the name is what we filtered on.
                     val publisher = ComicBookPublisher(PublisherId(0), publisherName)
@@ -131,6 +135,7 @@ class CachedMetronCatalog(
     private suspend fun fetchAndStoreIssue(id: Long): Result<ComicBook?> =
         when (val result = metron.issue(id)) {
             is Result.Failure -> result
+
             is Result.Success -> {
                 val comic = result.value?.let(MetronMapper::asComicBook)
                 if (comic != null) {
@@ -155,6 +160,7 @@ class CachedMetronCatalog(
 
         return when (val fresh = fetch()) {
             is Result.Failure -> value?.let { Result.Success(it) } ?: fresh
+
             is Result.Success -> {
                 val item = fresh.value ?: return Result.Failure(ApplicationError.NotFound)
                 db.transaction { upsertPayload(table, id, encode(item)) }
@@ -178,7 +184,9 @@ class CachedMetronCatalog(
             insert into $table (id, payload, fetched_at) values (?, cast(? as jsonb), ?)
             on conflict (id) do update set payload = excluded.payload, fetched_at = excluded.fetched_at
             """.trimIndent(),
-            id, payload, now(),
+            id,
+            payload,
+            now(),
         ).update()
     }
 
@@ -188,16 +196,16 @@ class CachedMetronCatalog(
             insert into catalog_upc (code, issue_id, fetched_at) values (?, ?, ?)
             on conflict (code) do update set issue_id = excluded.issue_id, fetched_at = excluded.fetched_at
             """.trimIndent(),
-            code, issueId, now(),
+            code,
+            issueId,
+            now(),
         ).update()
     }
 
     /** Recent books gain credits/arcs in the weeks after release, so refresh them sooner. */
     private fun issueTtl(comicBook: ComicBook): Duration {
         val released = comicBook.storeDate ?: comicBook.coverDate ?: return RECENT_ISSUE_TTL
-        val ageDays = Duration.between(
-            Instant.ofEpochSecond(released.epochDay * 86_400), now(),
-        ).toDays()
+        val ageDays = Duration.between(Instant.ofEpochSecond(released.epochDay * 86_400), now()).toDays()
         return if (ageDays < 60) RECENT_ISSUE_TTL else ISSUE_TTL
     }
 

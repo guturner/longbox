@@ -6,18 +6,18 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.ViewComicBookCollectionUseCase
-import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
-import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
-import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.presentation.collecting.states.ComicBookCollectionState
@@ -47,7 +47,7 @@ class ComicBookCollectionViewModel(
 
     private val query = MutableStateFlow(ComicBookCollectionQuery())
     private val transient = MutableStateFlow(Transient())
-    private val _userSort = MutableStateFlow<ComicBookCollectionSortSpec?>(null)
+    private val selectedUserSort = MutableStateFlow<ComicBookCollectionSortSpec?>(null)
 
     private data class Transient(
         val isRefreshing: Boolean = false,
@@ -57,7 +57,7 @@ class ComicBookCollectionViewModel(
     )
 
     val state: StateFlow<ComicBookCollectionState> =
-        combine(viewComicBookCollectionUseCase(query), query, transient, syncRepository.state, _userSort) { view, q, t, syncState, userSort ->
+        combine(viewComicBookCollectionUseCase(query), query, transient, syncRepository.state, selectedUserSort) { view, q, t, syncState, userSort ->
             val entries = userSort?.comparator()?.let { view.entries.sortedWith(it) } ?: view.entries
             ComicBookCollectionState(
                 comicBookCollectionEntries = entries,
@@ -79,13 +79,16 @@ class ComicBookCollectionViewModel(
         // Pending scans resolve server-side at the catalog's pace; poll gently until they settle.
         viewModelScope.launch {
             // Only while home: when roaming, the repository's own probe loop handles reconnection.
-            state.map { it.sync.isServerReachable && it.comicBookCollectionEntries.any { e -> e.state == ComicBookCollectionEntryLifecycleState.PENDING && !e.isQueuedOnDevice } }
-                .distinctUntilChanged().collectLatest { hasPending ->
-                while (hasPending) {
-                    delay(POLL_INTERVAL_MS)
-                    refreshComicBookCollectionUseCase()
-                }
+            state.map { current ->
+                current.sync.isServerReachable &&
+                    current.comicBookCollectionEntries.any { e -> e.state == ComicBookCollectionEntryLifecycleState.PENDING && !e.isQueuedOnDevice }
             }
+                .distinctUntilChanged().collectLatest { hasPending ->
+                    while (hasPending) {
+                        delay(POLL_INTERVAL_MS)
+                        refreshComicBookCollectionUseCase()
+                    }
+                }
         }
     }
 
@@ -127,30 +130,47 @@ class ComicBookCollectionViewModel(
     fun moveToContainer(comicBookCollectionEntryId: ComicBookCollectionEntryId, containerId: ContainerId) {
         viewModelScope.launch {
             val result = containerRepository?.moveComicBookCollectionEntryToContainer(comicBookCollectionEntryId, containerId)
-            if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
-            else { containerRepository?.refreshContainers(); refreshComicBookCollectionUseCase() }
+            if (result is Result.Failure) {
+                transient.update { it.copy(message = result.error.toUiMessage()) }
+            } else {
+                containerRepository?.refreshContainers()
+                refreshComicBookCollectionUseCase()
+            }
         }
     }
 
     fun createContainerAndMove(name: String, kind: ContainerKind, comicBookCollectionEntryId: ComicBookCollectionEntryId) {
         viewModelScope.launch {
             val created = containerRepository?.createContainer(name, kind) ?: return@launch
-            if (created is Result.Failure) { transient.update { it.copy(message = created.error.toUiMessage()) }; return@launch }
+            if (created is Result.Failure) {
+                transient.update { it.copy(message = created.error.toUiMessage()) }
+                return@launch
+            }
             val moved = containerRepository.moveComicBookCollectionEntryToContainer(comicBookCollectionEntryId, (created as Result.Success).value.id)
-            if (moved is Result.Failure) transient.update { it.copy(message = moved.error.toUiMessage()) }
-            else { containerRepository.refreshContainers(); refreshComicBookCollectionUseCase() }
+            if (moved is Result.Failure) {
+                transient.update { it.copy(message = moved.error.toUiMessage()) }
+            } else {
+                containerRepository.refreshContainers()
+                refreshComicBookCollectionUseCase()
+            }
         }
     }
 
     fun removeFromContainer(comicBookCollectionEntryId: ComicBookCollectionEntryId) {
         viewModelScope.launch {
             val result = containerRepository?.removeComicBookCollectionEntryFromContainer(comicBookCollectionEntryId)
-            if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
-            else { containerRepository?.refreshContainers(); refreshComicBookCollectionUseCase() }
+            if (result is Result.Failure) {
+                transient.update { it.copy(message = result.error.toUiMessage()) }
+            } else {
+                containerRepository?.refreshContainers()
+                refreshComicBookCollectionUseCase()
+            }
         }
     }
 
-    fun applyUserSort(spec: ComicBookCollectionSortSpec?) { _userSort.value = spec }
+    fun applyUserSort(spec: ComicBookCollectionSortSpec?) {
+        selectedUserSort.value = spec
+    }
 
     fun saveEntryOrder(containerId: ContainerId) {
         val ids = state.value.comicBookCollectionEntries.map { it.id }
@@ -165,8 +185,11 @@ class ComicBookCollectionViewModel(
     fun enterSelectionMode(id: ComicBookCollectionEntryId) = transient.update { it.copy(selectedEntries = listOf(id)) }
 
     fun toggleSelection(id: ComicBookCollectionEntryId) = transient.update {
-        val newSelected = if (id in it.selectedEntries) it.selectedEntries.filter { e -> e != id }
-                          else it.selectedEntries + id
+        val newSelected = if (id in it.selectedEntries) {
+            it.selectedEntries.filter { e -> e != id }
+        } else {
+            it.selectedEntries + id
+        }
         it.copy(selectedEntries = newSelected)
     }
 

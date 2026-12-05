@@ -13,10 +13,7 @@ import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
  * Older (pre-~1993) books may only carry a 2-digit add-on or none at all; those still parse,
  * but [supplement] is null and lookups fall back to a series-level match.
  */
-data class ComicBookBarcode(
-    val upc: String,
-    val supplement: String?
-) {
+data class ComicBookBarcode(val upc: String, val supplement: String?) {
 
     /** The full 17-digit code Metron stores in its `upc` field (or 12 digits when no add-on). */
     val fullBarcode: String get() = upc + (supplement ?: "")
@@ -32,8 +29,11 @@ data class ComicBookBarcode(
 
     /** Same issue and printing, but Cover A. Used as a lookup fallback for variant covers. */
     fun asCoverA(): ComicBookBarcode =
-        if (supplement == null || isCoverA) this
-        else copy(supplement = supplement.substring(0, 3) + "1" + supplement.substring(4))
+        if (supplement == null || isCoverA) {
+            this
+        } else {
+            copy(supplement = supplement.substring(0, 3) + "1" + supplement.substring(4))
+        }
 
     override fun toString(): String = if (supplement == null) upc else "$upc $supplement"
 
@@ -65,9 +65,12 @@ data class ComicBookBarcode(
 
             return when (supplement?.length) {
                 null -> ComicBookBarcodeParseResult.Valid(ComicBookBarcode(upc, null))
+
                 5 -> ComicBookBarcodeParseResult.Valid(ComicBookBarcode(upc, supplement))
+
                 // A 2-digit add-on is a periodical issue code, not a comic supplement.
                 2 -> ComicBookBarcodeParseResult.Valid(ComicBookBarcode(upc, null))
+
                 else -> ComicBookBarcodeParseResult.Invalid(ComicBookBarcodeError.INVALID_SUPPLEMENT)
             }
         }

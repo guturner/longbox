@@ -12,7 +12,9 @@ import kotlin.test.assertEquals
 class AppLoggerTest {
 
     @AfterTest
-    fun tearDown() { AppLogger.nowMillis = { 0L } }
+    fun tearDown() {
+        AppLogger.nowMillis = { 0L }
+    }
 
     @Test
     fun testEachLevelIsRecordedWithItsLetterAndTime() {

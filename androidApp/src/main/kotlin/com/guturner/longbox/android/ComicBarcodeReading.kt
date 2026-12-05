@@ -73,6 +73,7 @@ internal class ComicBarcodeDecoder {
     companion object {
         /** Search lines are 1/50 of the barcode's width apart… */
         private const val ADD_ON_SEARCH_STEPS_PER_WIDTH = 50
+
         /** …up to half its width above and below, which covers a barcode's full height. */
         private const val ADD_ON_SEARCH_STEPS_EACH_WAY = 25
 
@@ -98,10 +99,7 @@ internal class ComicBarcodeDecoder {
  * After accepting a code it starts over, so a barcode held in view keeps being reported every
  * [confirmFrames] frames; de-duplicating those is the scan screen's job.
  */
-internal class ComicBarcodeConfirmer(
-    private val confirmFrames: Int = CONFIRM_FRAMES,
-    private val mainOnlyGraceMs: Long = MAIN_ONLY_GRACE_MS,
-) {
+internal class ComicBarcodeConfirmer(private val confirmFrames: Int = CONFIRM_FRAMES, private val mainOnlyGraceMs: Long = MAIN_ONLY_GRACE_MS) {
     private var pendingMain: String? = null
     private var pendingAddOn: String? = null
     private var mainCount: Int = 0
@@ -135,6 +133,7 @@ internal class ComicBarcodeConfirmer(
     companion object {
         /** Frames the same main code must appear in before the result is emitted. */
         const val CONFIRM_FRAMES = 3
+
         /** How long to wait for the EAN-5 add-on before accepting the main code alone.
          *  The add-on symbol is physically smaller and often clips at the edge of the frame;
          *  2.5 s gives the camera more chances to capture it without frustrating the user. */

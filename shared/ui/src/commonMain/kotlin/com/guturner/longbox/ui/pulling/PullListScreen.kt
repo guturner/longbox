@@ -50,7 +50,7 @@ import com.guturner.longbox.ui.components.HomeIconButton
 import com.guturner.longbox.ui.components.MetronAttribution
 import kotlinx.coroutines.launch
 
-private val MONTH_ABBR = arrayOf("Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec")
+private val MONTH_ABBR = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,13 +89,26 @@ internal fun PullListScreen(viewModel: PullListViewModel, onGoHome: () -> Unit, 
                     }
                     TextButton(onClick = { menuOpen = true }) { Text("More") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text("+ Publisher") }, onClick = { menuOpen = false; showAddPublisher = true })
+                        DropdownMenuItem(
+                            text = { Text("+ Publisher") },
+                            onClick = {
+                                menuOpen = false
+                                showAddPublisher = true
+                            },
+                        )
                         androidx.compose.material3.HorizontalDivider()
                         CoverSize.entries.forEach { size ->
                             DropdownMenuItem(
                                 text = { Text("Covers: ${size.label}") },
-                                trailingIcon = if (coverSize == size) { { Text("✓") } } else null,
-                                onClick = { menuOpen = false; onCoverSizeChange(size) },
+                                trailingIcon = if (coverSize == size) {
+                                    { Text("✓") }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onCoverSizeChange(size)
+                                },
                             )
                         }
                     }
@@ -107,10 +120,12 @@ internal fun PullListScreen(viewModel: PullListViewModel, onGoHome: () -> Unit, 
         Column(Modifier.fillMaxSize().padding(padding)) {
             when (val comics = state.comicBooks) {
                 Loadable.Loading -> CenteredMessage("Loading…", Modifier.weight(1f))
+
                 is Loadable.Failed -> CenteredMessage(
                     "${comics.message.text}\nNew releases need the home server.",
                     Modifier.weight(1f),
                 )
+
                 is Loadable.Ready -> {
                     if (comics.value.isEmpty() && state.entries.isEmpty()) {
                         CenteredMessage(
@@ -227,8 +242,10 @@ internal fun PullListScreen(viewModel: PullListViewModel, onGoHome: () -> Unit, 
                         scope.launch { snackbar.showSnackbar("Checked off!") }
                         scanning = false
                     }
+
                     UpcScanResult.NOT_FOUND ->
                         scope.launch { snackbar.showSnackbar("Not on your pull list this week") }
+
                     UpcScanResult.NOT_READY ->
                         scope.launch { snackbar.showSnackbar("Still loading your pull list…") }
                 }
@@ -302,7 +319,13 @@ private fun ManagePullListDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (publisherSearch.isNotBlank() && publisherSearch !in knownPublishers && publisherSearch !in existingPublishers) {
-                    TextButton(onClick = { onAddPublisher(publisherSearch.trim()); publisherSearch = "" }, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        onClick = {
+                            onAddPublisher(publisherSearch.trim())
+                            publisherSearch = ""
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text("Add \"${publisherSearch.trim()}\"")
                     }
                 }

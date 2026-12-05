@@ -7,8 +7,8 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeries
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
-import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.scanning.entities.ComicBookIssueNumber
@@ -35,8 +35,11 @@ object Fixtures {
         id: ComicBookCollectionEntryId,
         comicBook: ComicBook? = null,
         state: ComicBookCollectionEntryLifecycleState =
-            if (comicBook == null) ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED
-            else ComicBookCollectionEntryLifecycleState.IN_STACK,
+            if (comicBook == null) {
+                ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED
+            } else {
+                ComicBookCollectionEntryLifecycleState.IN_STACK
+            },
         scannedBarcode: String = "75960609558200111",
         ownedCoverName: String? = null,
         addedAtEpochMillis: Long = 0,

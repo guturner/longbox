@@ -22,7 +22,9 @@ import javax.crypto.spec.GCMParameterSpec
  * so a crash mid-write never corrupts the outbox.
  */
 class FileKeyValueStore(private val dir: File) : KeyValueStore {
-    init { dir.mkdirs() }
+    init {
+        dir.mkdirs()
+    }
 
     private fun file(key: String) = AtomicFile(File(dir, "$key.json"))
 

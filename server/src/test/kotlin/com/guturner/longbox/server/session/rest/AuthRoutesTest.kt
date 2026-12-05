@@ -51,8 +51,6 @@ class AuthRoutesTest {
 
     private fun String.cookieValue(): String = substringAfter('=').substringBefore(';')
 
-    // ── Signing in ───────────────────────────────────────────────────────────
-
     @Test
     fun testNativeSignInReturnsTokensInTheBody() = testApplication {
         // Given
@@ -146,8 +144,6 @@ class AuthRoutesTest {
         assertEquals(HttpStatusCode.TooManyRequests, statuses.last())
     }
 
-    // ── Refreshing ───────────────────────────────────────────────────────────
-
     @Test
     fun testNativeRefreshReturnsNewTokens() = testApplication {
         // Given
@@ -222,8 +218,6 @@ class AuthRoutesTest {
         assertEquals(HttpStatusCode.Forbidden, response.status)
     }
 
-    // ── Signing out ──────────────────────────────────────────────────────────
-
     @Test
     fun testLogoutRevokesTokensAndClearsCookies() = testApplication {
         // Given
@@ -252,8 +246,6 @@ class AuthRoutesTest {
         // Then
         assertEquals(HttpStatusCode.NoContent, response.status)
     }
-
-    // ── Me ───────────────────────────────────────────────────────────────────
 
     @Test
     fun testMeRequiresSignIn() = testApplication {

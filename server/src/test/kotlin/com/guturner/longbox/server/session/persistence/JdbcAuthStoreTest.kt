@@ -32,8 +32,6 @@ class JdbcAuthStoreTest {
 
     private suspend fun givenUser() = store.upsertUser("google-sub-1", "guy@example.com", "Guy")
 
-    // ── Users ────────────────────────────────────────────────────────────────
-
     @Test
     fun testUpsertUserCreatesAUser() = runTest {
         // When
@@ -62,8 +60,6 @@ class JdbcAuthStoreTest {
         // When / Then
         assertNull(store.user(UUID.randomUUID()))
     }
-
-    // ── Tokens ───────────────────────────────────────────────────────────────
 
     @Test
     fun testInsertTokenCanBeFoundByItsHash() = runTest {

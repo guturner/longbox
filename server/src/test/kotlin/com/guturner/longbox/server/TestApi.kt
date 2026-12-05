@@ -11,8 +11,8 @@ import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
-import io.ktor.http.contentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
 import io.ktor.server.plugins.BadRequestException
@@ -31,7 +31,10 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation as ServerCon
  */
 
 /** Same settings as Application.module, so tests see the wire format clients do. */
-val apiJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
+val apiJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+}
 
 /** The server owner and a second allowed account, for checking users can't reach each other's data. */
 class TestSessions {
@@ -41,7 +44,8 @@ class TestSessions {
         identities[FRIEND_GOOGLE_TOKEN] = VerifiedGoogleUser("google-sub-friend", "friend@example.com", "Friend")
         identities[STRANGER_GOOGLE_TOKEN] = VerifiedGoogleUser("google-sub-stranger", "stranger@example.com", "Stranger")
     }
-    val tokens = TokenService(authStore, google, AuthConfig(googleClientIds = listOf("android-client"), allowedEmails = listOf("guy@example.com", "friend@example.com")))
+    private val authConfig = AuthConfig(googleClientIds = listOf("android-client"), allowedEmails = listOf("guy@example.com", "friend@example.com"))
+    val tokens = TokenService(authStore, google, authConfig)
 
     suspend fun signIn(googleToken: String = OWNER_GOOGLE_TOKEN): SignInResult.Success =
         tokens.signInWithGoogle(googleToken) as SignInResult.Success
@@ -49,6 +53,7 @@ class TestSessions {
     companion object {
         const val OWNER_GOOGLE_TOKEN = "google-id-token-owner"
         const val FRIEND_GOOGLE_TOKEN = "google-id-token-friend"
+
         /** A genuine Google account that isn't on this server's allow-list. */
         const val STRANGER_GOOGLE_TOKEN = "google-id-token-stranger"
     }

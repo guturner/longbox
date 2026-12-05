@@ -22,14 +22,18 @@ data class ComicBookCollectionState(
     val pendingMoveEntries: Set<ComicBookCollectionEntryId> = emptySet(),
 ) {
     val isInSelectionMode: Boolean get() = selectedEntries.isNotEmpty()
+
     /** Banner shown below the filter row; null when everything is synced and reachable. */
     val syncBanner: String?
         get() = when {
             !sync.isServerReachable && sync.pendingChanges > 0 ->
                 "Can't reach server · ${sync.pendingChanges} change(s) queued · open Tailscale to sync"
+
             !sync.isServerReachable ->
                 "Can't reach server · showing cached library · open Tailscale to connect"
+
             sync.pendingChanges > 0 -> "Syncing ${sync.pendingChanges} change(s)…"
+
             else -> null
         }
 }

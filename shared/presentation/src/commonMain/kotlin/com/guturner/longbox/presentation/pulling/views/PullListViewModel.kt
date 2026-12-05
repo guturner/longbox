@@ -91,8 +91,12 @@ class PullListViewModel(
         }
     }
 
-    fun previousWeek() { week.update { it.previous() } }
-    fun nextWeek() { week.update { it.next() } }
+    fun previousWeek() {
+        week.update { it.previous() }
+    }
+    fun nextWeek() {
+        week.update { it.next() }
+    }
 
     fun addPublisher(name: String) {
         viewModelScope.launch { pullListRepository.addToPullList(PullListEntry.ByPublisher(name)) }

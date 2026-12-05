@@ -39,8 +39,6 @@ class ContainerServiceTest {
 
     private val Container.uuid: UUID get() = UUID.fromString(id.value)
 
-    // ── Listing ──────────────────────────────────────────────────────────────
-
     @Test
     fun testListReturnsOnlyCallersContainers() = runTest {
         // Given
@@ -53,8 +51,6 @@ class ContainerServiceTest {
         // Then
         assertEquals(listOf("Mine"), containers.map { it.name })
     }
-
-    // ── Creating ─────────────────────────────────────────────────────────────
 
     @Test
     fun testCreateContainerPublishesCreatedEvent() = runTest {
@@ -114,8 +110,6 @@ class ContainerServiceTest {
         assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
         assertTrue(containerEvents.recorded.isEmpty())
     }
-
-    // ── Renaming ─────────────────────────────────────────────────────────────
 
     @Test
     fun testRenameContainerPublishesRenamedEvent() = runTest {
@@ -183,8 +177,6 @@ class ContainerServiceTest {
         assertTrue(containerEvents.recorded.isEmpty())
     }
 
-    // ── Reordering ───────────────────────────────────────────────────────────
-
     @Test
     fun testReorderContainers() = runTest {
         // Given
@@ -224,8 +216,6 @@ class ContainerServiceTest {
         // Then
         assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
     }
-
-    // ── Shelf layout ─────────────────────────────────────────────────────────
 
     @Test
     fun testUpdateLayoutSavesSlotsForTheAccount() = runTest {
@@ -378,8 +368,6 @@ class ContainerServiceTest {
         assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
     }
 
-    // ── Labels ───────────────────────────────────────────────────────────────
-
     @Test
     fun testUpdateLabel() = runTest {
         // Given
@@ -428,8 +416,6 @@ class ContainerServiceTest {
         assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
     }
 
-    // ── Deleting ─────────────────────────────────────────────────────────────
-
     @Test
     fun testDeleteContainerPublishesDeletedEvent() = runTest {
         // Given
@@ -468,8 +454,6 @@ class ContainerServiceTest {
         assertTrue(theirs.uuid in store.containers)
         assertTrue(containerEvents.recorded.isEmpty())
     }
-
-    // ── Moving comics ────────────────────────────────────────────────────────
 
     @Test
     fun testMoveEntryPublishesMovedToContainerEvent() = runTest {

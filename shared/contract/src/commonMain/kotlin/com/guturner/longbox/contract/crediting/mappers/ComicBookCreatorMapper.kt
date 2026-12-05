@@ -7,12 +7,20 @@ import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 
 object ComicBookCreatorMapper {
     fun asComicBookCreatorDto(comicBookCreator: ComicBookCreator) = ComicBookCreatorDto(
-        comicBookCreator.id.value, comicBookCreator.name, comicBookCreator.bio, comicBookCreator.imageUrl,
-        comicBookCreator.birthDate?.toString(), comicBookCreator.deathDate?.toString()
+        comicBookCreator.id.value,
+        comicBookCreator.name,
+        comicBookCreator.bio,
+        comicBookCreator.imageUrl,
+        comicBookCreator.birthDate?.toString(),
+        comicBookCreator.deathDate?.toString(),
     )
 
     fun asComicBookCreator(dto: ComicBookCreatorDto) = ComicBookCreator(
-        ComicBookCreatorId(dto.id), dto.name, dto.bio, dto.imageUrl,
-        dto.birthDate?.let(CalendarDate::parse), dto.deathDate?.let(CalendarDate::parse)
+        ComicBookCreatorId(dto.id),
+        dto.name,
+        dto.bio,
+        dto.imageUrl,
+        dto.birthDate?.let(CalendarDate::parse),
+        dto.deathDate?.let(CalendarDate::parse),
     )
 }

@@ -5,5 +5,5 @@ enum class ScanMode {
     ADD,
 
     /** In a shop: every scan is checked against the (cached) library; adding is a deliberate tap. */
-    CHECK
+    CHECK,
 }

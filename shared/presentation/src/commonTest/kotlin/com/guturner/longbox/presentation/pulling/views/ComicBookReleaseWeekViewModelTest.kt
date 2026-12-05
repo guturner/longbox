@@ -44,10 +44,14 @@ class ComicBookReleaseWeekViewModelTest {
     private val comicBookCollectionRepository = MockComicBookCollectionRepository()
 
     @BeforeTest
-    fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
+    fun setup() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
 
     @AfterTest
-    fun tearDown() { Dispatchers.resetMain() }
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     private fun viewModel(comics: List<ComicBook>): ComicBookReleaseWeekViewModel {
         catalogRepository.comicBooks = comics
@@ -220,8 +224,11 @@ class ComicBookReleaseWeekViewModelTest {
         vm.togglePublisher("DC Comics")
 
         // Then
-        assertEquals(1, catalogRepository.requestedWeeks.size,
-            "Publisher toggles must filter the cached week client-side, not hit Metron's rate limit")
+        assertEquals(
+            1,
+            catalogRepository.requestedWeeks.size,
+            "Publisher toggles must filter the cached week client-side, not hit Metron's rate limit",
+        )
     }
 
     @Test
@@ -286,8 +293,11 @@ class ComicBookReleaseWeekViewModelTest {
         // Then: the late response for the previous week doesn't overwrite this week
         assertEquals(THIS_WEEK, vm.state.value.week)
         val ready = assertIs<Loadable.Ready<List<ComicBook>>>(vm.state.value.comicBooks)
-        assertEquals(listOf(dcComic), ready.value,
-            "A slow response for a week the user already left must be dropped, not shown under the wrong week")
+        assertEquals(
+            listOf(dcComic),
+            ready.value,
+            "A slow response for a week the user already left must be dropped, not shown under the wrong week",
+        )
     }
 
     @Test
@@ -373,8 +383,11 @@ class ComicBookReleaseWeekViewModelTest {
         comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dynamiteComic))
 
         // Then
-        assertEquals(setOf(dynamiteComic.id), vm.ownedComicBookIds.value,
-            "The release list must mark a newly-scanned comic as owned without being reopened")
+        assertEquals(
+            setOf(dynamiteComic.id),
+            vm.ownedComicBookIds.value,
+            "The release list must mark a newly-scanned comic as owned without being reopened",
+        )
     }
 
     private companion object {

@@ -9,7 +9,7 @@ import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 
 data class ComicBookCollectionQuery(
     val filter: ComicBookCollectionQueryFilter = ComicBookCollectionQueryFilter(),
-    val sort: ComicBookCollectionSort = ComicBookCollectionSort.SERIES_THEN_ISSUE
+    val sort: ComicBookCollectionSort = ComicBookCollectionSort.SERIES_THEN_ISSUE,
 )
 
 /** One selectable filter value, with how many collection entries it would match. */
@@ -20,7 +20,7 @@ data class ComicBookCollectionFacets(
     val publishers: List<Facet<PublisherId>>,
     val writers: List<Facet<ComicBookCreatorId>>,
     val artists: List<Facet<ComicBookCreatorId>>,
-    val storyArcs: List<Facet<StoryArcId>>
+    val storyArcs: List<Facet<StoryArcId>>,
 ) {
     companion object {
         val EMPTY = ComicBookCollectionFacets(series = emptyList(), emptyList(), emptyList(), emptyList(), emptyList())

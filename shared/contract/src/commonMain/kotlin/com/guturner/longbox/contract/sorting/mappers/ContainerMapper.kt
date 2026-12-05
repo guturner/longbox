@@ -1,12 +1,12 @@
 package com.guturner.longbox.contract.sorting.mappers
 
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
-import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.Container
 
 object ContainerMapper {
     fun asContainerDto(container: Container): ContainerDto = ContainerDto(

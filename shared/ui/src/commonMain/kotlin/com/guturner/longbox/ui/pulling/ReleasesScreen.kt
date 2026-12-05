@@ -57,8 +57,15 @@ internal fun ReleasesScreen(viewModel: ComicBookReleaseWeekViewModel, onGoHome: 
                         CoverSize.entries.forEach { size ->
                             DropdownMenuItem(
                                 text = { Text("Covers: ${size.label}") },
-                                trailingIcon = if (coverSize == size) { { Text("✓") } } else null,
-                                onClick = { sizeMenuOpen = false; onCoverSizeChange(size) },
+                                trailingIcon = if (coverSize == size) {
+                                    { Text("✓") }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    sizeMenuOpen = false
+                                    onCoverSizeChange(size)
+                                },
                             )
                         }
                     }
@@ -84,9 +91,12 @@ internal fun ReleasesScreen(viewModel: ComicBookReleaseWeekViewModel, onGoHome: 
 
             when (val comics = state.comicBooks) {
                 Loadable.Loading -> CenteredMessage("Loading…", Modifier.weight(1f))
+
                 is Loadable.Failed -> CenteredMessage(
-                    comics.message.text + "\nNew releases need the home server.", Modifier.weight(1f),
+                    comics.message.text + "\nNew releases need the home server.",
+                    Modifier.weight(1f),
                 )
+
                 is Loadable.Ready -> LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(12.dp),

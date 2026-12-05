@@ -20,16 +20,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class ContainerViewModel(
-    private val containersRepository: ContainerRepository,
-    observeComicBookCollectionEntries: Flow<List<ComicBookCollectionEntry>>,
-) : ViewModel() {
+class ContainerViewModel(private val containersRepository: ContainerRepository, observeComicBookCollectionEntries: Flow<List<ComicBookCollectionEntry>>) :
+    ViewModel() {
 
     private val transient = MutableStateFlow(Transient(isLoading = true))
     private data class Transient(val isLoading: Boolean = false, val message: UiMessage? = null)
 
     val state: StateFlow<ContainerState> =
-        combine(containersRepository.observeContainers(), containersRepository.observeContainerSlotMap(), transient, observeComicBookCollectionEntries) { list, rawSlotMap, t, entries ->
+        combine(
+            containersRepository.observeContainers(),
+            containersRepository.observeContainerSlotMap(),
+            transient,
+            observeComicBookCollectionEntries,
+        ) { list, rawSlotMap, t, entries ->
             val counts: Map<ContainerId?, Int> = entries.groupingBy { it.containerId }.eachCount()
 
             val updatedList = list
@@ -60,7 +63,9 @@ class ContainerViewModel(
         }
     }
 
-    init { refresh() }
+    init {
+        refresh()
+    }
 
     fun createContainer(name: String, kind: ContainerKind) {
         viewModelScope.launch {

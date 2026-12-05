@@ -23,7 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class CollectionServiceTest {
+class ComicBookCollectionServiceTest {
 
     private val userId = UUID.randomUUID()
     private val otherUserId = UUID.randomUUID()
@@ -36,7 +36,7 @@ class CollectionServiceTest {
     private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(noOpLookup), events, now = { now })
 
     private fun buildService(containerStore: ContainerStore? = null) =
-        CollectionService(store, consumer, events, now = { now }, containerStore = containerStore)
+        ComicBookCollectionService(store, consumer, events, now = { now }, containerStore = containerStore)
 
     /** Starts the real consumer loop; it polls once, then idles until woken or IDLE_POLL passes. */
     private fun TestScope.startConsumer() {

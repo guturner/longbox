@@ -8,6 +8,24 @@ plugins {
     alias(libs.plugins.android.kmp.library) apply false
     alias(libs.plugins.ktor) apply false
     alias(libs.plugins.kover)
+    alias(libs.plugins.ktlint) apply false
+    // Gives the root project check/build tasks, so its own *.kts files are linted by `build` too.
+    base
+}
+
+// ktlint runs in every project as part of `check`, so `./gradlew build` fails on a formatting
+// violation. Rules live in .editorconfig; `./gradlew ktlintFormat` fixes most of them.
+val ktlintVersion = libs.versions.ktlint.cli.get()
+allprojects {
+    apply(plugin = "org.jlleitschuh.gradle.ktlint")
+    extensions.configure<org.jlleitschuh.gradle.ktlint.KtlintExtension> {
+        version.set(ktlintVersion)
+        ignoreFailures.set(false)
+        filter {
+            // Generated sources (Compose resources, BuildConfig) aren't ours to format.
+            exclude { it.file.path.contains("${java.io.File.separator}build${java.io.File.separator}") }
+        }
+    }
 }
 
 dependencies {

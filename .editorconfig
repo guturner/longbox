@@ -1,0 +1,43 @@
+# Formatting rules for Longbox, enforced by ktlint (./gradlew ktlintCheck, auto-fix with ktlintFormat).
+# ktlint reads this file directly; IntelliJ / Android Studio pick up the same settings.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{kt,kts}]
+# IntelliJ's Kotlin conventions as the base: the code is written and formatted in the IDE.
+ktlint_code_style = intellij_idea
+
+# Lines may run long where it reads better (one-line signatures, SQL, help text), but not without limit.
+max_line_length = 160
+
+# Multi-line parameter and argument lists end with a trailing comma, so adding one is a one-line diff.
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+
+# Imports: everything else, then java, javax, kotlin, then aliases. Never wildcards.
+ij_kotlin_imports_layout = *,java.**,javax.**,kotlin.**,^
+ij_kotlin_name_count_to_use_star_import = 2147483647
+ij_kotlin_name_count_to_use_star_import_for_members = 2147483647
+
+# Compose UI functions are named like types (ContainersScreen, GridRow).
+ktlint_function_naming_ignore_when_annotated_with = Composable
+
+# Whether a signature that would fit on one line is wrapped is the author's call (a long parameter
+# list often reads better one per line). parameter-list-wrapping still requires that a wrapped
+# list puts every parameter on its own line.
+ktlint_standard_function-signature = disabled
+
+# Class bodies may or may not open with a blank line; both are used. (Already off outside
+# ktlint_official; stated so a code style change doesn't flip it on.)
+ktlint_standard_no-empty-first-line-in-class-body = disabled
+
+[*.md]
+trim_trailing_whitespace = false

@@ -33,28 +33,33 @@ class ComicBookIssueNumberTest {
         }
     }
 
-    @Test fun integerOrdering() {
+    @Test
+    fun testIntegerOrdering() {
         assertTrue(comicBookIssueNumber("1") < comicBookIssueNumber("2"))
         assertTrue(comicBookIssueNumber("10") > comicBookIssueNumber("9"))
         assertTrue(comicBookIssueNumber("100") > comicBookIssueNumber("10"))
     }
 
-    @Test fun zeroIsSmallest() {
+    @Test
+    fun testZeroIsSmallest() {
         assertTrue(comicBookIssueNumber("0") < comicBookIssueNumber("1"))
     }
 
-    @Test fun negativeIssues() {
+    @Test
+    fun testNegativeIssues() {
         assertTrue(comicBookIssueNumber("-1") < comicBookIssueNumber("0"))
     }
 
-    @Test fun halfIssueOrdering() {
+    @Test
+    fun testHalfIssueOrdering() {
         assertTrue(comicBookIssueNumber("0") < comicBookIssueNumber("½"))
         assertTrue(comicBookIssueNumber("½") < comicBookIssueNumber("1"))
         assertTrue(comicBookIssueNumber("1") < comicBookIssueNumber("1 1/2"))
         assertTrue(comicBookIssueNumber("1 1/2") < comicBookIssueNumber("2"))
     }
 
-    @Test fun halfFractionForms() {
+    @Test
+    fun testHalfFractionForms() {
         // "½" and "1/2" both parse to numeric 0.5 and are equivalent
         assertEquals(0, comicBookIssueNumber("½").compareTo(comicBookIssueNumber("1/2")))
         // "1½" parses as issue 1 with suffix "½" (numeric=1.0), while
@@ -62,37 +67,44 @@ class ComicBookIssueNumberTest {
         assertTrue(comicBookIssueNumber("1½") < comicBookIssueNumber("1 1/2"))
     }
 
-    @Test fun suffixSameNumberOrdersAlphabetically() {
+    @Test
+    fun testSuffixSameNumberOrdersAlphabetically() {
         // e.g. "12AU" vs "12MU"
         assertTrue(comicBookIssueNumber("12AU") < comicBookIssueNumber("12MU"))
     }
 
-    @Test fun annualSortedAfterNumericIssues() {
+    @Test
+    fun testAnnualSortedAfterNumericIssues() {
         // "Annual 1" has no leading number → sorts after all numeric issues
         assertTrue(comicBookIssueNumber("1000000") < comicBookIssueNumber("Annual 1"))
         assertTrue(comicBookIssueNumber("Annual 1") < comicBookIssueNumber("Special"))
     }
 
-    @Test fun pureTextOrdersAlphabeticallyAmongThemselves() {
+    @Test
+    fun testPureTextOrdersAlphabeticallyAmongThemselves() {
         assertTrue(comicBookIssueNumber("Annual") < comicBookIssueNumber("Special"))
     }
 
-    @Test fun equalIssues() {
+    @Test
+    fun testEqualIssues() {
         assertEquals(0, comicBookIssueNumber("1").compareTo(comicBookIssueNumber("1")))
         assertEquals(0, comicBookIssueNumber("Annual 1").compareTo(comicBookIssueNumber("Annual 1")))
     }
 
-    @Test fun decimalIssues() {
+    @Test
+    fun testDecimalIssues() {
         assertTrue(comicBookIssueNumber("1") < comicBookIssueNumber("1.5"))
         assertTrue(comicBookIssueNumber("1.5") < comicBookIssueNumber("2"))
     }
 
-    @Test fun toStringReturnsRaw() {
+    @Test
+    fun testToStringReturnsRaw() {
         assertEquals("1.MU", comicBookIssueNumber("1.MU").toString())
         assertEquals("Annual 1", comicBookIssueNumber("Annual 1").toString())
     }
 
-    @Test fun sortingListOfIssues() {
+    @Test
+    fun testSortingListOfIssues() {
         val issues = listOf("10", "Annual 1", "2", "0", "1 1/2", "1").map(::ComicBookIssueNumber).sorted()
         assertEquals(listOf("0", "1", "1 1/2", "2", "10", "Annual 1"), issues.map { it.raw })
     }

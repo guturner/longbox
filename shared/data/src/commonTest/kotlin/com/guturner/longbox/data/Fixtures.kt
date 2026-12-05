@@ -22,15 +22,13 @@ object Fixtures {
         return makeComicBook(dc, batman)
     }
 
-    private fun makeComicBook(publisher: ComicBookPublisher, series: ComicBookSeries): ComicBook {
-        return ComicBook(
-            id = ComicBookId(1),
-            publisher = publisher,
-            series = series,
-            issueNumber = ComicBookIssueNumber("1"),
-            title = null, coverDate = null, storeDate = null, summary = null,
-            coverA = ComicBookCover("Cover A", null, null),
-            variantCovers = emptyList(), credits = emptyList(), storyArcs = emptyList(), upc = null,
-        )
-    }
+    private fun makeComicBook(publisher: ComicBookPublisher, series: ComicBookSeries): ComicBook = ComicBook(
+        id = ComicBookId(1),
+        publisher = publisher,
+        series = series,
+        issueNumber = ComicBookIssueNumber("1"),
+        title = null, coverDate = null, storeDate = null, summary = null,
+        coverA = ComicBookCover("Cover A", null, null),
+        variantCovers = emptyList(), credits = emptyList(), storyArcs = emptyList(), upc = null,
+    )
 }

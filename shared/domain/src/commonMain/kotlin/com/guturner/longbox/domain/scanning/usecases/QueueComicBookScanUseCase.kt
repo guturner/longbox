@@ -8,9 +8,7 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
 
-class QueueComicBookScanUseCase(
-    private val comicBookCollectionRepository: ComicBookCollectionRepository,
-) {
+class QueueComicBookScanUseCase(private val comicBookCollectionRepository: ComicBookCollectionRepository) {
     suspend operator fun invoke(
         mainCode: String,
         addOn: String?,

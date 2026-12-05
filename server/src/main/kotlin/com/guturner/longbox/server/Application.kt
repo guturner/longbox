@@ -1,27 +1,27 @@
 package com.guturner.longbox.server
 
-import com.guturner.longbox.contract.common.CSRF_HEADER
 import com.guturner.longbox.contract.common.ApplicationErrorDto
+import com.guturner.longbox.contract.common.CSRF_HEADER
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
-import com.guturner.longbox.server.collecting.rest.comicBookCollectionRoutes
-import com.guturner.longbox.server.sorting.rest.containerRoutes
-import com.guturner.longbox.server.common.configureSecurity
-import com.guturner.longbox.server.session.rest.authRoutes
-import com.guturner.longbox.server.collecting.rest.imageProxyRoutes
-import com.guturner.longbox.server.session.entities.GoogleApiIdentityVerifier
-import com.guturner.longbox.server.session.services.TokenService
-import com.guturner.longbox.server.collecting.clients.metron.entities.CachedMetronCatalog
-import com.guturner.longbox.server.collecting.services.CollectionService
-import com.guturner.longbox.server.sorting.services.ContainerService
-import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
-import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.collecting.clients.metron.MetronClient
+import com.guturner.longbox.server.collecting.clients.metron.entities.CachedMetronCatalog
 import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
 import com.guturner.longbox.server.collecting.events.AppEventBus
-import com.guturner.longbox.server.session.persistence.JdbcAuthStore
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
-import com.guturner.longbox.server.sorting.persistence.JdbcContainerStore
+import com.guturner.longbox.server.collecting.rest.comicBookCollectionRoutes
+import com.guturner.longbox.server.collecting.rest.imageProxyRoutes
+import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
+import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.common.configureSecurity
+import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
+import com.guturner.longbox.server.session.entities.GoogleApiIdentityVerifier
+import com.guturner.longbox.server.session.persistence.JdbcAuthStore
+import com.guturner.longbox.server.session.rest.authRoutes
+import com.guturner.longbox.server.session.services.TokenService
+import com.guturner.longbox.server.sorting.persistence.JdbcContainerStore
+import com.guturner.longbox.server.sorting.rest.containerRoutes
+import com.guturner.longbox.server.sorting.services.ContainerService
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -82,7 +82,7 @@ fun Application.module(config: AppConfig) {
     val containerStore = JdbcContainerStore(db)
     val eventBus = AppEventBus()
     val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus)
-    val collection = CollectionService(collectionStore, worker, eventBus, containerStore = containerStore)
+    val collection = ComicBookCollectionService(collectionStore, worker, eventBus, containerStore = containerStore)
     val containerService = ContainerService(containerStore, eventBus, eventBus)
 
     val imageClient = HttpClient(OkHttp) {
@@ -116,7 +116,12 @@ fun Application.module(config: AppConfig) {
         format { call -> "${call.request.local.method.value} ${call.request.path()} -> ${call.response.status()?.value}" }
     }
     install(ContentNegotiation) {
-        json(Json { ignoreUnknownKeys = true; explicitNulls = false })
+        json(
+            Json {
+                ignoreUnknownKeys = true
+                explicitNulls = false
+            },
+        )
     }
     install(StatusPages) {
         exception<BadRequestException> { call, _ ->
@@ -143,8 +148,11 @@ fun Application.module(config: AppConfig) {
     routing {
         // Clients probe this to decide between online and offline (outbox) mode, so it checks the DB too.
         get("/healthz") {
-            if (collectionStore.ping()) call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
-            else call.respond(HttpStatusCode.ServiceUnavailable, mapOf("status" to "database unavailable"))
+            if (collectionStore.ping()) {
+                call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
+            } else {
+                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("status" to "database unavailable"))
+            }
         }
         authRoutes(tokens, authStore)
         comicBookCollectionRoutes(collection, catalog)

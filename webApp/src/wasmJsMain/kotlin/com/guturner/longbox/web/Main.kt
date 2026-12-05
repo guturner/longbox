@@ -46,6 +46,7 @@ fun main() {
     val platform = object : PlatformServices {
         override suspend fun requestGoogleIdToken(): String? = longboxGoogleSignIn().await<JsString?>()?.toString()
         override val scanner: ScannerContent? = null
+
         // The catalog's image CDN may not allow cross-origin fetches from Wasm; go via the server.
         override fun imageUrl(original: String) = "/api/v1/image?src=${encodeUriComponent(original)}"
     }

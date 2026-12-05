@@ -4,11 +4,7 @@ package com.guturner.longbox.domain.collecting.entities
  * A calendar date with no time zone. Kept in the domain (instead of kotlinx-datetime)
  * so the innermost Clean Architecture ring has no third-party dependencies.
  */
-data class CalendarDate(
-    val year: Int,
-    val month: Int,
-    val day: Int
-) : Comparable<CalendarDate> {
+data class CalendarDate(val year: Int, val month: Int, val day: Int) : Comparable<CalendarDate> {
 
     init {
         require(month in 1..12) { "month out of range: $month" }

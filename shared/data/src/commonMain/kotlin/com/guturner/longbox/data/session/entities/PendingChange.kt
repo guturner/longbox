@@ -17,40 +17,22 @@ sealed interface PendingChange {
         @SerialName("code") val barcode: String,
         val addOn: String?,
         /** If set, the entry is moved to this container immediately after the scan is confirmed by the server. */
-        val targetContainerId: String? = null
+        val targetContainerId: String? = null,
     ) : PendingChange
 
     @Serializable
     @SerialName("remove_entry")
-    data class RemoveComicBookCollectionEntry(
-        override val id: String,
-        override val createdAtEpochMillis: Long,
-        val entryId: String
-    ) : PendingChange
+    data class RemoveComicBookCollectionEntry(override val id: String, override val createdAtEpochMillis: Long, val entryId: String) : PendingChange
 
     @Serializable
     @SerialName("create_container")
-    data class CreateContainer(
-        override val id: String,
-        override val createdAtEpochMillis: Long,
-        val name: String,
-        val kind: String
-    ) : PendingChange
+    data class CreateContainer(override val id: String, override val createdAtEpochMillis: Long, val name: String, val kind: String) : PendingChange
 
     @Serializable
     @SerialName("move_to_container")
-    data class MoveToContainer(
-        override val id: String,
-        override val createdAtEpochMillis: Long,
-        val entryId: String,
-        val containerId: String
-    ) : PendingChange
+    data class MoveToContainer(override val id: String, override val createdAtEpochMillis: Long, val entryId: String, val containerId: String) : PendingChange
 
     @Serializable
     @SerialName("remove_from_container")
-    data class RemoveFromContainer(
-        override val id: String,
-        override val createdAtEpochMillis: Long,
-        val entryId: String
-    ) : PendingChange
+    data class RemoveFromContainer(override val id: String, override val createdAtEpochMillis: Long, val entryId: String) : PendingChange
 }

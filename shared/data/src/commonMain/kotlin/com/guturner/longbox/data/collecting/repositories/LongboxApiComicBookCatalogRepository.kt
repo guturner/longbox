@@ -15,10 +15,10 @@ import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepos
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.sorting.entities.StoryArc
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.map
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
+import com.guturner.longbox.domain.sorting.entities.StoryArc
 import io.ktor.client.request.parameter
 import io.ktor.http.takeFrom
 
@@ -31,7 +31,11 @@ class LongboxApiComicBookCatalogRepository(
     override suspend fun findComicBookById(id: ComicBookId): Result<ComicBook> =
         when (val remote = apiClient.get<ComicBookDto> { url.takeFrom("$API_V1/comics/${id.value}") }) {
             is Result.Success -> Result.Success(ComicBookMapper.asComicBook(remote.value))
-            is Result.Failure -> offlineFirstComicBookCollectionRepository.cachedComicDto(id.value)?.let { Result.Success(ComicBookMapper.asComicBook(it)) } ?: remote
+
+            is Result.Failure ->
+                offlineFirstComicBookCollectionRepository.cachedComicDto(id.value)
+                    ?.let { Result.Success(ComicBookMapper.asComicBook(it)) }
+                    ?: remote
         }
 
     override suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator> =
@@ -40,8 +44,11 @@ class LongboxApiComicBookCatalogRepository(
                 offlineFirstComicBookCollectionRepository.rememberCreator(remote.value) // so the blurb is there next time you're roaming
                 Result.Success(ComicBookCreatorMapper.asComicBookCreator(remote.value))
             }
-            is Result.Failure -> offlineFirstComicBookCollectionRepository.cachedCreator(id.value)?.let { Result.Success(
-                ComicBookCreatorMapper.asComicBookCreator(it)) } ?: remote
+
+            is Result.Failure ->
+                offlineFirstComicBookCollectionRepository.cachedCreator(id.value)
+                    ?.let { Result.Success(ComicBookCreatorMapper.asComicBookCreator(it)) }
+                    ?: remote
         }
 
     override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> =
@@ -50,8 +57,11 @@ class LongboxApiComicBookCatalogRepository(
                 offlineFirstComicBookCollectionRepository.rememberArc(remote.value)
                 Result.Success(StoryArcMapper.asStoryArc(remote.value))
             }
-            is Result.Failure -> offlineFirstComicBookCollectionRepository.cachedStoryArc(id.value)?.let { Result.Success(
-                StoryArcMapper.asStoryArc(it)) } ?: remote
+
+            is Result.Failure ->
+                offlineFirstComicBookCollectionRepository.cachedStoryArc(id.value)
+                    ?.let { Result.Success(StoryArcMapper.asStoryArc(it)) }
+                    ?: remote
         }
 
     override suspend fun findComicBookReleasesInRange(from: CalendarDate, to: CalendarDate): Result<List<ComicBook>> =

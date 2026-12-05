@@ -1,7 +1,7 @@
 package com.guturner.longbox.data.common.clients
 
-import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.common.API_V1
+import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.common.CSRF_HEADER
 import com.guturner.longbox.contract.session.dtos.GoogleSignInRequest
 import com.guturner.longbox.contract.session.dtos.RefreshRequest
@@ -15,15 +15,15 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.timeout
-import io.ktor.client.request.get
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.request
@@ -42,12 +42,11 @@ import kotlinx.serialization.json.Json
  * The one place that knows HTTP. Native clients use bearer tokens with automatic refresh
  * (Ktor Auth plugin); the web client relies on same-origin HttpOnly cookies and refreshes on 401.
  */
-class LongboxApiClient(
-    engine: HttpClientEngine,
-    private val baseUrl: String,
-    private val transport: SessionTransport
-) {
-    val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+class LongboxApiClient(engine: HttpClientEngine, private val baseUrl: String, private val transport: SessionTransport) {
+    val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+    }
 
     /** Set by the session repository; invoked when the server rejects the session for good. */
     var onSessionExpired: (() -> Unit)? = null
@@ -100,8 +99,13 @@ class LongboxApiClient(
      * when roaming, where the NAS's LAN address simply doesn't route.
      */
     suspend fun isServerReachable(): Boolean = try {
-        plain.get("/healthz") { timeout { requestTimeoutMillis = PROBE_TIMEOUT_MS; connectTimeoutMillis = PROBE_TIMEOUT_MS } }
-            .status == HttpStatusCode.OK
+        val response = plain.get("/healthz") {
+            timeout {
+                requestTimeoutMillis = PROBE_TIMEOUT_MS
+                connectTimeoutMillis = PROBE_TIMEOUT_MS
+            }
+        }
+        response.status == HttpStatusCode.OK
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         false
@@ -136,6 +140,7 @@ class LongboxApiClient(
                 if (e is CancellationException) throw e
                 Result.Failure(ApplicationError.Unexpected("Unexpected response format from server"))
             }
+
             is Result.Failure -> result
         }
 

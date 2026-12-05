@@ -37,10 +37,14 @@ class ComicBookDetailViewModelTest {
     private val comicBookCollectionRepository = MockComicBookCollectionRepository()
 
     @BeforeTest
-    fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
+    fun setup() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
 
     @AfterTest
-    fun tearDown() { Dispatchers.resetMain() }
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     private fun viewModel(comicBookId: ComicBookId = dcComicBook.id) = ComicBookDetailViewModel(
         comicBookId = comicBookId,
@@ -184,8 +188,11 @@ class ComicBookDetailViewModelTest {
         comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook))
 
         // Then
-        assertEquals(listOf(E1), vm.ownedCopies.value.map { it.id },
-            "The detail screen must show a newly-resolved copy without being reopened")
+        assertEquals(
+            listOf(E1),
+            vm.ownedCopies.value.map { it.id },
+            "The detail screen must show a newly-resolved copy without being reopened",
+        )
 
         // When: the copy is removed from the library
         comicBookCollectionRepository.entries.value = emptyList()

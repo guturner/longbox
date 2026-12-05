@@ -9,7 +9,8 @@ enum class ComicBookCreatorRole {
     LETTERER,
     COVER_ARTIST,
     EDITOR,
-    OTHER;
+    OTHER,
+    ;
 
     /** Interior art roles. "Filter by artist" should match any of these. */
     val isInteriorArt: Boolean get() = this == ARTIST || this == PENCILLER || this == INKER

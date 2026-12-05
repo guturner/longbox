@@ -30,9 +30,15 @@ class ImageProxyRoutesTest {
 
     /** Every request the proxy made to the image CDN. */
     private val upstreamRequests = mutableListOf<HttpRequestData>()
+
     /** What the CDN answers; a small JPEG by default. */
     private var cdn: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { image(JPEG_BYTES) }
-    private val cdnClient = HttpClient(MockEngine { request -> upstreamRequests += request; cdn(this, request) })
+    private val cdnClient = HttpClient(
+        MockEngine { request ->
+            upstreamRequests += request
+            cdn(this, request)
+        },
+    )
 
     private fun ApplicationTestBuilder.api() =
         longboxApi(sessions.tokens) { imageProxyRoutes(cdnClient, allowedHosts = setOf("static.metron.cloud", "metron.cloud")) }

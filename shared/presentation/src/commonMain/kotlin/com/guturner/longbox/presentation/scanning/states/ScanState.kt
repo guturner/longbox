@@ -7,12 +7,7 @@ import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
 
-data class OwnershipCard(
-    val title: String,
-    val detail: String,
-    val owned: Boolean,
-    val barcode: ComicBookBarcode?
-)
+data class OwnershipCard(val title: String, val detail: String, val owned: Boolean, val barcode: ComicBookBarcode?)
 
 data class DuplicateScan(
     val displayTitle: String,
@@ -37,5 +32,5 @@ data class ScanState(
     /** All available containers to pick from in ADD mode. */
     val containers: List<Container> = emptyList(),
     /** Where scanned comics will land in ADD mode; null = no container assignment. */
-    val selectedContainerId: ContainerId? = null
+    val selectedContainerId: ContainerId? = null,
 )

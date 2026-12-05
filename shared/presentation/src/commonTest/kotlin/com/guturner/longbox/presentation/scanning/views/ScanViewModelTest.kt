@@ -54,12 +54,10 @@ class ScanViewModelTest {
         initialContainerId = initialContainerId,
     )
 
-    // ── Adding ───────────────────────────────────────────────────────────────
-
     @Test
     fun testCameraRepeatsAreIgnoredWithinWindow() {
         // Given / When
-        assertTrue(viewModel.onDetected("759606095582", "00111"))  // accepted; added to sessionCodes
+        assertTrue(viewModel.onDetected("759606095582", "00111")) // accepted; added to sessionCodes
         now += 500
         assertFalse(viewModel.onDetected("759606095582", "00111")) // rejected: within repeat window
         now += 5_000
@@ -125,8 +123,6 @@ class ScanViewModelTest {
         assertEquals("75960609558202511", recent.first().code)
         assertEquals(25, viewModel.state.value.sessionCount)
     }
-
-    // ── Target container ─────────────────────────────────────────────────────
 
     @Test
     fun testOldestStackIsPreselected() {
@@ -242,8 +238,6 @@ class ScanViewModelTest {
         // Then
         assertEquals(listOf<ContainerId?>(null), repo.queuedTargetContainerIds)
     }
-
-    // ── Scanning a comic you already own ─────────────────────────────────────
 
     @Test
     fun testOwnedComicAsksBeforeAddingAnotherCopy() {
@@ -390,14 +384,12 @@ class ScanViewModelTest {
         assertNotNull(viewModel.state.value.duplicatePending)
     }
 
-    // ── Checking ownership ───────────────────────────────────────────────────
-
     @Test
     fun testCheckModeIsNotSessionDeduped() {
         // After adding a comic in ADD mode, switching to CHECK mode and re-scanning it should
         // still produce a fresh ownership result (not be silently blocked by sessionCodes).
-        viewModel.onDetected("759606095582", "00111")           // ADD → added, in sessionCodes
-        now += 5_000                                            // advance past the repeat window
+        viewModel.onDetected("759606095582", "00111") // ADD → added, in sessionCodes
+        now += 5_000 // advance past the repeat window
         viewModel.setMode(ScanMode.CHECK)
         assertTrue(viewModel.onDetected("759606095582", "00111")) // CHECK → allowed, not de-duped
     }

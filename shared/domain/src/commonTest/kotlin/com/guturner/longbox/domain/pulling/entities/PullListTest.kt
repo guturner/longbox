@@ -2,8 +2,6 @@ package com.guturner.longbox.domain.pulling.entities
 
 import com.guturner.longbox.domain.Fixtures
 import com.guturner.longbox.domain.common.ComicBookSeriesId
-import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
-import com.guturner.longbox.domain.common.PublisherId
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

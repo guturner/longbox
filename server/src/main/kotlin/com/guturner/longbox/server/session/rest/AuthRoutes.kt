@@ -8,25 +8,25 @@ import com.guturner.longbox.contract.session.dtos.RefreshRequest
 import com.guturner.longbox.contract.session.dtos.TokenResponse
 import com.guturner.longbox.server.common.SESSION_AUTH
 import com.guturner.longbox.server.common.UserPrincipal
+import com.guturner.longbox.server.session.persistence.AuthStore
 import com.guturner.longbox.server.session.services.IssuedTokens
 import com.guturner.longbox.server.session.services.SignInResult
 import com.guturner.longbox.server.session.services.TokenService
-import com.guturner.longbox.server.session.persistence.AuthStore
 import io.ktor.http.Cookie
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.auth.HttpAuthHeader
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.parseAuthorizationHeader
 import io.ktor.server.auth.principal
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
+import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
-import io.ktor.http.auth.HttpAuthHeader
-import io.ktor.server.request.receive
 
 const val ACCESS_COOKIE = "lb_access"
 const val REFRESH_COOKIE = "lb_refresh"
@@ -43,8 +43,10 @@ fun Route.authRoutes(tokens: TokenService, users: AuthStore) {
                 when (val result = tokens.signInWithGoogle(request.idToken)) {
                     SignInResult.InvalidToken ->
                         call.respond(HttpStatusCode.Unauthorized, ApplicationErrorDto("invalid_token", "Google sign-in could not be verified"))
+
                     SignInResult.NotAllowed ->
                         call.respond(HttpStatusCode.Forbidden, ApplicationErrorDto("not_allowed", "This account is not allowed on this server"))
+
                     is SignInResult.Success ->
                         call.respondTokens(result.tokens, asCookies = request.client == "web")
                 }

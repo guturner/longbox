@@ -37,6 +37,10 @@ jobs:
       - name: Configure Android SDK
         run: echo "sdk.dir=${ANDROID_SDK_ROOT}" > local.properties
 
+      # Same check `./gradlew build` runs: fails the workflow on any ktlint violation.
+      - name: Check formatting (ktlint)
+        run: ./gradlew ktlintCheck
+
       # ── Produces XML and HTML reports ─────────────────────────
       - name: Generate coverage reports
         run: |

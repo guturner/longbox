@@ -13,15 +13,11 @@ data class ComicBookCollectionEntryDto(
     val addedAtEpochMillis: Long,
     val copyCount: Int = 1,
     val containerId: String? = null,
-    val containerName: String? = null
+    val containerName: String? = null,
 )
 
 @Serializable
-data class CollectionResponse(
-    val entries: List<ComicBookCollectionEntryDto>
-)
+data class CollectionResponse(val entries: List<ComicBookCollectionEntryDto>)
 
 @Serializable
-data class ReorderComicBookEntriesRequest(
-    val entryIds: List<String>
-)
+data class ReorderComicBookEntriesRequest(val entryIds: List<String>)

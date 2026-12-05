@@ -12,7 +12,15 @@ class MetronRateLimiterTest {
     private val sleeps = mutableListOf<Long>()
 
     private fun limiter(perMinute: Int, perDay: Int) =
-        MetronRateLimiter(perMinute, perDay, nowMillis = { clock }, sleep = { sleeps += it; clock += it })
+        MetronRateLimiter(
+            perMinute,
+            perDay,
+            nowMillis = { clock },
+            sleep = {
+                sleeps += it
+                clock += it
+            },
+        )
 
     @Test
     fun testWaitsForMinuteWindowOnceBurstIsSpent() = runTest {
@@ -20,7 +28,10 @@ class MetronRateLimiterTest {
         val limiter = limiter(perMinute = 3, perDay = 100)
 
         // When
-        repeat(4) { assertTrue(limiter.acquire()); clock += 1_000 }
+        repeat(4) {
+            assertTrue(limiter.acquire())
+            clock += 1_000
+        }
 
         // Then: the 4th request waited until the first slot aged out of the 60s window
         assertEquals(listOf(57_000L), sleeps)

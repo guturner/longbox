@@ -48,8 +48,6 @@ object TestDatabase {
     }
 }
 
-// ── Seeding and inspection helpers ───────────────────────────────────────────
-
 private val payloadJson = Json { ignoreUnknownKeys = true }
 
 suspend fun Database.givenUser(email: String): UUID =

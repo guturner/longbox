@@ -25,10 +25,14 @@ class SessionViewModelTest {
     private val sessionRepository = MockSessionRepository()
 
     @BeforeTest
-    fun setup() { Dispatchers.setMain(mainDispatcher) }
+    fun setup() {
+        Dispatchers.setMain(mainDispatcher)
+    }
 
     @AfterTest
-    fun tearDown() { Dispatchers.resetMain() }
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     /** Built per test so each can set up the saved session before the startup restore runs. */
     private fun viewModel() = SessionViewModel(sessionRepository)
@@ -69,8 +73,11 @@ class SessionViewModelTest {
         val vm = viewModel()
 
         // Then
-        assertEquals(SessionPhase.RESTORING, vm.phase.value,
-            "The library must not open until restore confirms the session is still valid")
+        assertEquals(
+            SessionPhase.RESTORING,
+            vm.phase.value,
+            "The library must not open until restore confirms the session is still valid",
+        )
     }
 
     @Test

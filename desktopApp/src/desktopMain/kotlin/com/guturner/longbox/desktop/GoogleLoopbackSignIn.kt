@@ -31,10 +31,7 @@ import java.util.Base64
  * Google issues "Desktop app" clients a client_secret that must be sent but, per RFC 8252 §8.5,
  * is not treated as confidential.
  */
-class GoogleLoopbackSignIn(
-    private val clientId: String,
-    private val clientSecret: String,
-) {
+class GoogleLoopbackSignIn(private val clientId: String, private val clientSecret: String) {
     private val random = SecureRandom()
 
     suspend fun requestIdToken(): String? = withContext(Dispatchers.IO) {

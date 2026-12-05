@@ -10,14 +10,7 @@ import java.util.UUID
 
 enum class TokenKind { ACCESS, REFRESH }
 
-data class StoredToken(
-    val userId: UUID,
-    val kind: TokenKind,
-    val familyId: UUID,
-    val expiresAt: Instant,
-    val usedAt: Instant?,
-    val revokedAt: Instant?,
-)
+data class StoredToken(val userId: UUID, val kind: TokenKind, val familyId: UUID, val expiresAt: Instant, val usedAt: Instant?, val revokedAt: Instant?)
 
 data class AppUser(val id: UUID, val email: String, val displayName: String?)
 
@@ -26,6 +19,7 @@ interface AuthStore {
     suspend fun user(id: UUID): AppUser?
     suspend fun insertToken(hash: ByteArray, userId: UUID, kind: TokenKind, familyId: UUID, expiresAt: Instant): Int
     suspend fun findToken(hash: ByteArray): StoredToken?
+
     /** Atomically marks a refresh token used. Returns false if it was already used (replay). */
     suspend fun markUsed(hash: ByteArray, now: Instant): Boolean
     suspend fun revokeFamily(familyId: UUID, now: Instant): Int
@@ -41,7 +35,10 @@ class JdbcAuthStore(private val db: Database) : AuthStore {
             on conflict (google_sub) do update set email = excluded.email, display_name = excluded.display_name
             returning id, email, display_name
             """.trimIndent(),
-            UUID.randomUUID(), googleSub, email, displayName,
+            UUID.randomUUID(),
+            googleSub,
+            email,
+            displayName,
         ).querySingle { rs ->
             AppUser(rs.getObject("id", UUID::class.java), rs.getString("email"), rs.getString("display_name"))
         }!!
@@ -57,7 +54,11 @@ class JdbcAuthStore(private val db: Database) : AuthStore {
         db.transaction {
             prepare(
                 "insert into auth_token (token_hash, user_id, kind, family_id, expires_at) values (?, ?, ?, ?, ?)",
-                hash, userId, kind.name, familyId, expiresAt,
+                hash,
+                userId,
+                kind.name,
+                familyId,
+                expiresAt,
             ).update()
         }
 

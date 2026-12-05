@@ -19,13 +19,13 @@ data class ComicBookCollectionQueryFilter(
     val writerIds: Set<ComicBookCreatorId> = emptySet(),
     val artistIds: Set<ComicBookCreatorId> = emptySet(),
     val storyArcIds: Set<StoryArcId> = emptySet(),
-    val containerIds: Set<ContainerId> = emptySet()
+    val containerIds: Set<ContainerId> = emptySet(),
 ) {
 
     val isEmpty: Boolean
         get() = text.isBlank() && seriesIds.isEmpty() && publisherIds.isEmpty() &&
-                writerIds.isEmpty() && artistIds.isEmpty() && storyArcIds.isEmpty() &&
-                containerIds.isEmpty()
+            writerIds.isEmpty() && artistIds.isEmpty() && storyArcIds.isEmpty() &&
+            containerIds.isEmpty()
 
     fun matches(comicBookCollectionEntry: ComicBookCollectionEntry): Boolean {
         if (containerIds.isNotEmpty() && comicBookCollectionEntry.containerId !in containerIds) return false

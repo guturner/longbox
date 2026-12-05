@@ -54,11 +54,13 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
     val inserts = mutableListOf<Insert>()
     var scansToday = 0
     val countTodaySince = mutableListOf<Instant>()
+
     /** Simulates the row vanishing between insert and read-back (e.g. a concurrent delete). */
     var loseRowsAfterInsert = false
 
     val queue = ArrayDeque<QueuedScan>()
     var queuePolls = 0
+
     /** Number of upcoming claimNextDue calls that throw, as a dropped DB connection would. */
     var failingPolls = 0
     val resolved = mutableListOf<Resolved>()
@@ -99,17 +101,29 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
     }
     override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> =
         rows.filterKeys { owners[it] == userId }.values.toList()
-    override suspend fun countToday(userId: UUID, since: Instant): Int { countTodaySince += since; return scansToday }
+    override suspend fun countToday(userId: UUID, since: Instant): Int {
+        countTodaySince += since
+        return scansToday
+    }
     override suspend fun ping(): Boolean = true
 
     override suspend fun claimNextDue(now: Instant, maxNotFoundRetries: Int): QueuedScan? {
         queuePolls++
-        if (failingPolls > 0) { failingPolls--; error("connection reset") }
+        if (failingPolls > 0) {
+            failingPolls--
+            error("connection reset")
+        }
         return queue.removeFirstOrNull()
     }
-    override suspend fun markResolved(entryId: UUID, issueId: Long, ownedCoverName: String?) { resolved += Resolved(entryId, issueId, ownedCoverName) }
-    override suspend fun markNotFound(entryId: UUID, retryAt: Instant) { notFound += NotFound(entryId, retryAt) }
-    override suspend fun reschedule(entryId: UUID, retryAt: Instant, countAttempt: Boolean) { rescheduled += Rescheduled(entryId, retryAt, countAttempt) }
+    override suspend fun markResolved(entryId: UUID, issueId: Long, ownedCoverName: String?) {
+        resolved += Resolved(entryId, issueId, ownedCoverName)
+    }
+    override suspend fun markNotFound(entryId: UUID, retryAt: Instant) {
+        notFound += NotFound(entryId, retryAt)
+    }
+    override suspend fun reschedule(entryId: UUID, retryAt: Instant, countAttempt: Boolean) {
+        rescheduled += Rescheduled(entryId, retryAt, countAttempt)
+    }
 }
 
 /**
@@ -126,10 +140,12 @@ class MockContainerStore : ContainerStore {
     /** (userId, entryId, containerId) for every moveEntry call, including ones that find nothing. */
     val moves = mutableListOf<Triple<UUID, UUID, UUID>>()
     val reorders = mutableListOf<List<UUID>>()
+
     /** The slots of every updateLayout call that reached the store. */
     val layouts = mutableListOf<List<UUID?>>()
     val entryReorders = mutableListOf<Pair<UUID?, List<UUID>>>()
     var writeFailure: RuntimeException? = null
+
     /** When true, moving or unsorting an unknown entry treats it as an unsorted stack entry; when false, it's not found. */
     var createMissingEntries = true
 
@@ -220,7 +236,8 @@ class MockContainerStore : ContainerStore {
         this == ComicBookCollectionEntryLifecycleState.PENDING || this == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED
 
     private fun entryOrNull(entryId: UUID): ComicBookCollectionEntry? =
-        entries[entryId] ?: if (createMissingEntries) Fixtures.comicBookCollectionEntry(entryId, state = ComicBookCollectionEntryLifecycleState.IN_STACK) else null
+        entries[entryId]
+            ?: if (createMissingEntries) Fixtures.comicBookCollectionEntry(entryId, state = ComicBookCollectionEntryLifecycleState.IN_STACK) else null
 
     private fun owned(userId: UUID, containerId: UUID): Container? = containers[containerId]?.takeIf { owners[containerId] == userId }
 
@@ -250,6 +267,7 @@ class MockComicBookBarcodeRepository : ComicBookBarcodeRepository {
  */
 class MockAuthStore : AuthStore {
     val users = mutableMapOf<String, AppUser>()
+
     /** Tokens by Base64 of their hash; the raw token never reaches the store. */
     val tokens = mutableMapOf<String, StoredToken>()
     val revokedFamilies = mutableListOf<UUID>()
@@ -277,7 +295,12 @@ class MockAuthStore : AuthStore {
         revokedFamilies += familyId
         var count = 0
         tokens.replaceAll { _, token ->
-            if (token.familyId == familyId && token.revokedAt == null) { count++; token.copy(revokedAt = now) } else token
+            if (token.familyId == familyId && token.revokedAt == null) {
+                count++
+                token.copy(revokedAt = now)
+            } else {
+                token
+            }
         }
         return count
     }
@@ -306,6 +329,7 @@ class MockComicBookCatalogRepository : ComicBookCatalogRepository {
     val comicBooks = mutableListOf<ComicBook>()
     val creators = mutableListOf<ComicBookCreator>()
     val storyArcs = mutableListOf<StoryArc>()
+
     /** Every week's releases. */
     var releases = emptyList<ComicBook>()
     val requestedRanges = mutableListOf<Pair<CalendarDate, CalendarDate>>()

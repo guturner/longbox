@@ -7,7 +7,4 @@ import kotlinx.serialization.Serializable
  * null is an empty slot). [onlyIfUnarranged] marks one carried over from before layouts synced.
  */
 @Serializable
-data class PendingShelfLayout(
-    val slots: List<String?>,
-    val onlyIfUnarranged: Boolean = false
-)
+data class PendingShelfLayout(val slots: List<String?>, val onlyIfUnarranged: Boolean = false)

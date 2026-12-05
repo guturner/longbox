@@ -9,5 +9,5 @@ enum class ComicBookCollectionSortField(val label: String) {
     PUBLISHER("Publisher"),
     COVER("Cover"),
     RELEASE_DATE("Release Date"),
-    COVER_DATE("Cover Date")
+    COVER_DATE("Cover Date"),
 }

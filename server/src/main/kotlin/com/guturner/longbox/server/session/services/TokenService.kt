@@ -11,12 +11,7 @@ import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
-data class IssuedTokens(
-    val accessToken: String,
-    val accessExpiresInSeconds: Long,
-    val refreshToken: String,
-    val refreshExpiresInSeconds: Long,
-)
+data class IssuedTokens(val accessToken: String, val accessExpiresInSeconds: Long, val refreshToken: String, val refreshExpiresInSeconds: Long)
 
 sealed interface SignInResult {
     data class Success(val user: AppUser, val tokens: IssuedTokens) : SignInResult

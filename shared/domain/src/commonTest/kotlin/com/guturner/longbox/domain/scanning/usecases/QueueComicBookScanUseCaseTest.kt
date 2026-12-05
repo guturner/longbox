@@ -18,14 +18,16 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class ScanAndResolveTest {
+class QueueComicBookScanUseCaseTest {
 
     private val upc = "759606095582"
     private val coverA = "${upc}00111"
     private val coverB = "${upc}00121"
 
     private val issue = comicBook(
-        id = 9, series = absoluteBatmanComicBookSeries, number = "1",
+        id = 9,
+        series = absoluteBatmanComicBookSeries,
+        number = "1",
         variants = listOf(ComicBookCover("Cover B Jim Lee", null, coverB), ComicBookCover("Cover C", null, "${upc}00131")),
     )
 

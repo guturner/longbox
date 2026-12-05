@@ -17,10 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class LongboxApiSessionRepository(
-    private val apiClient: LongboxApiClient,
-    private val transport: SessionTransport,
-) : SessionRepository {
+class LongboxApiSessionRepository(private val apiClient: LongboxApiClient, private val transport: SessionTransport) : SessionRepository {
 
     private val signedIn = MutableStateFlow(false)
     override val isSignedIn: StateFlow<Boolean> = signedIn.asStateFlow()
@@ -34,7 +31,8 @@ class LongboxApiSessionRepository(
         val ok = when (transport) {
             // Roaming (server unreachable) with stored tokens still counts as signed in: the app runs from cache.
             is SessionTransport.Bearer -> transport.store.load() != null &&
-                    apiClient.send { url.takeFrom("$API_V1/auth/me") }.let { it is Result.Success || (it as Result.Failure).error == ApplicationError.Offline }
+                apiClient.send { url.takeFrom("$API_V1/auth/me") }.let { it is Result.Success || (it as Result.Failure).error == ApplicationError.Offline }
+
             SessionTransport.CookieSession -> apiClient.send { url.takeFrom("$API_V1/auth/me") } is Result.Success
         }
         signedIn.value = ok

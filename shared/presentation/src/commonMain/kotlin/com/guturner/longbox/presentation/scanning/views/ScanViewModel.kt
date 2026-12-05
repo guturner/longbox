@@ -49,8 +49,10 @@ class ScanViewModel(
 
     private val lastHandled = mutableMapOf<String, Long>()
     private var inFlight: String? = null
+
     /** Codes successfully processed in this scanner session; silently rejected if scanned again. */
     private val sessionCodes = mutableSetOf<String>()
+
     /**
      * Set once the user picks a target, including "no container". Until then the target is chosen
      * automatically as containers load; after it, container refreshes never override the choice.
@@ -127,6 +129,7 @@ class ScanViewModel(
                     val where = if (result.value.isQueuedOnDevice) "saved on this device until you're home" else "looking it up…"
                     ScanFeedback(key, UiMessage("Added another copy — $where", isError = false))
                 }
+
                 is Result.Failure -> ScanFeedback(key, result.error.toUiMessage())
             }
             mutableState.update { it.copy(recent = (listOf(feedback) + it.recent).take(MAX_RECENT)) }
@@ -156,14 +159,15 @@ class ScanViewModel(
             val containerName = movable?.let { mutableState.value.containers.find { c -> c.id == containerId }?.name }
             println("LONGBOX-SCAN duplicate: movable=${movable?.id?.value} targetContainer=${containerId?.value}")
             mutableState.update {
-                it.copy(duplicatePending = DuplicateScan(
-                    displayTitle = comic?.displayTitle ?: formatCode(key),
-                    copyCount = copyCount,
-                    mainCode = mainCode,
-                    addOn = addOn,
-                    moveComicBookCollectionEntryId = movable?.id,
-                    moveContainerName = containerName,
-                )
+                it.copy(
+                    duplicatePending = DuplicateScan(
+                        displayTitle = comic?.displayTitle ?: formatCode(key),
+                        copyCount = copyCount,
+                        mainCode = mainCode,
+                        addOn = addOn,
+                        moveComicBookCollectionEntryId = movable?.id,
+                        moveContainerName = containerName,
+                    ),
                 )
             }
             return
@@ -175,6 +179,7 @@ class ScanViewModel(
                 val where = if (result.value.isQueuedOnDevice) "saved on this device until you're home" else "looking it up…"
                 ScanFeedback(key, UiMessage("Added ${formatCode(key)} — $where", isError = false))
             }
+
             is Result.Failure -> {
                 lastHandled.remove(key) // let the user retry immediately
                 ScanFeedback(key, result.error.toUiMessage())
@@ -190,30 +195,39 @@ class ScanViewModel(
                 OwnershipCard(
                     title = "You own this",
                     detail = (comic?.displayTitle ?: formatCode(key)) +
-                            if ((result.copies.firstOrNull()?.copyCount
-                                    ?: 1) > 1
-                            ) " · ${result.copies.first().copyCount} copies" else "",
+                        if ((
+                                result.copies.firstOrNull()?.copyCount
+                                    ?: 1
+                                ) > 1
+                        ) {
+                            " · ${result.copies.first().copyCount} copies"
+                        } else {
+                            ""
+                        },
                     owned = true,
                     barcode = null,
                 )
             }
+
             is ComicBookOwnership.OwnIssueDifferentCover -> {
                 val comic = result.copies.firstNotNullOfOrNull { it.comicBook }
                 val issue = comic?.displayTitle ?: "issue #${result.barcode.issueNumberHint}"
                 OwnershipCard(
                     title = "You own a different cover",
                     detail = "You have $issue, but not this cover/printing " +
-                            "(cover ${result.barcode.coverVariant}, printing ${result.barcode.printing}).",
+                        "(cover ${result.barcode.coverVariant}, printing ${result.barcode.printing}).",
                     owned = false,
                     barcode = result.barcode,
                 )
             }
+
             is ComicBookOwnership.NotOwned -> OwnershipCard(
                 title = "Not in your library",
                 detail = result.barcode.issueNumberHint?.let { "Issue #$it · cover ${result.barcode.coverVariant}" } ?: formatCode(key),
                 owned = false,
                 barcode = result.barcode,
             )
+
             is ComicBookOwnership.Invalid -> {
                 lastHandled.remove(key)
                 OwnershipCard("Couldn't read that", result.error.message, owned = false, barcode = null)

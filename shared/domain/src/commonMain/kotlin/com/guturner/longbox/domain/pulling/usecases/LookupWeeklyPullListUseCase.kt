@@ -8,10 +8,7 @@ import com.guturner.longbox.domain.common.map
 import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 
-class LookupWeeklyPullListUseCase(
-    private val comicBookCatalogRepository: ComicBookCatalogRepository,
-    private val clock: Clock,
-) {
+class LookupWeeklyPullListUseCase(private val comicBookCatalogRepository: ComicBookCatalogRepository, private val clock: Clock) {
     suspend operator fun invoke(
         week: ComicBookReleaseWeek = ComicBookReleaseWeek.containing(clock.today()),
         publishers: Set<String> = DEFAULT_PULL_LIST_PUBLISHERS,

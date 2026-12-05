@@ -1,6 +1,7 @@
 package com.guturner.longbox.ui.collecting
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FilterList
@@ -25,18 +27,16 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Sort
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -63,19 +63,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.logging.entities.AppLoggerEntry
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
-import com.guturner.longbox.domain.sorting.entities.Facet
-import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
-import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.sorting.entities.Container
-import com.guturner.longbox.domain.common.ContainerId
-import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
-import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
-import com.guturner.longbox.domain.logging.entities.AppLogger
-import com.guturner.longbox.domain.logging.entities.AppLoggerEntry
+import com.guturner.longbox.domain.sorting.entities.Facet
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.ui.ThemeMode
 import com.guturner.longbox.ui.components.CenteredMessage
@@ -87,7 +86,11 @@ import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
 
 private enum class FacetKind(val label: String) {
-    SERIES("Title"), WRITER("Writer"), ARTIST("Artist"), EVENT("Event"), PUBLISHER("Publisher")
+    SERIES("Title"),
+    WRITER("Writer"),
+    ARTIST("Artist"),
+    EVENT("Event"),
+    PUBLISHER("Publisher"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -125,7 +128,10 @@ internal fun ComicBookCollectionScreen(
     var boxView by remember(activeContainer) { mutableStateOf(activeContainer != null) }
 
     LaunchedEffect(state.message) {
-        state.message?.let { snackbar.showSnackbar(it.text); viewModel.dismissMessage() }
+        state.message?.let {
+            snackbar.showSnackbar(it.text)
+            viewModel.dismissMessage()
+        }
     }
 
     Scaffold(
@@ -170,14 +176,20 @@ internal fun ComicBookCollectionScreen(
                                     val count = selectedCounts[kind] ?: 0
                                     DropdownMenuItem(
                                         text = { Text(if (count > 0) "${kind.label} ($count)" else kind.label) },
-                                        onClick = { filterOpen = false; openFacet = kind },
+                                        onClick = {
+                                            filterOpen = false
+                                            openFacet = kind
+                                        },
                                     )
                                 }
                                 if (hasActiveFilters) {
                                     HorizontalDivider()
                                     DropdownMenuItem(
                                         text = { Text("Clear all") },
-                                        onClick = { filterOpen = false; viewModel.clearFilters() },
+                                        onClick = {
+                                            filterOpen = false
+                                            viewModel.clearFilters()
+                                        },
                                     )
                                 }
                             }
@@ -187,14 +199,44 @@ internal fun ComicBookCollectionScreen(
                             Icon(Icons.Filled.Menu, contentDescription = "Menu")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Manual UPC Lookup") }, onClick = { menuOpen = false; onAddManually() })
-                            DropdownMenuItem(text = { Text("Browse by arc / event") }, onClick = { menuOpen = false; openFacet = FacetKind.EVENT })
-                            DropdownMenuItem(text = { Text("Refresh") }, onClick = { menuOpen = false; viewModel.refresh() })
+                            DropdownMenuItem(
+                                text = { Text("Manual UPC Lookup") },
+                                onClick = {
+                                    menuOpen = false
+                                    onAddManually()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Browse by arc / event") },
+                                onClick = {
+                                    menuOpen = false
+                                    openFacet = FacetKind.EVENT
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Refresh") },
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.refresh()
+                                },
+                            )
                             if (state.comicBookCollectionEntries.any { it.comicBook == null }) {
-                                DropdownMenuItem(text = { Text("Remove all unresolved") }, onClick = { menuOpen = false; viewModel.removeAllUnresolved() })
+                                DropdownMenuItem(
+                                    text = { Text("Remove all unresolved") },
+                                    onClick = {
+                                        menuOpen = false
+                                        viewModel.removeAllUnresolved()
+                                    },
+                                )
                             }
                             if (activeContainer != null && state.userSortSpec != null) {
-                                DropdownMenuItem(text = { Text("Save order") }, onClick = { menuOpen = false; viewModel.saveEntryOrder(activeContainer.id) })
+                                DropdownMenuItem(
+                                    text = { Text("Save order") },
+                                    onClick = {
+                                        menuOpen = false
+                                        viewModel.saveEntryOrder(activeContainer.id)
+                                    },
+                                )
                             }
                         }
                     },
@@ -210,6 +252,7 @@ internal fun ComicBookCollectionScreen(
                 state.isInSelectionMode -> ExtendedFloatingActionButton(
                     onClick = { showMultiMoveSheet = true },
                 ) { Text("Move ${state.selectedEntries.size}") }
+
                 onScan != null -> LargeFloatingActionButton(onClick = onScan) { Text("Scan") }
             }
         },
@@ -228,8 +271,11 @@ internal fun ComicBookCollectionScreen(
                 Text(
                     banner,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (state.sync.isServerReachable) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.error,
+                    color = if (state.sync.isServerReachable) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                 )
             }
@@ -275,20 +321,32 @@ internal fun ComicBookCollectionScreen(
                         ComicBookCollectionTile(
                             entry,
                             onClick = {
-                                if (state.isInSelectionMode) viewModel.toggleSelection(entry.id)
-                                else entry.comicBook?.let { onOpenComic(it.id) }
+                                if (state.isInSelectionMode) {
+                                    viewModel.toggleSelection(entry.id)
+                                } else {
+                                    entry.comicBook?.let { onOpenComic(it.id) }
+                                }
                             },
                             onLongClick = {
-                                if (state.isInSelectionMode) viewModel.toggleSelection(entry.id)
-                                else viewModel.enterSelectionMode(entry.id)
+                                if (state.isInSelectionMode) {
+                                    viewModel.toggleSelection(entry.id)
+                                } else {
+                                    viewModel.enterSelectionMode(entry.id)
+                                }
                             },
                             selectionIndex = state.selectedEntries.indexOf(entry.id),
                             isSelectionMode = state.isInSelectionMode,
                             isPendingMove = entry.id in state.pendingMoveEntries,
-                            onDismiss = if (!state.isInSelectionMode && entry.comicBook == null) { { viewModel.remove(entry.id) } } else null,
+                            onDismiss = if (!state.isInSelectionMode && entry.comicBook == null) {
+                                { viewModel.remove(entry.id) }
+                            } else {
+                                null
+                            },
                             onOpenDiagnostics = if (!state.isInSelectionMode && entry.comicBook == null && !entry.isQueuedOnDevice) {
                                 { diagnosticEntry = entry }
-                            } else null,
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -319,10 +377,15 @@ internal fun ComicBookCollectionScreen(
         val facets = state.facets
         when (kind) {
             FacetKind.SERIES -> FacetPickerDialog(kind.label, facets.series, state.query.filter.seriesIds, viewModel::toggleSeries) { openFacet = null }
+
             FacetKind.WRITER -> FacetPickerDialog(kind.label, facets.writers, state.query.filter.writerIds, viewModel::toggleWriter) { openFacet = null }
+
             FacetKind.ARTIST -> FacetPickerDialog(kind.label, facets.artists, state.query.filter.artistIds, viewModel::toggleArtist) { openFacet = null }
+
             FacetKind.EVENT -> FacetPickerDialog(kind.label, facets.storyArcs, state.query.filter.storyArcIds, viewModel::toggleStoryArc) { openFacet = null }
-            FacetKind.PUBLISHER -> FacetPickerDialog(kind.label, facets.publishers, state.query.filter.publisherIds, viewModel::togglePublisher) { openFacet = null }
+
+            FacetKind.PUBLISHER ->
+                FacetPickerDialog(kind.label, facets.publishers, state.query.filter.publisherIds, viewModel::togglePublisher) { openFacet = null }
         }
     }
 
@@ -354,7 +417,10 @@ internal fun ComicBookCollectionScreen(
         ComicBookDiagnosticsDialog(
             entry = entry,
             nowMillis = nowMillis,
-            onRemove = { viewModel.remove(entry.id); diagnosticEntry = null },
+            onRemove = {
+                viewModel.remove(entry.id)
+                diagnosticEntry = null
+            },
             onRescan = onScan,
             onDismiss = { diagnosticEntry = null },
         )
@@ -363,7 +429,10 @@ internal fun ComicBookCollectionScreen(
     if (showSortDialog) {
         SortDialog(
             current = state.userSortSpec,
-            onApply = { spec -> viewModel.applyUserSort(spec); showSortDialog = false },
+            onApply = { spec ->
+                viewModel.applyUserSort(spec)
+                showSortDialog = false
+            },
             onDismiss = { showSortDialog = false },
         )
     }
@@ -391,9 +460,13 @@ private fun ComicBookCollectionTile(
                 .combinedClickable(
                     enabled = true,
                     onClick = {
-                        if (isSelectionMode) onClick()      // always toggle in selection mode
-                        else if (comic != null) onClick()
-                        else onOpenDiagnostics?.invoke()
+                        if (isSelectionMode) {
+                            onClick() // always toggle in selection mode
+                        } else if (comic != null) {
+                            onClick()
+                        } else {
+                            onOpenDiagnostics?.invoke()
+                        }
                     },
                     onLongClick = onLongClick,
                 )
@@ -489,11 +562,14 @@ private fun ComicBookDiagnosticsDialog(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DiagRow("Barcode", entry.scannedBarcode)
                 DiagRow("Digits", entry.scannedBarcode.length.toString())
-                DiagRow("Status", when (entry.state) {
-                    ComicBookCollectionEntryLifecycleState.PENDING -> "Waiting for catalog lookup"
-                    ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED -> "Not found in catalog"
-                    else -> entry.state.name
-                })
+                DiagRow(
+                    "Status",
+                    when (entry.state) {
+                        ComicBookCollectionEntryLifecycleState.PENDING -> "Waiting for catalog lookup"
+                        ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED -> "Not found in catalog"
+                        else -> entry.state.name
+                    },
+                )
                 DiagRow("Scanned", relativeTime(entry.addedAtEpochMillis, capturedNow))
                 if (entry.state == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED) {
                     Text(
@@ -508,7 +584,10 @@ private fun ComicBookDiagnosticsDialog(
         },
         confirmButton = {
             if (onRescan != null) {
-                TextButton(onClick = { onRemove(); onRescan() }) { Text("Re-scan") }
+                TextButton(onClick = {
+                    onRemove()
+                    onRescan()
+                }) { Text("Re-scan") }
             }
             TextButton(onClick = onRemove) { Text("Remove") }
         },
@@ -684,7 +763,10 @@ private fun SortLevelRow(
                 ComicBookCollectionSortField.entries.forEach { field ->
                     DropdownMenuItem(
                         text = { Text(field.label) },
-                        onClick = { fieldOpen = false; onUpdate(level.copy(field = field)) },
+                        onClick = {
+                            fieldOpen = false
+                            onUpdate(level.copy(field = field))
+                        },
                     )
                 }
             }

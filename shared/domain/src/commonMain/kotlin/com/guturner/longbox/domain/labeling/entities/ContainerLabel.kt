@@ -8,5 +8,5 @@ data class ContainerLabel(
     /** Max 10 characters. Empty when textPosition == NONE. */
     val text: String = "",
     val textPosition: ContainerLabelTextPosition = ContainerLabelTextPosition.NONE,
-    val showInQr: Boolean = true
+    val showInQr: Boolean = true,
 )

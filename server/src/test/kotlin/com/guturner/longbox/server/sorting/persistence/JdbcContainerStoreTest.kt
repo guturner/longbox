@@ -59,8 +59,6 @@ class JdbcContainerStoreTest {
     private suspend fun givenResolvedEntry(code: String = BARCODE): UUID =
         givenPendingEntry(code).also { entries.markResolved(it, ISSUE_ID, ownedCoverName = null) }
 
-    // ── Containers ───────────────────────────────────────────────────────────
-
     @Test
     fun testInsertAppendsToTheEndOfTheUsersOrder() = runTest {
         // Given
@@ -283,8 +281,6 @@ class JdbcContainerStoreTest {
         val entry = assertNotNull(entries.find(owner, entryId), "deleting a box keeps the comics")
         assertNull(entry.containerId)
     }
-
-    // ── Moving entries ───────────────────────────────────────────────────────
 
     @Test
     fun testMoveEntryIntoABoxFilesItInTheBox() = runTest {

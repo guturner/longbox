@@ -1,12 +1,12 @@
 package com.guturner.longbox.server.sorting.persistence
 
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
-import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.instant
@@ -27,8 +27,10 @@ interface ContainerStore {
     suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container
     suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container?
     suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container?
+
     /** Puts the given containers in shelf slots 1..n, in the order given (see [updateLayout]). */
     suspend fun reorder(userId: UUID, containerIds: List<UUID>)
+
     /**
      * Saves the shelf layout ([slots]: index i is slot i, null is empty) as each container's
      * 1-based sort_order, placing any container it leaves out per [ShelfLayout.assign]. With
@@ -36,6 +38,7 @@ interface ContainerStore {
      * Returns the user's containers as they now stand.
      */
     suspend fun updateLayout(userId: UUID, slots: List<UUID?>, onlyIfUnarranged: Boolean = false): List<Container>
+
     /** Reassigns entry sort_order within a container based on caller-supplied order (1-based). */
     suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>)
     suspend fun delete(userId: UUID, containerId: UUID): Boolean
@@ -43,10 +46,7 @@ interface ContainerStore {
     suspend fun removeFromContainer(userId: UUID, entryId: UUID): ComicBookCollectionEntry?
 }
 
-class JdbcContainerStore(
-    private val db: Database,
-    private val json: Json = Json { ignoreUnknownKeys = true },
-) : ContainerStore {
+class JdbcContainerStore(private val db: Database, private val json: Json = Json { ignoreUnknownKeys = true }) : ContainerStore {
 
     override suspend fun list(userId: UUID): List<Container> = db.transaction { listContainers(userId) }
 
@@ -76,7 +76,8 @@ class JdbcContainerStore(
             group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                      c.label_text_position, c.label_show_in_qr
             """.trimIndent(),
-            userId, containerId,
+            userId,
+            containerId,
         ).querySingle(::asContainer)
     }
 
@@ -88,11 +89,16 @@ class JdbcContainerStore(
             select min(s) from generate_series(1, (select count(*) + 1 from container where user_id = ?)) s
             where not exists (select 1 from container where user_id = ? and sort_order = s)
             """.trimIndent(),
-            userId, userId,
+            userId,
+            userId,
         ).querySingle { it.getInt(1) } ?: 1
         prepare(
             "insert into container (id, user_id, name, kind, sort_order) values (?, ?, ?, ?, ?)",
-            containerId, userId, name, kind.name, nextOrder,
+            containerId,
+            userId,
+            name,
+            kind.name,
+            nextOrder,
         ).update()
         Container(
             id = ContainerId(containerId.toString()),
@@ -107,7 +113,9 @@ class JdbcContainerStore(
     override suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container? = db.transaction {
         val updated = prepare(
             "update container set name = ? where id = ? and user_id = ?",
-            newName, containerId, userId,
+            newName,
+            containerId,
+            userId,
         ).update()
         if (updated == 0) return@transaction null
         prepare(
@@ -126,7 +134,12 @@ class JdbcContainerStore(
     override suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container? = db.transaction {
         val updated = prepare(
             "update container set label_logo = ?, label_text = ?, label_text_position = ?, label_show_in_qr = ? where id = ? and user_id = ?",
-            label?.logo?.name, label?.text?.takeIf { it.isNotEmpty() }, label?.textPosition?.name, label?.showInQr ?: true, containerId, userId,
+            label?.logo?.name,
+            label?.text?.takeIf { it.isNotEmpty() },
+            label?.textPosition?.name,
+            label?.showInQr ?: true,
+            containerId,
+            userId,
         ).update()
         if (updated == 0) return@transaction null
         prepare(
@@ -173,7 +186,9 @@ class JdbcContainerStore(
         entryIds.forEachIndexed { index, id ->
             prepare(
                 "update collection_entry set sort_order = ? where id = ? and user_id = ?",
-                index + 1, id, userId,
+                index + 1,
+                id,
+                userId,
             ).update()
         }
     }
@@ -201,7 +216,10 @@ class JdbcContainerStore(
                 status = case when status in ('PENDING', 'LOOKUP_FAILED') then status else ? end
             where id = ? and user_id = ?
             """.trimIndent(),
-            containerId, newStatus, entryId, userId,
+            containerId,
+            newStatus,
+            entryId,
+            userId,
         ).update()
         if (updated == 0) return@transaction null
 
@@ -215,7 +233,7 @@ class JdbcContainerStore(
             where e.id = ?
             """.trimIndent(),
             entryId,
-        ).querySingle{ asComicBookCollectionEntry(json, it) }
+        ).querySingle { asComicBookCollectionEntry(json, it) }
     }
 
     override suspend fun removeFromContainer(userId: UUID, entryId: UUID): ComicBookCollectionEntry? = db.transaction {
@@ -226,7 +244,8 @@ class JdbcContainerStore(
                 status = case when status in ('PENDING', 'LOOKUP_FAILED') then status else 'IN_STACK' end
             where id = ? and user_id = ?
             """.trimIndent(),
-            entryId, userId,
+            entryId,
+            userId,
         ).update()
         if (updated == 0) return@transaction null
 
@@ -239,7 +258,7 @@ class JdbcContainerStore(
             where e.id = ?
             """.trimIndent(),
             entryId,
-        ).querySingle{ asComicBookCollectionEntry(json, it) }
+        ).querySingle { asComicBookCollectionEntry(json, it) }
     }
 
     private fun asContainer(rs: ResultSet): Container {

@@ -10,7 +10,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ContainerMapperTest {
-    @Test fun testAsContainerDto() {
+    @Test
+    fun testAsContainerDto() {
         // Given
         val container = Container(
             id = ContainerId("100"),
@@ -24,7 +25,7 @@ class ContainerMapperTest {
                 textPosition = ContainerLabelTextPosition.ABOVE,
                 showInQr = true,
             ),
-            sortOrder = 0
+            sortOrder = 0,
         )
 
         // When

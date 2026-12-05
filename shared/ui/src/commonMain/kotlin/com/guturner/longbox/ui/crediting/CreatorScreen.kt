@@ -46,7 +46,9 @@ fun CreatorScreen(
     ) { padding ->
         when (val c = creator) {
             Loadable.Loading -> CenteredMessage("Loading…", Modifier.padding(padding))
+
             is Loadable.Failed -> CenteredMessage(c.message.text, Modifier.padding(padding))
+
             is Loadable.Ready -> Column(
                 Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

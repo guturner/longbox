@@ -5,7 +5,4 @@ import kotlinx.serialization.Serializable
 
 /** The last container list the server returned. */
 @Serializable
-data class CachedContainers(
-    val containers: List<ContainerDto>,
-    val syncedAtEpochMillis: Long
-)
+data class CachedContainers(val containers: List<ContainerDto>, val syncedAtEpochMillis: Long)

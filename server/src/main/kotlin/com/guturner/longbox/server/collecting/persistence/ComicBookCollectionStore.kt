@@ -17,6 +17,7 @@ data class QueuedScan(val entryId: UUID, val code: String, val attempts: Int, va
 interface ComicBookCollectionStore {
     suspend fun list(userId: UUID): List<ComicBookCollectionEntry>
     suspend fun find(userId: UUID, entryId: UUID): ComicBookCollectionEntry?
+
     /**
      * Returns (entryId, isCopyIncrement). isCopyIncrement is true when the same code was
      * already in the collection and the copy_count was bumped rather than a new row inserted.
@@ -35,10 +36,7 @@ interface ComicBookCollectionStore {
  * Every query that touches a user's data takes the authenticated user id and filters on it,
  * which is the server-side object-level authorization check (OWASP API1:2023).
  */
-class JdbcCollectionStore(
-    private val db: Database,
-    private val json: Json = Json { ignoreUnknownKeys = true },
-) : ComicBookCollectionStore {
+class JdbcCollectionStore(private val db: Database, private val json: Json = Json { ignoreUnknownKeys = true }) : ComicBookCollectionStore {
 
     override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = db.transaction {
         prepare(
@@ -52,7 +50,7 @@ class JdbcCollectionStore(
             order by e.added_at
             """.trimIndent(),
             userId,
-        ).queryList{ asComicBookCollectionEntry(json, it) }
+        ).queryList { asComicBookCollectionEntry(json, it) }
     }
 
     override suspend fun find(userId: UUID, entryId: UUID): ComicBookCollectionEntry? = db.transaction {
@@ -65,8 +63,9 @@ class JdbcCollectionStore(
             left join container c on c.id = e.container_id
             where e.user_id = ? and e.id = ?
             """.trimIndent(),
-            userId, entryId,
-        ).querySingle{ asComicBookCollectionEntry(json, it) }
+            userId,
+            entryId,
+        ).querySingle { asComicBookCollectionEntry(json, it) }
     }
 
     /**
@@ -87,7 +86,9 @@ class JdbcCollectionStore(
                 ?.let { return@transaction it to false }
         }
         val existing = prepare(
-            "select id, status from collection_entry where user_id = ? and scanned_code = ?", userId, code,
+            "select id, status from collection_entry where user_id = ? and scanned_code = ?",
+            userId,
+            code,
         ).querySingle { it.getObject("id", UUID::class.java) to it.getString("status") }
         if (existing != null) {
             val (existingId, existingStatus) = existing
@@ -114,7 +115,11 @@ class JdbcCollectionStore(
             insert into collection_entry (id, user_id, scanned_code, status, added_at, next_attempt_at, client_mutation_id)
             values (?, ?, ?, 'PENDING', ?, now(), ?)
             """.trimIndent(),
-            id, userId, code, addedAt, clientMutationId,
+            id,
+            userId,
+            code,
+            addedAt,
+            clientMutationId,
         ).update()
         id to false
     }
@@ -144,7 +149,8 @@ class JdbcCollectionStore(
             limit 1
             for update skip locked
             """.trimIndent(),
-            now, maxNotFoundRetries,
+            now,
+            maxNotFoundRetries,
         ).querySingle { rs ->
             QueuedScan(
                 entryId = rs.getObject("id", UUID::class.java),
@@ -170,21 +176,29 @@ class JdbcCollectionStore(
                 issue_id = ?, owned_cover_name = ?, attempts = attempts + 1
             where e.id = ?
             """.trimIndent(),
-            issueId, ownedCoverName, entryId,
-        ).update(); Unit
+            issueId,
+            ownedCoverName,
+            entryId,
+        ).update()
+        Unit
     }
 
     override suspend fun markNotFound(entryId: UUID, retryAt: Instant) = db.transaction {
         prepare(
             "update collection_entry set status = 'LOOKUP_FAILED', attempts = attempts + 1, next_attempt_at = ? where id = ?",
-            retryAt, entryId,
-        ).update(); Unit
+            retryAt,
+            entryId,
+        ).update()
+        Unit
     }
 
     override suspend fun reschedule(entryId: UUID, retryAt: Instant, countAttempt: Boolean) = db.transaction {
         prepare(
             "update collection_entry set next_attempt_at = ?, attempts = attempts + ? where id = ?",
-            retryAt, if (countAttempt) 1 else 0, entryId,
-        ).update(); Unit
+            retryAt,
+            if (countAttempt) 1 else 0,
+            entryId,
+        ).update()
+        Unit
     }
 }
