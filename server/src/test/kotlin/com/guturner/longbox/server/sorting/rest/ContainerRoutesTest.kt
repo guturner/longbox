@@ -1,0 +1,331 @@
+package com.guturner.longbox.server.sorting.rest
+
+import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
+import com.guturner.longbox.contract.collecting.dtos.ReorderComicBookEntriesRequest
+import com.guturner.longbox.contract.common.API_V1
+import com.guturner.longbox.contract.common.ApplicationErrorDto
+import com.guturner.longbox.contract.sorting.dtos.ContainerDto
+import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
+import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
+import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.server.MockContainerStore
+import com.guturner.longbox.server.TestSessions
+import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
+import com.guturner.longbox.server.collecting.events.RecordingEventPublisher
+import com.guturner.longbox.server.jsonBody
+import com.guturner.longbox.server.jsonClient
+import com.guturner.longbox.server.longboxApi
+import com.guturner.longbox.server.sorting.events.RecordingContainerEventPublisher
+import com.guturner.longbox.server.sorting.services.ContainerService
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ContainerRoutesTest {
+
+    private val sessions = TestSessions()
+    private val store = MockContainerStore()
+    private val service = ContainerService(store, RecordingEventPublisher(), RecordingContainerEventPublisher())
+
+    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { containerRoutes(service) }
+
+    /** Signs in as the owner (or [googleToken]) and returns a client that sends that bearer token, plus the user's id. */
+    private suspend fun ApplicationTestBuilder.signedIn(googleToken: String = TestSessions.OWNER_GOOGLE_TOKEN): Pair<HttpClient, UUID> {
+        val session = sessions.signIn(googleToken)
+        return jsonClient(session.tokens.accessToken) to session.user.id
+    }
+
+    @Test
+    fun testContainersRequireSignIn() = testApplication {
+        // Given
+        api()
+
+        // When
+        val response = jsonClient().get("$API_V1/containers")
+
+        // Then
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun testListReturnsOnlyYourContainers() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val (_, friendId) = signedIn(FRIEND_GOOGLE_TOKEN)
+        store.givenContainer(userId, "Mine", ContainerKind.LONG_BOX)
+        store.givenContainer(friendId, "Theirs")
+
+        // When
+        val response = client.get("$API_V1/containers")
+
+        // Then
+        val containers = response.body<ContainerListResponse>().containers
+        assertEquals(listOf("Mine"), containers.map { it.name })
+        assertEquals("LONG_BOX", containers.single().kind)
+    }
+
+    @Test
+    fun testCreateContainer() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+
+        // When
+        val response = client.post("$API_V1/containers") { jsonBody(CreateContainerRequest("Long Box 1", "LONG_BOX")) }
+
+        // Then
+        assertEquals(HttpStatusCode.Created, response.status)
+        val created = response.body<ContainerDto>()
+        assertEquals("Long Box 1", created.name)
+        assertEquals("LONG_BOX", created.kind)
+    }
+
+    @Test
+    fun testCreateWithUnknownKindIsBadRequest() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+
+        // When
+        val response = client.post("$API_V1/containers") { jsonBody(CreateContainerRequest("Crate", "CRATE")) }
+
+        // Then: the user's mistake, not a server or catalog failure
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(ApplicationErrorDto("bad_request", "Unknown container kind."), response.body<ApplicationErrorDto>())
+        assertTrue(store.containers.isEmpty())
+    }
+
+    @Test
+    fun testCreateWithBlankNameIsBadRequest() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+
+        // When
+        val response = client.post("$API_V1/containers") { jsonBody(CreateContainerRequest("   ", "STACK")) }
+
+        // Then: a message the app can show as-is
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("Names must be 1 to 100 characters.", response.body<ApplicationErrorDto>().message)
+    }
+
+    @Test
+    fun testMalformedBodyIsBadRequest() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+
+        // When
+        val response = client.post("$API_V1/containers") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"name": 42""")
+        }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun testRenameContainer() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val container = store.givenContainer(userId, "Old Name")
+
+        // When
+        val response = client.patch("$API_V1/containers/${container.id.value}") { jsonBody(RenameContainerRequest("New Name")) }
+
+        // Then
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("New Name", response.body<ContainerDto>().name)
+    }
+
+    @Test
+    fun testCannotRenameAnotherUsersContainer() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+        val (_, friendId) = signedIn(FRIEND_GOOGLE_TOKEN)
+        val theirs = store.givenContainer(friendId, "Theirs")
+
+        // When
+        val response = client.patch("$API_V1/containers/${theirs.id.value}") { jsonBody(RenameContainerRequest("Mine now")) }
+
+        // Then: looks exactly like a container that doesn't exist
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertEquals("Theirs", store.containers.getValue(UUID.fromString(theirs.id.value)).name)
+    }
+
+    @Test
+    fun testSetAndClearLabel() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+
+        // When: set
+        val set = client.patch("$API_V1/containers/${box.id.value}/label") {
+            jsonBody(UpdateContainerLabelRequest(logo = "BATMAN", text = "BATMAN", textPosition = "BELOW", showInQr = false))
+        }
+
+        // Then
+        val labelled = set.body<ContainerDto>()
+        assertEquals("BATMAN", labelled.labelLogo)
+        assertEquals("BELOW", labelled.labelTextPosition)
+        assertEquals(false, labelled.labelShowInQr)
+
+        // When: cleared (no logo)
+        val cleared = client.patch("$API_V1/containers/${box.id.value}/label") { jsonBody(UpdateContainerLabelRequest()) }
+
+        // Then
+        assertNull(cleared.body<ContainerDto>().labelLogo)
+    }
+
+    @Test
+    fun testUnknownLabelLogoChangesNothing() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+
+        // When
+        val response = client.patch("$API_V1/containers/${box.id.value}/label") { jsonBody(UpdateContainerLabelRequest(logo = "SPAWN")) }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertNull(store.containers.getValue(UUID.fromString(box.id.value)).label)
+    }
+
+    @Test
+    fun testDeleteContainer() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val container = store.givenContainer(userId)
+
+        // When
+        val first = client.delete("$API_V1/containers/${container.id.value}")
+        val second = client.delete("$API_V1/containers/${container.id.value}")
+
+        // Then
+        assertEquals(HttpStatusCode.NoContent, first.status)
+        assertEquals(HttpStatusCode.NotFound, second.status)
+    }
+
+    @Test
+    fun testReorderContainers() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val a = store.givenContainer(userId, "A")
+        val b = store.givenContainer(userId, "B")
+
+        // When
+        val response = client.put("$API_V1/containers/order") { jsonBody(ReorderContainersRequest(listOf(b.id.value, a.id.value))) }
+
+        // Then
+        assertEquals(HttpStatusCode.NoContent, response.status)
+        assertEquals(listOf(listOf(UUID.fromString(b.id.value), UUID.fromString(a.id.value))), store.reorders)
+    }
+
+    @Test
+    fun testReorderWithMalformedIdChangesNothing() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+
+        // When
+        val response = client.put("$API_V1/containers/order") { jsonBody(ReorderContainersRequest(listOf("not-a-uuid"))) }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(store.reorders.isEmpty())
+    }
+
+    @Test
+    fun testMoveComicIntoBox() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+        val entryId = UUID.randomUUID()
+
+        // When
+        val response = client.post("$API_V1/containers/${box.id.value}/entries") {
+            jsonBody(MoveComicBookCollectionEntryToContainerRequest(entryId.toString()))
+        }
+
+        // Then
+        assertEquals(HttpStatusCode.OK, response.status)
+        val entry = response.body<ComicBookCollectionEntryDto>()
+        assertEquals("IN_BOX", entry.state)
+        assertEquals(box.id.value, entry.containerId)
+    }
+
+    @Test
+    fun testMoveIntoMissingContainerIsNotFound() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+
+        // When
+        val response = client.post("$API_V1/containers/${UUID.randomUUID()}/entries") {
+            jsonBody(MoveComicBookCollectionEntryToContainerRequest(UUID.randomUUID().toString()))
+        }
+
+        // Then
+        assertEquals(HttpStatusCode.NotFound, response.status)
+    }
+
+    @Test
+    fun testRemoveComicFromContainer() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+
+        // When
+        val response = client.delete("$API_V1/containers/${UUID.randomUUID()}/entries/${UUID.randomUUID()}")
+
+        // Then
+        assertEquals(HttpStatusCode.NoContent, response.status)
+    }
+
+    @Test
+    fun testReorderComicsInContainer() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+        val first = UUID.randomUUID()
+        val second = UUID.randomUUID()
+
+        // When
+        val response = client.put("$API_V1/containers/${box.id.value}/entries/order") {
+            jsonBody(ReorderComicBookEntriesRequest(listOf(second.toString(), first.toString())))
+        }
+
+        // Then
+        assertEquals(HttpStatusCode.NoContent, response.status)
+        assertEquals(listOf(listOf(second, first)), store.entryReorders.map { it.second })
+    }
+}

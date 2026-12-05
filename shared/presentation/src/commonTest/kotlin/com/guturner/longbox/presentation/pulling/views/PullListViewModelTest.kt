@@ -4,32 +4,21 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.collecting.entities.ComicBook
-import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
-import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
-import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
-import com.guturner.longbox.domain.common.ComicBookCreatorId
-import com.guturner.longbox.domain.common.ComicBookId
-import com.guturner.longbox.domain.common.ContainerId
-import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
-import com.guturner.longbox.domain.pulling.entities.matches
-import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
-import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.presentation.Fixtures
+import com.guturner.longbox.presentation.MockComicBookCatalogRepository
+import com.guturner.longbox.presentation.MockComicBookCollectionRepository
+import com.guturner.longbox.presentation.MockPullListRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -47,69 +36,6 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class PullListViewModelTest {
 
-    /**
-     * In-memory pull list that behaves like the local key-value store: entries, pick-ups and skips
-     * are observable, pick-ups and skips are kept per week, and every toggle is recorded.
-     */
-    private class InMemoryPullListRepository : PullListRepository {
-        val entries = MutableStateFlow(emptyList<PullListEntry>())
-        val pickUpToggles = mutableListOf<Pair<CalendarDate, ComicBookId>>()
-        val skipToggles = mutableListOf<Pair<CalendarDate, ComicBookId>>()
-        private val pickUpsByWeekStart = mutableMapOf<CalendarDate, MutableStateFlow<Set<ComicBookId>>>()
-        private val skipsByWeekStart = mutableMapOf<CalendarDate, MutableStateFlow<Set<ComicBookId>>>()
-
-        private fun pickUps(weekStart: CalendarDate) = pickUpsByWeekStart.getOrPut(weekStart) { MutableStateFlow(emptySet()) }
-        private fun skips(weekStart: CalendarDate) = skipsByWeekStart.getOrPut(weekStart) { MutableStateFlow(emptySet()) }
-
-        override fun observePullList(): Flow<List<PullListEntry>> = entries
-        override suspend fun addToPullList(entry: PullListEntry) = entries.update { if (entry in it) it else it + entry }
-        override suspend fun removeFromPullList(entry: PullListEntry) = entries.update { it - entry }
-        override suspend fun isComicBookOnPullList(comicBook: ComicBook): Boolean = entries.value.any { it.matches(comicBook) }
-        override fun observeThisWeekPickUps(weekStart: CalendarDate): Flow<Set<ComicBookId>> = pickUps(weekStart)
-        override suspend fun togglePickedUp(weekStart: CalendarDate, comicBookId: ComicBookId) {
-            pickUpToggles += weekStart to comicBookId
-            pickUps(weekStart).update { if (comicBookId in it) it - comicBookId else it + comicBookId }
-        }
-        override fun observeThisWeekSkips(weekStart: CalendarDate): Flow<Set<ComicBookId>> = skips(weekStart)
-        override suspend fun toggleSkipped(weekStart: CalendarDate, comicBookId: ComicBookId) {
-            skipToggles += weekStart to comicBookId
-            skips(weekStart).update { if (comicBookId in it) it - comicBookId else it + comicBookId }
-        }
-    }
-
-    /**
-     * Records every week the catalog is asked for. Returns [comicBooks] for any week unless
-     * [comicBooksByWeekStart] has an entry for it; set [releasesError] to make lookups fail, and
-     * add a gate to [gatesByWeekStart] to hold that week's lookup in flight.
-     */
-    private class RecordingComicBookCatalogRepository : ComicBookCatalogRepository {
-        var comicBooks = emptyList<ComicBook>()
-        val comicBooksByWeekStart = mutableMapOf<CalendarDate, List<ComicBook>>()
-        val gatesByWeekStart = mutableMapOf<CalendarDate, CompletableDeferred<Unit>>()
-        val requestedWeeks = mutableListOf<ComicBookReleaseWeek>()
-        var releasesError: ApplicationError? = null
-
-        override suspend fun findComicBookReleasesInRange(from: CalendarDate, to: CalendarDate): Result<List<ComicBook>> {
-            requestedWeeks += ComicBookReleaseWeek(from, to)
-            gatesByWeekStart[from]?.await()
-            releasesError?.let { return Result.Failure(it) }
-            return Result.Success(comicBooksByWeekStart[from] ?: comicBooks)
-        }
-        override suspend fun findComicBookById(id: ComicBookId) = error("not needed")
-        override suspend fun findComicBookCreatorById(id: ComicBookCreatorId) = error("not needed")
-        override suspend fun findStoryArcById(id: StoryArcId) = error("not needed")
-    }
-
-    /** Observable library; feeds the publisher and series pickers. */
-    private class ObservableComicBookCollectionRepository : ComicBookCollectionRepository {
-        val entries = MutableStateFlow(emptyList<ComicBookCollectionEntry>())
-        override fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>> = entries
-        override suspend fun refreshComicBookCollection(): Result<Unit> = Result.Success(Unit)
-        override suspend fun queueComicBookScan(barcode: ComicBookBarcode, targetContainerId: ContainerId?): Result<ComicBookCollectionEntry> =
-            Result.Failure(ApplicationError.Unexpected("stub"))
-        override suspend fun removeComicBookCollectionEntry(id: ComicBookCollectionEntryId): Result<Unit> = Result.Success(Unit)
-    }
-
     private val dcComic = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)
     private val imageComic = Fixtures.comicBook(2, Fixtures.imageComicsComicBookPublisher)
     private val dynamiteComic = Fixtures.comicBook(3, Fixtures.dynamiteEntertainmentComicBookPublisher)
@@ -119,9 +45,9 @@ class PullListViewModelTest {
 
     private val clock = Clock { CalendarDate(2024, 10, 2) } // a Wednesday: new comic book day
 
-    private val pullListRepository = InMemoryPullListRepository()
-    private val catalogRepository = RecordingComicBookCatalogRepository()
-    private val comicBookCollectionRepository = ObservableComicBookCollectionRepository()
+    private val pullListRepository = MockPullListRepository()
+    private val catalogRepository = MockComicBookCatalogRepository()
+    private val comicBookCollectionRepository = MockComicBookCollectionRepository()
 
     @BeforeTest
     fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
@@ -274,7 +200,7 @@ class PullListViewModelTest {
     @Test
     fun testKnownPublishersAddPublishersFromCollection() = runTest {
         // Given: the library has DC (already a default) and Image (not a default)
-        comicBookCollectionRepository.entries.value = listOf(entry("e1", dcComic), entry("e2", imageComic), entry("e3", dcComic))
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComic), Fixtures.comicBookCollectionEntry(E2, imageComic), Fixtures.comicBookCollectionEntry(E3, dcComic))
 
         // When
         val vm = viewModel(emptyList())
@@ -287,10 +213,10 @@ class PullListViewModelTest {
     fun testSeriesInCollectionAreDistinctAndSorted() = runTest {
         // Given: two copies of one DC series, one Image series, and an unresolved scan
         comicBookCollectionRepository.entries.value = listOf(
-            entry("e1", imageComic),
-            entry("e2", dcComic),
-            entry("e3", dcComic),
-            entry("e4", comicBook = null, state = ComicBookCollectionEntryLifecycleState.PENDING),
+            Fixtures.comicBookCollectionEntry(E1, imageComic),
+            Fixtures.comicBookCollectionEntry(E2, dcComic),
+            Fixtures.comicBookCollectionEntry(E3, dcComic),
+            Fixtures.comicBookCollectionEntry(E4, comicBook = null, state = ComicBookCollectionEntryLifecycleState.PENDING),
         )
 
         // When
@@ -313,7 +239,7 @@ class PullListViewModelTest {
         assertTrue(vm.state.value.seriesInCollection.isEmpty())
 
         // When: a scan resolves in the background
-        comicBookCollectionRepository.entries.value = listOf(entry("e1", imageComic))
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, imageComic))
 
         // Then
         assertEquals(listOf(imageComic.series.id), vm.state.value.seriesInCollection.map { it.comicBookSeriesId })
@@ -550,17 +476,9 @@ class PullListViewModelTest {
         val PREVIOUS_WEEK = ComicBookReleaseWeek(CalendarDate(2024, 9, 22), CalendarDate(2024, 9, 28))
         val NEXT_WEEK = ComicBookReleaseWeek(CalendarDate(2024, 10, 6), CalendarDate(2024, 10, 12))
 
-        fun entry(
-            id: String,
-            comicBook: ComicBook?,
-            state: ComicBookCollectionEntryLifecycleState = ComicBookCollectionEntryLifecycleState.IN_STACK,
-        ) = ComicBookCollectionEntry(
-            id = ComicBookCollectionEntryId(id),
-            scannedBarcode = "75960609558200111",
-            state = state,
-            comicBook = comicBook,
-            ownedCoverName = null,
-            addedAtEpochMillis = 0,
-        )
+        val E1 = ComicBookCollectionEntryId("e1")
+        val E2 = ComicBookCollectionEntryId("e2")
+        val E3 = ComicBookCollectionEntryId("e3")
+        val E4 = ComicBookCollectionEntryId("e4")
     }
 }

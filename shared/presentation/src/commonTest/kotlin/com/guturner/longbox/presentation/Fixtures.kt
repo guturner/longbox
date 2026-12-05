@@ -12,6 +12,8 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.scanning.entities.ComicBookIssueNumber
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.Container
 
 object Fixtures {
     val dcComicBookPublisher = ComicBookPublisher(PublisherId(1), "DC Comics")
@@ -40,6 +42,7 @@ object Fixtures {
         addedAtEpochMillis: Long = 0,
         containerId: ContainerId? = null,
         isQueuedOnDevice: Boolean = false,
+        copyCount: Int = 1,
     ) = ComicBookCollectionEntry(
         id = id,
         scannedBarcode = scannedBarcode,
@@ -48,6 +51,23 @@ object Fixtures {
         ownedCoverName = ownedCoverName,
         addedAtEpochMillis = addedAtEpochMillis,
         isQueuedOnDevice = isQueuedOnDevice,
+        copyCount = copyCount,
         containerId = containerId,
+    )
+
+    fun container(
+        id: String,
+        kind: ContainerKind = ContainerKind.STACK,
+        name: String = "Container $id",
+        createdAtEpochMillis: Long = 0,
+        sortOrder: Int = 0,
+        entryCount: Int = 0,
+    ) = Container(
+        id = ContainerId(id),
+        name = name,
+        kind = kind,
+        entryCount = entryCount,
+        createdAtEpochMillis = createdAtEpochMillis,
+        sortOrder = sortOrder,
     )
 }

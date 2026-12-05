@@ -128,12 +128,17 @@ class JdbcContainerStore(
     }
 
     override suspend fun reorder(userId: UUID, containerIds: List<UUID>) = db.transaction {
+        // (user_id, sort_order) is a unique index, checked row by row, so writing the final slots
+        // directly collides with a row that hasn't moved yet. Park the rows at negative slots first
+        // (never used by real rows), then flip them positive in one statement.
         containerIds.forEachIndexed { index, id ->
             prepare(
                 "update container set sort_order = ? where id = ? and user_id = ?",
-                index + 1, id, userId,
+                -(index + 1), id, userId,
             ).update()
         }
+        prepare("update container set sort_order = -sort_order where user_id = ? and sort_order < 0", userId).update()
+        Unit
     }
 
     override suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>) = db.transaction {
@@ -159,8 +164,15 @@ class JdbcContainerStore(
             .querySingle { it.getString("kind") } ?: return@transaction null
         val newStatus = if (kind == "STACK") "IN_STACK" else "IN_BOX"
 
+        // A scan still waiting on the catalog keeps its PENDING/LOOKUP_FAILED status, or the scan
+        // worker (which only claims those) would never look it up; markResolved files it later.
         val updated = prepare(
-            "update collection_entry set container_id = ?, status = ? where id = ? and user_id = ?",
+            """
+            update collection_entry
+            set container_id = ?,
+                status = case when status in ('PENDING', 'LOOKUP_FAILED') then status else ? end
+            where id = ? and user_id = ?
+            """.trimIndent(),
             containerId, newStatus, entryId, userId,
         ).update()
         if (updated == 0) return@transaction null
@@ -180,7 +192,12 @@ class JdbcContainerStore(
 
     override suspend fun removeFromContainer(userId: UUID, entryId: UUID): ComicBookCollectionEntry? = db.transaction {
         val updated = prepare(
-            "update collection_entry set container_id = null, status = 'IN_STACK' where id = ? and user_id = ?",
+            """
+            update collection_entry
+            set container_id = null,
+                status = case when status in ('PENDING', 'LOOKUP_FAILED') then status else 'IN_STACK' end
+            where id = ? and user_id = ?
+            """.trimIndent(),
             entryId, userId,
         ).update()
         if (updated == 0) return@transaction null

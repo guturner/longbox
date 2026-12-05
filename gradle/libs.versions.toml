@@ -20,6 +20,7 @@ flyway = "11.10.0"                # check
 postgres = "42.7.7"               # check
 hikari = "6.3.0"                  # check
 logback = "1.5.18"                # check
+testcontainers = "2.0.5"          # verified: mvnrepository.com testcontainers-postgresql (Apr 20 2026)
 google-api-client = "2.8.0"       # check
 java-keyring = "1.0.4"            # check
 kover = "0.9.11"
@@ -79,6 +80,8 @@ flyway-postgres = { module = "org.flywaydb:flyway-database-postgresql", version.
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgres" }
 hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+# 2.x renamed the module (was org.testcontainers:postgresql) and moved PostgreSQLContainer to org.testcontainers.postgresql.
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
 google-api-client = { module = "com.google.api-client:google-api-client", version.ref = "google-api-client" }
 java-keyring = { module = "com.github.javakeyring:java-keyring", version.ref = "java-keyring" }
 

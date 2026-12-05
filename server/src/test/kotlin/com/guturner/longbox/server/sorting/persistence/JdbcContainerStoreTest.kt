@@ -1,0 +1,358 @@
+package com.guturner.longbox.server.sorting.persistence
+
+import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
+import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
+import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.server.Fixtures
+import com.guturner.longbox.server.TestDatabase
+import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
+import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.entryRow
+import com.guturner.longbox.server.givenCatalogIssue
+import com.guturner.longbox.server.givenUser
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import java.time.Instant
+import java.util.UUID
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** [JdbcContainerStore] against a real, migrated Postgres. Skipped when Docker isn't running. */
+class JdbcContainerStoreTest {
+
+    private lateinit var db: Database
+    private lateinit var store: JdbcContainerStore
+    private lateinit var entries: JdbcCollectionStore
+    private lateinit var owner: UUID
+    private lateinit var stranger: UUID
+
+    private val addedAt = Instant.parse("2026-12-04T12:00:00Z")
+
+    @BeforeTest
+    fun setUp() {
+        db = TestDatabase.clean()
+        store = JdbcContainerStore(db)
+        entries = JdbcCollectionStore(db)
+        runBlocking {
+            owner = db.givenUser("guy@example.com")
+            stranger = db.givenUser("stranger@example.com")
+            db.givenCatalogIssue(Fixtures.comicBook(id = ISSUE_ID))
+        }
+    }
+
+    private val Container.uuid: UUID get() = UUID.fromString(id.value)
+
+    private suspend fun givenContainer(name: String, kind: ContainerKind = ContainerKind.LONG_BOX, userId: UUID = owner) =
+        store.insert(userId, UUID.randomUUID(), name, kind)
+
+    private suspend fun givenPendingEntry(code: String = BARCODE): UUID =
+        entries.insertPending(owner, code, addedAt, clientMutationId = null).first
+
+    private suspend fun givenResolvedEntry(code: String = BARCODE): UUID =
+        givenPendingEntry(code).also { entries.markResolved(it, ISSUE_ID, ownedCoverName = null) }
+
+    // ── Containers ───────────────────────────────────────────────────────────
+
+    @Test
+    fun testInsertAppendsToTheEndOfTheUsersOrder() = runTest {
+        // Given
+        givenContainer("Stranger's Box", userId = stranger)
+
+        // When
+        val first = givenContainer("Long Box 1")
+        val second = givenContainer("To Read", ContainerKind.STACK)
+
+        // Then
+        assertEquals(1, first.sortOrder)
+        assertEquals(2, second.sortOrder)
+        assertEquals(listOf("Long Box 1", "To Read"), store.list(owner).map { it.name })
+        assertEquals(ContainerKind.STACK, store.find(owner, second.uuid)?.kind)
+    }
+
+    @Test
+    fun testFindAnotherUsersContainerReturnsNull() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+
+        // When
+        val found = store.find(stranger, box.uuid)
+
+        // Then
+        assertNull(found)
+    }
+
+    @Test
+    fun testListCountsTheEntriesInEachContainer() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val empty = givenContainer("Short Box 1", ContainerKind.SHORT_BOX)
+        store.moveEntry(owner, givenResolvedEntry(BARCODE), box.uuid)
+        store.moveEntry(owner, givenResolvedEntry(OTHER_BARCODE), box.uuid)
+
+        // When
+        val counts = store.list(owner).associate { it.name to it.entryCount }
+
+        // Then
+        assertEquals(mapOf(box.name to 2, empty.name to 0), counts)
+    }
+
+    @Test
+    fun testRenameChangesOnlyTheOwnersContainer() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+
+        // When
+        val byStranger = store.rename(stranger, box.uuid, "Mine now")
+        val byOwner = store.rename(owner, box.uuid, "Bronze Age")
+
+        // Then
+        assertNull(byStranger)
+        assertEquals("Bronze Age", byOwner?.name)
+        assertEquals("Bronze Age", store.find(owner, box.uuid)?.name)
+    }
+
+    @Test
+    fun testUpdateLabelSavesAndClearsTheLabel() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val label = ContainerLabel(ContainerLabelLogo.BATMAN, "BAT 1-50", ContainerLabelTextPosition.BELOW, showInQr = false)
+
+        // When
+        val labelled = store.updateLabel(owner, box.uuid, label)
+        val cleared = store.updateLabel(owner, box.uuid, null)
+
+        // Then
+        assertEquals(label, labelled?.label)
+        assertNull(cleared?.label)
+    }
+
+    @Test
+    fun testUpdateLabelOnAnotherUsersContainerReturnsNull() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+
+        // When
+        val result = store.updateLabel(stranger, box.uuid, ContainerLabel(ContainerLabelLogo.DC))
+
+        // Then
+        assertNull(result)
+        assertNull(store.find(owner, box.uuid)?.label)
+    }
+
+    @Test
+    fun testReorderSavesTheNewOrder() = runTest {
+        // Given
+        val a = givenContainer("A")
+        val b = givenContainer("B")
+        val c = givenContainer("C")
+
+        // When — every container swaps into a slot another one holds, which the unique
+        // (user_id, sort_order) index rejects if the rows are written one by one.
+        store.reorder(owner, listOf(c.uuid, a.uuid, b.uuid))
+
+        // Then
+        assertEquals(listOf("C" to 1, "A" to 2, "B" to 3), store.list(owner).map { it.name to it.sortOrder })
+    }
+
+    @Test
+    fun testReorderIgnoresAnotherUsersContainers() = runTest {
+        // Given
+        val mine = givenContainer("Mine")
+        val theirs = givenContainer("Theirs", userId = stranger)
+
+        // When
+        store.reorder(owner, listOf(theirs.uuid, mine.uuid))
+
+        // Then
+        assertEquals(1, store.find(stranger, theirs.uuid)?.sortOrder)
+        assertEquals(2, store.find(owner, mine.uuid)?.sortOrder)
+    }
+
+    @Test
+    fun testReorderEntriesNumbersThemInTheGivenOrder() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val first = givenResolvedEntry(BARCODE)
+        val second = givenResolvedEntry(OTHER_BARCODE)
+        store.moveEntry(owner, first, box.uuid)
+        store.moveEntry(owner, second, box.uuid)
+
+        // When
+        store.reorderEntries(owner, box.uuid, listOf(second, first))
+
+        // Then
+        assertEquals(1, db.entryRow(second).sortOrder)
+        assertEquals(2, db.entryRow(first).sortOrder)
+    }
+
+    @Test
+    fun testDeleteUnfilesItsEntries() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val entryId = givenResolvedEntry()
+        store.moveEntry(owner, entryId, box.uuid)
+
+        // When
+        val byStranger = store.delete(stranger, box.uuid)
+        val byOwner = store.delete(owner, box.uuid)
+
+        // Then
+        assertFalse(byStranger)
+        assertTrue(byOwner)
+        assertNull(store.find(owner, box.uuid))
+        val entry = assertNotNull(entries.find(owner, entryId), "deleting a box keeps the comics")
+        assertNull(entry.containerId)
+    }
+
+    // ── Moving entries ───────────────────────────────────────────────────────
+
+    @Test
+    fun testMoveEntryIntoABoxFilesItInTheBox() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val entryId = givenResolvedEntry()
+
+        // When
+        val moved = store.moveEntry(owner, entryId, box.uuid)
+
+        // Then
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_BOX, moved?.state)
+        assertEquals(box.id, moved?.containerId)
+        assertEquals("Long Box 1", moved?.containerName)
+        assertEquals("Batman #1", moved?.comicBook?.displayTitle)
+    }
+
+    @Test
+    fun testMoveEntryIntoAStackPutsItInTheStack() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val stack = givenContainer("To Read", ContainerKind.STACK)
+        val entryId = givenResolvedEntry()
+        store.moveEntry(owner, entryId, box.uuid)
+
+        // When
+        val moved = store.moveEntry(owner, entryId, stack.uuid)
+
+        // Then
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, moved?.state)
+        assertEquals(stack.id, moved?.containerId)
+    }
+
+    @Test
+    fun testMoveEntryStillAwaitingLookupKeepsItQueued() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val entryId = givenPendingEntry()
+
+        // When
+        val moved = store.moveEntry(owner, entryId, box.uuid)
+
+        // Then
+        assertEquals(ComicBookCollectionEntryLifecycleState.PENDING, moved?.state)
+        assertEquals(box.id, moved?.containerId)
+        val claimed = entries.claimNextDue(Instant.now().plusSeconds(60), maxNotFoundRetries = 3)
+        assertEquals(entryId, claimed?.entryId, "the scan worker still picks it up")
+    }
+
+    @Test
+    fun testMoveEntryWithFailedLookupKeepsItRetryable() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val entryId = givenPendingEntry()
+        entries.markNotFound(entryId, retryAt = Instant.now())
+
+        // When
+        val moved = store.moveEntry(owner, entryId, box.uuid)
+
+        // Then
+        assertEquals(ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED, moved?.state)
+    }
+
+    @Test
+    fun testMoveEntryIntoAnotherUsersContainerIsRefused() = runTest {
+        // Given
+        val theirs = givenContainer("Theirs", userId = stranger)
+        val entryId = givenResolvedEntry()
+
+        // When
+        val moved = store.moveEntry(owner, entryId, theirs.uuid)
+
+        // Then
+        assertNull(moved)
+        assertNull(entries.find(owner, entryId)?.containerId)
+    }
+
+    @Test
+    fun testMoveAnotherUsersEntryIsRefused() = runTest {
+        // Given
+        val entryId = givenResolvedEntry()
+        val theirBox = givenContainer("Theirs", userId = stranger)
+
+        // When
+        val moved = store.moveEntry(stranger, entryId, theirBox.uuid)
+
+        // Then
+        assertNull(moved)
+        assertNull(entries.find(owner, entryId)?.containerId)
+    }
+
+    @Test
+    fun testRemoveFromContainerReturnsItToTheStack() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val entryId = givenResolvedEntry()
+        store.moveEntry(owner, entryId, box.uuid)
+
+        // When
+        val removed = store.removeFromContainer(owner, entryId)
+
+        // Then
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, removed?.state)
+        assertNull(removed?.containerId)
+        assertNull(removed?.containerName)
+    }
+
+    @Test
+    fun testRemoveFromContainerStillAwaitingLookupKeepsItQueued() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val entryId = givenPendingEntry()
+        store.moveEntry(owner, entryId, box.uuid)
+
+        // When
+        val removed = store.removeFromContainer(owner, entryId)
+
+        // Then
+        assertEquals(ComicBookCollectionEntryLifecycleState.PENDING, removed?.state)
+        assertNull(removed?.containerId)
+    }
+
+    @Test
+    fun testRemoveFromContainerForAnotherUserReturnsNull() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        val entryId = givenResolvedEntry()
+        store.moveEntry(owner, entryId, box.uuid)
+
+        // When
+        val removed = store.removeFromContainer(stranger, entryId)
+
+        // Then
+        assertNull(removed)
+        assertEquals(box.id, entries.find(owner, entryId)?.containerId)
+    }
+
+    private companion object {
+        const val ISSUE_ID = 140_000L
+        const val BARCODE = "761941385480"
+        const val OTHER_BARCODE = "75960609558200111"
+    }
+}

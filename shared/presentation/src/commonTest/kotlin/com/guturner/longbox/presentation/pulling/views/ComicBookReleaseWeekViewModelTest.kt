@@ -4,28 +4,19 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.collecting.entities.ComicBook
-import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
-import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
-import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
-import com.guturner.longbox.domain.common.ComicBookCreatorId
-import com.guturner.longbox.domain.common.ComicBookId
-import com.guturner.longbox.domain.common.ContainerId
-import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
-import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.presentation.Fixtures
+import com.guturner.longbox.presentation.MockComicBookCatalogRepository
+import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -43,47 +34,14 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class ComicBookReleaseWeekViewModelTest {
 
-    /**
-     * Records every week the catalog is asked for. Returns [comicBooks] for any week unless
-     * [comicBooksByWeekStart] has an entry for it; set [releasesError] to make lookups fail, and
-     * add a gate to [gatesByWeekStart] to hold that week's lookup in flight.
-     */
-    private class RecordingComicBookCatalogRepository : ComicBookCatalogRepository {
-        var comicBooks = emptyList<ComicBook>()
-        val comicBooksByWeekStart = mutableMapOf<CalendarDate, List<ComicBook>>()
-        val gatesByWeekStart = mutableMapOf<CalendarDate, CompletableDeferred<Unit>>()
-        val requestedWeeks = mutableListOf<ComicBookReleaseWeek>()
-        var releasesError: ApplicationError? = null
-
-        override suspend fun findComicBookReleasesInRange(from: CalendarDate, to: CalendarDate): Result<List<ComicBook>> {
-            requestedWeeks += ComicBookReleaseWeek(from, to)
-            gatesByWeekStart[from]?.await()
-            releasesError?.let { return Result.Failure(it) }
-            return Result.Success(comicBooksByWeekStart[from] ?: comicBooks)
-        }
-        override suspend fun findComicBookById(id: ComicBookId) = error("not needed")
-        override suspend fun findComicBookCreatorById(id: ComicBookCreatorId) = error("not needed")
-        override suspend fun findStoryArcById(id: StoryArcId) = error("not needed")
-    }
-
-    /** Observable library; tests swap [entries] to simulate scans resolving. */
-    private class ObservableComicBookCollectionRepository : ComicBookCollectionRepository {
-        val entries = MutableStateFlow(emptyList<ComicBookCollectionEntry>())
-        override fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>> = entries
-        override suspend fun refreshComicBookCollection(): Result<Unit> = Result.Success(Unit)
-        override suspend fun queueComicBookScan(barcode: ComicBookBarcode, targetContainerId: ContainerId?): Result<ComicBookCollectionEntry> =
-            Result.Failure(ApplicationError.Unexpected("stub"))
-        override suspend fun removeComicBookCollectionEntry(id: ComicBookCollectionEntryId): Result<Unit> = Result.Success(Unit)
-    }
-
     private val dcComic = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)
     private val imageComic = Fixtures.comicBook(2, Fixtures.imageComicsComicBookPublisher)
     private val dynamiteComic = Fixtures.comicBook(3, Fixtures.dynamiteEntertainmentComicBookPublisher)
 
     private val clock = Clock { CalendarDate(2024, 10, 2) } // a Wednesday: new comic book day
 
-    private val catalogRepository = RecordingComicBookCatalogRepository()
-    private val comicBookCollectionRepository = ObservableComicBookCollectionRepository()
+    private val catalogRepository = MockComicBookCatalogRepository()
+    private val comicBookCollectionRepository = MockComicBookCollectionRepository()
 
     @BeforeTest
     fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
@@ -379,8 +337,8 @@ class ComicBookReleaseWeekViewModelTest {
     fun testOwnedComicBookIdsReflectResolvedCollectionEntries() = runTest {
         // Given: one owned comic, plus a scan the catalog hasn't resolved yet
         comicBookCollectionRepository.entries.value = listOf(
-            entry("e1", dcComic),
-            entry("e2", comicBook = null, state = ComicBookCollectionEntryLifecycleState.PENDING),
+            Fixtures.comicBookCollectionEntry(E1, dcComic),
+            Fixtures.comicBookCollectionEntry(E2, comicBook = null, state = ComicBookCollectionEntryLifecycleState.PENDING),
         )
         val vm = viewModel(listOf(dcComic, dynamiteComic))
 
@@ -394,7 +352,7 @@ class ComicBookReleaseWeekViewModelTest {
     @Test
     fun testOwnedComicBookIdsCountMultipleCopiesOnce() = runTest {
         // Given: Cover A and a variant of the same issue
-        comicBookCollectionRepository.entries.value = listOf(entry("e1", dcComic), entry("e2", dcComic))
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComic), Fixtures.comicBookCollectionEntry(E2, dcComic))
         val vm = viewModel(listOf(dcComic))
 
         // When
@@ -412,7 +370,7 @@ class ComicBookReleaseWeekViewModelTest {
         assertTrue(vm.ownedComicBookIds.value.isEmpty())
 
         // When: the user scans a book from the list at the shop
-        comicBookCollectionRepository.entries.value = listOf(entry("e1", dynamiteComic))
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dynamiteComic))
 
         // Then
         assertEquals(setOf(dynamiteComic.id), vm.ownedComicBookIds.value,
@@ -425,17 +383,7 @@ class ComicBookReleaseWeekViewModelTest {
         val PREVIOUS_WEEK = ComicBookReleaseWeek(CalendarDate(2024, 9, 22), CalendarDate(2024, 9, 28))
         val NEXT_WEEK = ComicBookReleaseWeek(CalendarDate(2024, 10, 6), CalendarDate(2024, 10, 12))
 
-        fun entry(
-            id: String,
-            comicBook: ComicBook?,
-            state: ComicBookCollectionEntryLifecycleState = ComicBookCollectionEntryLifecycleState.IN_STACK,
-        ) = ComicBookCollectionEntry(
-            id = ComicBookCollectionEntryId(id),
-            scannedBarcode = "75960609558200111",
-            state = state,
-            comicBook = comicBook,
-            ownedCoverName = null,
-            addedAtEpochMillis = 0,
-        )
+        val E1 = ComicBookCollectionEntryId("e1")
+        val E2 = ComicBookCollectionEntryId("e2")
     }
 }

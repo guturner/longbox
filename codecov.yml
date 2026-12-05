@@ -18,6 +18,13 @@ ignore:
   - "**/states/**"
   - "server/src/main/kotlin/**/Application.kt"
   - "server/src/main/kotlin/**/common/AppConfig.kt"
+  # Android glue that only runs on a device: Activity/Application lifecycle, CameraX, Android Keystore.
+  # Kover can't measure on-device tests, so no test could ever count here. The testable logic lives
+  # in ComicBarcodeReading.kt, which stays measured.
+  - "androidApp/src/main/kotlin/**/MainActivity.kt"
+  - "androidApp/src/main/kotlin/**/LongboxApplication.kt"
+  - "androidApp/src/main/kotlin/**/CameraBarcodeScanner.kt"
+  - "androidApp/src/main/kotlin/**/Storage.kt"
 
 comment:
   layout: "diff, flags, files"

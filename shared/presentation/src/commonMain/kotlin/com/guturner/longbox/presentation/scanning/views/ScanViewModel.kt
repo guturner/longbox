@@ -51,13 +51,18 @@ class ScanViewModel(
     private var inFlight: String? = null
     /** Codes successfully processed in this scanner session; silently rejected if scanned again. */
     private val sessionCodes = mutableSetOf<String>()
+    /**
+     * Set once the user picks a target, including "no container". Until then the target is chosen
+     * automatically as containers load; after it, container refreshes never override the choice.
+     */
+    private var userChoseContainer = false
 
     init {
         viewModelScope.launch {
             containerRepository.observeContainers().collect { all ->
                 mutableState.update { current ->
                     // On first load: prefer initialContainerId (from navigation), then oldest Stack.
-                    val resolved = if (current.selectedContainerId != null) {
+                    val resolved = if (userChoseContainer || current.selectedContainerId != null) {
                         current.selectedContainerId
                     } else {
                         val preferred = initialContainerId?.takeIf { id -> all.any { it.id == id } }
@@ -72,7 +77,10 @@ class ScanViewModel(
 
     fun setMode(mode: ScanMode) = mutableState.update { it.copy(mode = mode, ownership = null) }
 
-    fun selectContainer(id: ContainerId?) = mutableState.update { it.copy(selectedContainerId = id) }
+    fun selectContainer(id: ContainerId?) {
+        userChoseContainer = true
+        mutableState.update { it.copy(selectedContainerId = id) }
+    }
 
     /** Returns true if the detection was accepted (the UI uses this to vibrate / beep). */
     fun onDetected(mainCode: String, addOn: String?): Boolean {

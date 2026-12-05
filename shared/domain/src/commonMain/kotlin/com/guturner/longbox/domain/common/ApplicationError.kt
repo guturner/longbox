@@ -9,5 +9,7 @@ sealed interface ApplicationError {
     data object Unauthorized : ApplicationError
     data class RateLimited(val retryAfterSeconds: Long?) : ApplicationError
     data object Offline : ApplicationError
+    /** The request will never be accepted as sent (bad name, unknown kind, malformed id). [message] is safe to show the user. */
+    data class InvalidInput(val message: String) : ApplicationError
     data class Unexpected(val message: String) : ApplicationError
 }

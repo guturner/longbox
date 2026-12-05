@@ -1,0 +1,341 @@
+package com.guturner.longbox.server.collecting.clients.metron
+
+import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronArc
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronCreator
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssue
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssueListItem
+import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
+import com.guturner.longbox.server.common.MetronConfig
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.test.runTest
+import java.io.IOException
+import java.util.Base64
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class MetronClientTest {
+
+    private val config = MetronConfig(
+        username = "guy",
+        password = "s3cret",
+        userAgent = "Longbox/1.0 (test)",
+        requestsPerMinute = 100,
+        requestsPerDay = 100,
+    )
+
+    private var clock = 0L
+    private val sleeps = mutableListOf<Long>()
+    private fun limiter(perDay: Int = 100) = MetronRateLimiter(perMinute = 100, perDay = perDay, nowMillis = { clock }, sleep = { sleeps += it; clock += it })
+
+    /** Every request the client sent, in order. */
+    private val requests = mutableListOf<HttpRequestData>()
+    /** What Metron answers; replace per test. Defaults to an empty page. */
+    private var metron: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { ok("""{"count":0,"next":null,"results":[]}""") }
+
+    private fun client(limiter: MetronRateLimiter = limiter()) = MetronClient(
+        config,
+        limiter,
+        HttpClient(MockEngine { request -> requests += request; metron(this, request) }) {
+            expectSuccess = false
+            install(ContentNegotiation) { json(MetronClient.json) }
+        },
+    )
+
+    private fun MockRequestHandleScope.ok(json: String, extraHeaders: Map<String, String> = emptyMap()) = respond(
+        content = json,
+        status = HttpStatusCode.OK,
+        headers = headersOf(*(mapOf(HttpHeaders.ContentType to "application/json") + extraHeaders).map { (k, v) -> k to listOf(v) }.toTypedArray()),
+    )
+
+    private fun MockRequestHandleScope.respondStatus(status: HttpStatusCode, extraHeaders: Map<String, String> = emptyMap()) = respond(
+        content = "",
+        status = status,
+        headers = headersOf(*extraHeaders.map { (k, v) -> k to listOf(v) }.toTypedArray()),
+    )
+
+    private fun page(ids: List<Long>, next: String?) =
+        """{"count":${ids.size},"next":${next?.let { "\"$it\"" } ?: "null"},"results":[${ids.joinToString(",") { listItem(it) }}]}"""
+
+    private fun listItem(id: Long) = """{"id":$id,"number":"$id","series":{"id":9000,"name":"Absolute Batman"}}"""
+
+    // ── Requests ─────────────────────────────────────────────────────────────
+
+    @Test
+    fun testIssuesByUpcSendsAuthenticatedRequest() = runTest {
+        // Given
+        metron = { ok(page(listOf(140_000), next = null)) }
+
+        // When
+        val result = client().issuesByUpc("76194138548000111")
+
+        // Then: the parsed results…
+        val issues = assertIs<Result.Success<List<MetronIssueListItem>>>(result).value
+        assertEquals(listOf(140_000L), issues.map { it.id })
+        assertEquals("Absolute Batman", issues.single().series.name)
+
+        // …from one request, with credentials in the Authorization header and never in the URL
+        val request = requests.single()
+        assertEquals("https://metron.cloud/api/issue/?upc=76194138548000111", request.url.toString())
+        assertEquals("Basic " + Base64.getEncoder().encodeToString("guy:s3cret".toByteArray()), request.headers[HttpHeaders.Authorization])
+        assertEquals("Longbox/1.0 (test)", request.headers[HttpHeaders.UserAgent])
+        assertFalse("s3cret" in request.url.toString())
+    }
+
+    @Test
+    fun testIssueDetailIsParsed() = runTest {
+        // Given
+        metron = {
+            ok(
+                """
+                {"id":140000,"publisher":{"id":2,"name":"DC Comics"},
+                 "series":{"id":9000,"name":"Absolute Batman","sort_name":"Absolute Batman","volume":1,"year_began":2024},
+                 "number":"1","name":["The Zoo, Part One"],"store_date":"2024-10-09","upc":"76194138548000111",
+                 "credits":[{"id":10,"creator":"Scott Snyder","role":[{"id":1,"name":"Writer"}]}],
+                 "some_field_metron_added_later":true}
+                """.trimIndent(),
+            )
+        }
+
+        // When
+        val result = client().issue(140_000)
+
+        // Then: fields Metron adds later are ignored rather than breaking the lookup
+        val issue = assertIs<Result.Success<MetronIssue?>>(result).value
+        assertEquals("Absolute Batman", issue?.series?.name)
+        assertEquals("2024-10-09", issue?.storeDate)
+        assertEquals("Scott Snyder", issue?.credits?.single()?.creator)
+        assertEquals("https://metron.cloud/api/issue/140000/", requests.single().url.toString())
+    }
+
+    @Test
+    fun testMissingIssueIsNullNotAnError() = runTest {
+        // Given
+        metron = { respondStatus(HttpStatusCode.NotFound) }
+
+        // When
+        val result = client().issue(404)
+
+        // Then
+        assertEquals(Result.Success(null), result)
+    }
+
+    @Test
+    fun testCreatorAndArcAreParsed() = runTest {
+        // Given
+        metron = { request ->
+            when {
+                "creator/" in request.url.encodedPath -> ok("""{"id":10,"name":"Scott Snyder","birth":"1976-01-01"}""")
+                else -> ok("""{"id":77,"name":"The Zoo","desc":"Batman's first arc."}""")
+            }
+        }
+
+        // When
+        val creator = client().creator(10)
+        val arc = client().arc(77)
+
+        // Then
+        assertEquals("Scott Snyder", assertIs<Result.Success<MetronCreator?>>(creator).value?.name)
+        assertEquals("1976-01-01", assertIs<Result.Success<MetronCreator?>>(creator).value?.birth)
+        assertEquals("The Zoo", assertIs<Result.Success<MetronArc?>>(arc).value?.name)
+        assertEquals(listOf("/api/creator/10/", "/api/arc/77/"), requests.map { it.url.encodedPath })
+    }
+
+    // ── Pagination ───────────────────────────────────────────────────────────
+
+    @Test
+    fun testReleasesFollowsNextPages() = runTest {
+        // Given: a busy week spread over two pages
+        metron = { request ->
+            if (request.url.parameters["page"] == "2") ok(page(listOf(3, 4), next = null))
+            else ok(page(listOf(1, 2), next = "https://metron.cloud/api/issue/?page=2"))
+        }
+
+        // When
+        val result = client().releases("2024-10-06", "2024-10-12", "DC Comics")
+
+        // Then
+        assertEquals(listOf(1L, 2L, 3L, 4L), assertIs<Result.Success<List<MetronIssueListItem>>>(result).value.map { it.id })
+        val first = requests.first().url
+        assertEquals("2024-10-06", first.parameters["store_date_range_after"])
+        assertEquals("2024-10-12", first.parameters["store_date_range_before"])
+        assertEquals("DC Comics", first.parameters["publisher_name"])
+    }
+
+    @Test
+    fun testReleasesStopsAfterFivePages() = runTest {
+        // Given: an endless chain of pages
+        var served = 0L
+        metron = { served++; ok(page(listOf(served), next = "https://metron.cloud/api/issue/?page=${served + 1}")) }
+
+        // When
+        val result = client().releases("2024-10-06", "2024-10-12", "DC Comics")
+
+        // Then: capped, so one bad response can't spend the whole daily budget
+        assertEquals(5, requests.size)
+        assertEquals(5, assertIs<Result.Success<List<MetronIssueListItem>>>(result).value.size)
+    }
+
+    @Test
+    fun testUpcLookupReadsOnlyOnePage() = runTest {
+        // Given
+        metron = { ok(page(listOf(1), next = "https://metron.cloud/api/issue/?page=2")) }
+
+        // When
+        client().issuesByUpc("76194138548000111")
+
+        // Then
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun testNextLinkToAnotherHostIsNotFollowed() = runTest {
+        // Given: a tampered or compromised response points pagination elsewhere
+        metron = { ok(page(listOf(1), next = "https://evil.example/api/issue/?page=2")) }
+
+        // When
+        val result = client().releases("2024-10-06", "2024-10-12", "DC Comics")
+
+        // Then: our credentials never go to another host (OWASP API10, unsafe consumption of APIs)
+        assertEquals(1, requests.size)
+        assertEquals(listOf(1L), assertIs<Result.Success<List<MetronIssueListItem>>>(result).value.map { it.id })
+    }
+
+    @Test
+    fun testPlainHttpNextLinkIsNotFollowed() = runTest {
+        // Given
+        metron = { ok(page(listOf(1), next = "http://metron.cloud/api/issue/?page=2")) }
+
+        // When
+        client().releases("2024-10-06", "2024-10-12", "DC Comics")
+
+        // Then: Basic auth is never sent unencrypted
+        assertEquals(1, requests.size)
+    }
+
+    // ── Errors ───────────────────────────────────────────────────────────────
+
+    @Test
+    fun testTooManyRequestsHonoursRetryAfter() = runTest {
+        // Given
+        metron = { respondStatus(HttpStatusCode.TooManyRequests, mapOf(HttpHeaders.RetryAfter to "120")) }
+        val client = client()
+
+        // When
+        val result = client.issue(1)
+
+        // Then: reported, and the next request waits it out
+        assertEquals(Result.Failure(ApplicationError.RateLimited(120)), result)
+        metron = { respondStatus(HttpStatusCode.NotFound) }
+        client.issue(1)
+        assertEquals(listOf(120_000L), sleeps)
+    }
+
+    @Test
+    fun testTooManyRequestsWithoutRetryAfterWaitsAMinute() = runTest {
+        // Given
+        metron = { respondStatus(HttpStatusCode.TooManyRequests) }
+
+        // When
+        val result = client().issue(1)
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.RateLimited(60)), result)
+    }
+
+    @Test
+    fun testExhaustedRemainingBudgetBacksOffEvenOnSuccess() = runTest {
+        // Given: Metron says this was the last request until the window resets in 30 s
+        val resetEpochSeconds = System.currentTimeMillis() / 1_000 + 30
+        metron = { respondStatus(HttpStatusCode.NotFound, mapOf("X-RateLimit-Remaining" to "0", "X-RateLimit-Reset" to "$resetEpochSeconds")) }
+        val client = client()
+
+        // When
+        client.issue(1)
+        client.issue(2)
+
+        // Then: the second request waited for the reset instead of earning a 429
+        val waited = sleeps.single()
+        assertTrue(waited in 29_000L..31_000L, "waited $waited ms")
+    }
+
+    @Test
+    fun testRejectedCredentialsAreUnauthorized() = runTest {
+        for (code in listOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden)) {
+            // Given
+            metron = { respondStatus(code) }
+
+            // When
+            val result = client().issue(1)
+
+            // Then
+            assertEquals(Result.Failure(ApplicationError.Unauthorized), result, "HTTP ${code.value}")
+        }
+    }
+
+    @Test
+    fun testServerErrorIsUnexpected() = runTest {
+        // Given
+        metron = { respondStatus(HttpStatusCode.BadGateway) }
+
+        // When
+        val result = client().issuesByUpc("76194138548000111")
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("Metron HTTP 502")), result)
+    }
+
+    @Test
+    fun testNetworkFailureIsOffline() = runTest {
+        // Given: the server's internet connection is down
+        metron = { throw IOException("connection refused") }
+
+        // When
+        val result = client().issue(1)
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.Offline), result)
+    }
+
+    @Test
+    fun testSpentDailyBudgetSendsNothing() = runTest {
+        // Given
+        val client = client(limiter(perDay = 0))
+
+        // When
+        val result = client.issuesByUpc("76194138548000111")
+
+        // Then: refused locally for an hour, without a request
+        assertEquals(Result.Failure(ApplicationError.RateLimited(3_600)), result)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun testFailureMidPaginationReturnsTheFailure() = runTest {
+        // Given: the second page errors
+        metron = { request ->
+            if (request.url.parameters["page"] == "2") respondStatus(HttpStatusCode.ServiceUnavailable)
+            else ok(page(listOf(1), next = "https://metron.cloud/api/issue/?page=2"))
+        }
+
+        // When
+        val result = client().releases("2024-10-06", "2024-10-12", "DC Comics")
+
+        // Then: no half-complete week
+        assertEquals(Result.Failure(ApplicationError.Unexpected("Metron HTTP 503")), result)
+    }
+}

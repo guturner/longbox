@@ -47,6 +47,8 @@ dependencies {
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Real Postgres for the JDBC store tests; they skip themselves when Docker isn't running.
+    testImplementation(libs.testcontainers.postgresql)
 }
 
 // Image is built from server/Dockerfile (see docs/SYNOLOGY.md); `./gradlew :server:buildFatJar` makes the jar.

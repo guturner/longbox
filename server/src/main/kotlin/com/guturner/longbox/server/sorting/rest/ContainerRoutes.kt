@@ -54,7 +54,7 @@ fun Route.containerRoutes(containers: ContainerService) {
                 post {
                     val request = call.receive<CreateContainerRequest>()
                     val kind = ContainerKind.entries.firstOrNull { it.name == request.kind }
-                        ?: return@post call.respondError(ApplicationError.Unexpected("invalid kind"))
+                        ?: return@post call.respondError(ApplicationError.InvalidInput("Unknown container kind."))
                     when (val result = containers.create(call.userId(), request.name, kind, request.clientMutationId)) {
                         is Result.Success -> call.respond(HttpStatusCode.Created, ContainerMapper.asContainerDto(result.value))
                         is Result.Failure -> call.respondError(result.error)
@@ -73,7 +73,7 @@ fun Route.containerRoutes(containers: ContainerService) {
                     val request = call.receive<UpdateContainerLabelRequest>()
                     val logo = request.logo?.let { slug ->
                         ContainerLabelLogo.entries.firstOrNull { it.name == slug }
-                            ?: return@patch call.respondError(ApplicationError.Unexpected("invalid logo slug"))
+                            ?: return@patch call.respondError(ApplicationError.InvalidInput("Unknown label logo."))
                     }
                     val label = logo?.let {
                         ContainerLabel(

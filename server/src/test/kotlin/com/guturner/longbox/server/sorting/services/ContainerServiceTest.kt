@@ -2,131 +2,131 @@ package com.guturner.longbox.server.sorting.services
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
-import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ContainerId
-import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
+import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.server.sorting.events.ContainerEvent
+import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
-import com.guturner.longbox.server.sorting.events.RecordingContainerEventPublisher
 import com.guturner.longbox.server.collecting.events.RecordingEventPublisher
-import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import com.guturner.longbox.server.sorting.events.ContainerEvent
+import com.guturner.longbox.server.sorting.events.RecordingContainerEventPublisher
 import kotlinx.coroutines.test.runTest
 import java.time.Instant
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ContainerServiceTest {
 
     private val userId = UUID.randomUUID()
+    private val otherUserId = UUID.randomUUID()
+    private val now = Instant.parse("2026-12-04T12:00:00Z")
 
-    private class FakeContainerStore : ContainerStore {
-        val containers = mutableMapOf<UUID, Container>()
-        val comicBookCollectionEntries = mutableMapOf<UUID, ComicBookCollectionEntry>()
+    private val store = MockContainerStore()
+    private val entryEvents = RecordingEventPublisher()
+    private val containerEvents = RecordingContainerEventPublisher()
+    private val service = ContainerService(store, entryEvents, containerEvents, now = { now })
 
-        override suspend fun list(userId: UUID): List<Container> = containers.values.toList()
+    private val batmanLabel = ContainerLabel(ContainerLabelLogo.BATMAN, "BATMAN", ContainerLabelTextPosition.ABOVE, showInQr = true)
 
-        override suspend fun find(userId: UUID, containerId: UUID): Container? = containers[containerId]
+    private val Container.uuid: UUID get() = UUID.fromString(id.value)
 
-        override suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container {
-            val c = Container(ContainerId(containerId.toString()), name, kind, 0, Instant.now().toEpochMilli())
-            containers[containerId] = c
-            return c
-        }
+    // ── Listing ──────────────────────────────────────────────────────────────
 
-        override suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container? {
-            val existing = containers[containerId] ?: return null
-            val updated = existing.copy(name = newName)
-            containers[containerId] = updated
-            return updated
-        }
+    @Test
+    fun testListReturnsOnlyCallersContainers() = runTest {
+        // Given
+        store.givenContainer(userId, "Mine")
+        store.givenContainer(otherUserId, "Theirs")
 
-        override suspend fun delete(userId: UUID, containerId: UUID): Boolean =
-            containers.remove(containerId) != null
+        // When
+        val containers = service.list(userId)
 
-        override suspend fun moveEntry(userId: UUID, entryId: UUID, containerId: UUID): ComicBookCollectionEntry? {
-            val container = containers[containerId] ?: return null
-            val entry = comicBookCollectionEntries[entryId] ?: ComicBookCollectionEntry(
-                ComicBookCollectionEntryId(entryId.toString()), "code", ComicBookCollectionEntryLifecycleState.IN_STACK, null, null,
-                Instant.now().toEpochMilli(),
-            )
-            val newState = if (container.kind != ContainerKind.STACK) ComicBookCollectionEntryLifecycleState.IN_BOX else ComicBookCollectionEntryLifecycleState.IN_STACK
-            val updated = entry.copy(
-                state = newState,
-                containerId = ContainerId(containerId.toString()),
-                containerName = container.name,
-            )
-            comicBookCollectionEntries[entryId] = updated
-            return updated
-        }
-
-        override suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>) {}
-
-        override suspend fun reorder(userId: UUID, containerIds: List<UUID>) {
-            containerIds.forEachIndexed { index, id ->
-                containers[id] = containers[id]?.copy(sortOrder = index + 1) ?: return
-            }
-        }
-
-        override suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container? {
-            val existing = containers[containerId] ?: return null
-            val updated = existing.copy(label = label)
-            containers[containerId] = updated
-            return updated
-        }
-
-        override suspend fun removeFromContainer(userId: UUID, entryId: UUID): ComicBookCollectionEntry? {
-            val entry = comicBookCollectionEntries[entryId] ?: ComicBookCollectionEntry(
-                ComicBookCollectionEntryId(entryId.toString()), "code", ComicBookCollectionEntryLifecycleState.IN_STACK, null, null,
-                Instant.now().toEpochMilli(),
-            )
-            val updated = entry.copy(state = ComicBookCollectionEntryLifecycleState.IN_STACK, containerId = null, containerName = null)
-            comicBookCollectionEntries[entryId] = updated
-            return updated
-        }
+        // Then
+        assertEquals(listOf("Mine"), containers.map { it.name })
     }
 
-    private fun buildService(
-        store: FakeContainerStore,
-        entryEvents: RecordingEventPublisher,
-        containerEvents: RecordingContainerEventPublisher,
-    ) = ContainerService(store, entryEvents, containerEvents)
+    // ── Creating ─────────────────────────────────────────────────────────────
 
     @Test
     fun testCreateContainerPublishesCreatedEvent() = runTest {
-        val store = FakeContainerStore()
-        val entryEvents = RecordingEventPublisher()
-        val containerEvents = RecordingContainerEventPublisher()
-        val service = buildService(store, entryEvents, containerEvents)
-
+        // When
         val result = service.create(userId, "My Stack", ContainerKind.STACK)
 
-        assertIs<Result.Success<*>>(result)
+        // Then
+        val container = assertIs<Result.Success<Container>>(result).value
         assertEquals(1, containerEvents.recorded.size)
         val event = assertIs<ContainerEvent.Created>(containerEvents.recorded[0])
+        assertEquals(container.uuid, event.containerId)
         assertEquals("My Stack", event.name)
         assertEquals("STACK", event.kind)
+        assertEquals(now, event.occurredAt)
     }
 
     @Test
+    fun testCreateTrimsName() = runTest {
+        // When
+        val result = service.create(userId, "  Long Box 1  ", ContainerKind.LONG_BOX)
+
+        // Then
+        assertEquals("Long Box 1", assertIs<Result.Success<Container>>(result).value.name)
+    }
+
+    @Test
+    fun testCreateRejectsBlankName() = runTest {
+        // When
+        val result = service.create(userId, "   ", ContainerKind.STACK)
+
+        // Then: rejected before reaching the database
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Names must be 1 to 100 characters.")), result)
+        assertTrue(store.containers.isEmpty())
+        assertTrue(containerEvents.recorded.isEmpty())
+    }
+
+    @Test
+    fun testCreateAcceptsHundredCharacterNameButNotMore() = runTest {
+        // When
+        val atLimit = service.create(userId, "a".repeat(100), ContainerKind.STACK)
+        val overLimit = service.create(userId, "a".repeat(101), ContainerKind.STACK)
+
+        // Then
+        assertIs<Result.Success<Container>>(atLimit)
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Names must be 1 to 100 characters.")), overLimit)
+    }
+
+    @Test
+    fun testCreateDatabaseFailureReturnsError() = runTest {
+        // Given
+        store.writeFailure = IllegalStateException("connection reset")
+
+        // When
+        val result = service.create(userId, "My Stack", ContainerKind.STACK)
+
+        // Then: no Created event for a container that doesn't exist
+        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
+        assertTrue(containerEvents.recorded.isEmpty())
+    }
+
+    // ── Renaming ─────────────────────────────────────────────────────────────
+
+    @Test
     fun testRenameContainerPublishesRenamedEvent() = runTest {
-        val store = FakeContainerStore()
-        val entryEvents = RecordingEventPublisher()
-        val containerEvents = RecordingContainerEventPublisher()
-        val service = buildService(store, entryEvents, containerEvents)
+        // Given
+        val container = store.givenContainer(userId, "Old Name", ContainerKind.SHORT_BOX)
 
-        val created = service.create(userId, "Old Name", ContainerKind.SHORT_BOX)
-        assertIs<Result.Success<*>>(created)
-        containerEvents.recorded.clear()
+        // When
+        val result = service.rename(userId, container.id.value, "  New Name ")
 
-        val containerId = (created as Result.Success).value.id.value
-        val result = service.rename(userId, containerId, "New Name")
-
-        assertIs<Result.Success<*>>(result)
+        // Then
+        assertEquals("New Name", assertIs<Result.Success<Container>>(result).value.name)
         assertEquals(1, containerEvents.recorded.size)
         val event = assertIs<ContainerEvent.Renamed>(containerEvents.recorded[0])
         assertEquals("Old Name", event.oldName)
@@ -134,56 +134,332 @@ class ContainerServiceTest {
     }
 
     @Test
-    fun testDeleteContainerPublishesDeletedEvent() = runTest {
-        val store = FakeContainerStore()
-        val entryEvents = RecordingEventPublisher()
-        val containerEvents = RecordingContainerEventPublisher()
-        val service = buildService(store, entryEvents, containerEvents)
+    fun testRenameRejectsBlankName() = runTest {
+        // Given
+        val container = store.givenContainer(userId, "Old Name")
 
-        val created = service.create(userId, "To Delete", ContainerKind.STACK)
-        assertIs<Result.Success<*>>(created)
-        containerEvents.recorded.clear()
+        // When
+        val result = service.rename(userId, container.id.value, "")
 
-        val containerId = (created as Result.Success).value.id.value
-        val result = service.delete(userId, containerId)
-
-        assertIs<Result.Success<*>>(result)
-        assertEquals(1, containerEvents.recorded.size)
-        assertIs<ContainerEvent.Deleted>(containerEvents.recorded[0])
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Names must be 1 to 100 characters.")), result)
+        assertEquals("Old Name", store.containers.getValue(container.uuid).name)
     }
 
     @Test
-    fun testMoveEntryPublishesMovedToContainerEvent() = runTest {
-        val store = FakeContainerStore()
-        val entryEvents = RecordingEventPublisher()
-        val containerEvents = RecordingContainerEventPublisher()
-        val service = buildService(store, entryEvents, containerEvents)
+    fun testRenameMalformedIdReturnsNotFound() = runTest {
+        // When
+        val result = service.rename(userId, "not-a-uuid", "New Name")
 
-        val created = service.create(userId, "Physical Box", ContainerKind.LONG_BOX)
-        assertIs<Result.Success<*>>(created)
-        val containerId = (created as Result.Success).value.id.value
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
+    }
 
-        val entryId = UUID.randomUUID().toString()
-        val result = service.moveComicBookCollectionEntry(userId, entryId, containerId)
+    @Test
+    fun testRenameCannotTouchAnotherUsersContainer() = runTest {
+        // Given
+        val theirs = store.givenContainer(otherUserId, "Theirs")
 
+        // When
+        val result = service.rename(userId, theirs.id.value, "Mine now")
+
+        // Then: indistinguishable from a missing container, and unchanged for its owner
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
+        assertEquals("Theirs", store.containers.getValue(theirs.uuid).name)
+        assertTrue(containerEvents.recorded.isEmpty())
+    }
+
+    @Test
+    fun testRenameDatabaseFailureReturnsError() = runTest {
+        // Given
+        val container = store.givenContainer(userId, "Old Name")
+        store.writeFailure = IllegalStateException("connection reset")
+
+        // When
+        val result = service.rename(userId, container.id.value, "New Name")
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
+        assertTrue(containerEvents.recorded.isEmpty())
+    }
+
+    // ── Reordering ───────────────────────────────────────────────────────────
+
+    @Test
+    fun testReorderContainers() = runTest {
+        // Given
+        val a = store.givenContainer(userId, "A")
+        val b = store.givenContainer(userId, "B")
+
+        // When
+        val result = service.reorderContainers(userId, listOf(b.id.value, a.id.value))
+
+        // Then: 1-based, in the order given
+        assertIs<Result.Success<Unit>>(result)
+        assertEquals(1, store.containers.getValue(b.uuid).sortOrder)
+        assertEquals(2, store.containers.getValue(a.uuid).sortOrder)
+    }
+
+    @Test
+    fun testReorderContainersRejectsMalformedIdWithoutReordering() = runTest {
+        // Given
+        val a = store.givenContainer(userId, "A")
+
+        // When
+        val result = service.reorderContainers(userId, listOf(a.id.value, "not-a-uuid"))
+
+        // Then: all or nothing — a partial order would scramble the shelf
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists.")), result)
+        assertTrue(store.reorders.isEmpty())
+    }
+
+    @Test
+    fun testReorderContainersDatabaseFailureReturnsError() = runTest {
+        // Given
+        store.writeFailure = IllegalStateException("connection reset")
+
+        // When
+        val result = service.reorderContainers(userId, listOf(UUID.randomUUID().toString()))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
+    }
+
+    @Test
+    fun testReorderEntries() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+        val first = UUID.randomUUID()
+        val second = UUID.randomUUID()
+
+        // When
+        val result = service.reorderEntries(userId, box.id.value, listOf(second.toString(), first.toString()))
+
+        // Then
+        assertIs<Result.Success<Unit>>(result)
+        assertEquals(listOf<Pair<UUID?, List<UUID>>>(box.uuid to listOf(second, first)), store.entryReorders)
+    }
+
+    @Test
+    fun testReorderEntriesMalformedContainerIdReturnsNotFound() = runTest {
+        // When
+        val result = service.reorderEntries(userId, "not-a-uuid", listOf(UUID.randomUUID().toString()))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
+        assertTrue(store.entryReorders.isEmpty())
+    }
+
+    @Test
+    fun testReorderEntriesRejectsMalformedEntryIdWithoutReordering() = runTest {
+        // When
+        val result = service.reorderEntries(userId, UUID.randomUUID().toString(), listOf(UUID.randomUUID().toString(), "not-a-uuid"))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("One of those comics no longer exists.")), result)
+        assertTrue(store.entryReorders.isEmpty())
+    }
+
+    @Test
+    fun testReorderEntriesDatabaseFailureReturnsError() = runTest {
+        // Given
+        store.writeFailure = IllegalStateException("connection reset")
+
+        // When
+        val result = service.reorderEntries(userId, UUID.randomUUID().toString(), emptyList())
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
+    }
+
+    // ── Labels ───────────────────────────────────────────────────────────────
+
+    @Test
+    fun testUpdateLabel() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+
+        // When
+        val result = service.updateLabel(userId, box.id.value, batmanLabel)
+
+        // Then
+        assertEquals(batmanLabel, assertIs<Result.Success<Container>>(result).value.label)
+    }
+
+    @Test
+    fun testClearLabel() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX, label = batmanLabel)
+
+        // When
+        val result = service.updateLabel(userId, box.id.value, null)
+
+        // Then
+        assertNull(assertIs<Result.Success<Container>>(result).value.label)
+    }
+
+    @Test
+    fun testUpdateLabelOnMissingOrMalformedIdReturnsNotFound() = runTest {
+        // Given
+        val theirs = store.givenContainer(otherUserId, "Theirs")
+
+        // When / Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), service.updateLabel(userId, "not-a-uuid", batmanLabel))
+        assertEquals(Result.Failure(ApplicationError.NotFound), service.updateLabel(userId, theirs.id.value, batmanLabel))
+        assertNull(store.containers.getValue(theirs.uuid).label)
+    }
+
+    @Test
+    fun testUpdateLabelDatabaseFailureReturnsError() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Box")
+        store.writeFailure = IllegalStateException("connection reset")
+
+        // When
+        val result = service.updateLabel(userId, box.id.value, batmanLabel)
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
+    }
+
+    // ── Deleting ─────────────────────────────────────────────────────────────
+
+    @Test
+    fun testDeleteContainerPublishesDeletedEvent() = runTest {
+        // Given
+        val container = store.givenContainer(userId, "To Delete")
+
+        // When
+        val result = service.delete(userId, container.id.value)
+
+        // Then
         assertIs<Result.Success<*>>(result)
+        assertTrue(store.containers.isEmpty())
+        assertEquals(1, containerEvents.recorded.size)
+        val event = assertIs<ContainerEvent.Deleted>(containerEvents.recorded[0])
+        assertEquals(container.uuid, event.containerId)
+    }
+
+    @Test
+    fun testDeleteMalformedIdReturnsNotFound() = runTest {
+        // When
+        val result = service.delete(userId, "not-a-uuid")
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
+    }
+
+    @Test
+    fun testDeleteCannotRemoveAnotherUsersContainer() = runTest {
+        // Given
+        val theirs = store.givenContainer(otherUserId, "Theirs")
+
+        // When
+        val result = service.delete(userId, theirs.id.value)
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
+        assertTrue(theirs.uuid in store.containers)
+        assertTrue(containerEvents.recorded.isEmpty())
+    }
+
+    // ── Moving comics ────────────────────────────────────────────────────────
+
+    @Test
+    fun testMoveEntryPublishesMovedToContainerEvent() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Physical Box", ContainerKind.LONG_BOX)
+        val entryId = UUID.randomUUID()
+
+        // When
+        val result = service.moveComicBookCollectionEntry(userId, entryId.toString(), box.id.value)
+
+        // Then: filed in the box
+        val entry = assertIs<Result.Success<ComicBookCollectionEntry>>(result).value
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_BOX, entry.state)
+        assertEquals(ContainerId(box.id.value), entry.containerId)
         assertEquals(1, entryEvents.recorded.size)
         val event = assertIs<ComicBookCollectionEntryEvent.MovedToContainer>(entryEvents.recorded[0])
-        assertEquals(UUID.fromString(containerId), event.containerId)
+        assertEquals(entryId, event.entryId)
+        assertEquals(box.uuid, event.containerId)
+        assertEquals("LONG_BOX", event.containerKind, "The container's kind, not the entry's state")
+    }
+
+    @Test
+    fun testMoveEntryIntoStackKeepsItInStack() = runTest {
+        // Given
+        val stack = store.givenContainer(userId, "To Read", ContainerKind.STACK)
+
+        // When
+        val result = service.moveComicBookCollectionEntry(userId, UUID.randomUUID().toString(), stack.id.value)
+
+        // Then
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, assertIs<Result.Success<ComicBookCollectionEntry>>(result).value.state)
+        assertEquals("STACK", assertIs<ComicBookCollectionEntryEvent.MovedToContainer>(entryEvents.recorded.single()).containerKind)
+    }
+
+    @Test
+    fun testMoveEntryWithMalformedIdsReturnsNotFound() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+
+        // When / Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), service.moveComicBookCollectionEntry(userId, "not-a-uuid", box.id.value))
+        assertEquals(Result.Failure(ApplicationError.NotFound), service.moveComicBookCollectionEntry(userId, UUID.randomUUID().toString(), "not-a-uuid"))
+        assertTrue(store.moves.isEmpty())
+        assertTrue(entryEvents.recorded.isEmpty())
+    }
+
+    @Test
+    fun testMoveEntryIntoAnotherUsersContainerReturnsNotFound() = runTest {
+        // Given
+        val theirs = store.givenContainer(otherUserId, "Theirs", ContainerKind.LONG_BOX)
+
+        // When
+        val result = service.moveComicBookCollectionEntry(userId, UUID.randomUUID().toString(), theirs.id.value)
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
+        assertTrue(entryEvents.recorded.isEmpty())
     }
 
     @Test
     fun testRemoveFromContainerPublishesRemovedFromContainerEvent() = runTest {
-        val store = FakeContainerStore()
-        val entryEvents = RecordingEventPublisher()
-        val containerEvents = RecordingContainerEventPublisher()
-        val service = buildService(store, entryEvents, containerEvents)
+        // Given
+        val entryId = UUID.randomUUID()
 
-        val entryId = UUID.randomUUID().toString()
-        val result = service.removeComicBookCollectionEntryFromContainer(userId, entryId)
+        // When
+        val result = service.removeComicBookCollectionEntryFromContainer(userId, entryId.toString())
 
-        assertIs<Result.Success<*>>(result)
+        // Then: back in the unsorted stack
+        val entry = assertIs<Result.Success<ComicBookCollectionEntry>>(result).value
+        assertNull(entry.containerId)
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, entry.state)
         assertEquals(1, entryEvents.recorded.size)
-        assertIs<ComicBookCollectionEntryEvent.RemovedFromContainer>(entryEvents.recorded[0])
+        val event = assertIs<ComicBookCollectionEntryEvent.RemovedFromContainer>(entryEvents.recorded[0])
+        assertEquals(entryId, event.entryId)
+    }
+
+    @Test
+    fun testRemoveFromContainerMalformedIdReturnsNotFound() = runTest {
+        // When
+        val result = service.removeComicBookCollectionEntryFromContainer(userId, "not-a-uuid")
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
+        assertTrue(entryEvents.recorded.isEmpty())
+    }
+
+    @Test
+    fun testRemoveUnknownEntryFromContainerReturnsNotFound() = runTest {
+        // Given
+        store.createMissingEntries = false
+
+        // When
+        val result = service.removeComicBookCollectionEntryFromContainer(userId, UUID.randomUUID().toString())
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
+        assertTrue(entryEvents.recorded.isEmpty())
     }
 }

@@ -159,8 +159,17 @@ class JdbcCollectionStore(
     }
 
     override suspend fun markResolved(entryId: UUID, issueId: Long, ownedCoverName: String?) = db.transaction {
+        // Filed by where it already sits: scanning straight into a box assigns the box before the lookup.
         prepare(
-            "update collection_entry set status = 'IN_STACK', issue_id = ?, owned_cover_name = ?, attempts = attempts + 1 where id = ?",
+            """
+            update collection_entry e
+            set status = case
+                    when exists (select 1 from container c where c.id = e.container_id and c.kind <> 'STACK') then 'IN_BOX'
+                    else 'IN_STACK'
+                end,
+                issue_id = ?, owned_cover_name = ?, attempts = attempts + 1
+            where e.id = ?
+            """.trimIndent(),
             issueId, ownedCoverName, entryId,
         ).update(); Unit
     }
