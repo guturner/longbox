@@ -32,7 +32,10 @@ const val ACCESS_COOKIE = "lb_access"
 const val REFRESH_COOKIE = "lb_refresh"
 val AUTH_RATE_LIMIT = RateLimitName("auth")
 
-fun Route.authRoutes(tokens: TokenService, users: AuthStore) {
+fun Route.authRoutes(
+    tokens: TokenService,
+    users: AuthStore,
+) {
     route("$API_V1/auth") {
         rateLimit(AUTH_RATE_LIMIT) {
             post("google") {
@@ -80,7 +83,10 @@ fun Route.authRoutes(tokens: TokenService, users: AuthStore) {
     }
 }
 
-private suspend fun ApplicationCall.respondTokens(tokens: IssuedTokens, asCookies: Boolean) {
+private suspend fun ApplicationCall.respondTokens(
+    tokens: IssuedTokens,
+    asCookies: Boolean,
+) {
     if (asCookies) {
         // OWASP Session Management: Secure + HttpOnly + SameSite=Strict, narrowest useful Path.
         response.cookies.append(authCookie(ACCESS_COOKIE, tokens.accessToken, tokens.accessExpiresInSeconds, "/api"))
@@ -96,7 +102,12 @@ private fun ApplicationCall.clearAuthCookies() {
     response.cookies.append(authCookie(REFRESH_COOKIE, "", 0, "$API_V1/auth"))
 }
 
-private fun authCookie(name: String, value: String, maxAgeSeconds: Long, path: String) = Cookie(
+private fun authCookie(
+    name: String,
+    value: String,
+    maxAgeSeconds: Long,
+    path: String,
+) = Cookie(
     name = name,
     value = value,
     maxAge = maxAgeSeconds.toInt(),

@@ -386,8 +386,11 @@ class OfflineFirstContainerRepositoryTest {
     private suspend fun InMemoryKeyValueStore.pending() =
         read(LocalStoreKeys.PENDING_SHELF_LAYOUT)?.let { json.decodeFromString(PendingShelfLayout.serializer(), it) }
 
-    private fun container(id: String, sortOrder: Int, createdAt: Long) =
-        ContainerDto(id = id, name = id.uppercase(), kind = "LONG_BOX", entryCount = 0, createdAtEpochMillis = createdAt, sortOrder = sortOrder)
+    private fun container(
+        id: String,
+        sortOrder: Int,
+        createdAt: Long,
+    ) = ContainerDto(id = id, name = id.uppercase(), kind = "LONG_BOX", entryCount = 0, createdAtEpochMillis = createdAt, sortOrder = sortOrder)
 
     private suspend fun MockRequestHandleScope.server(request: HttpRequestData): HttpResponseData {
         check(online) { "unreachable" }

@@ -23,13 +23,32 @@ import java.util.UUID
 
 interface ContainerStore {
     suspend fun list(userId: UUID): List<Container>
-    suspend fun find(userId: UUID, containerId: UUID): Container?
-    suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container
-    suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container?
-    suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container?
+    suspend fun find(
+        userId: UUID,
+        containerId: UUID,
+    ): Container?
+    suspend fun insert(
+        userId: UUID,
+        containerId: UUID,
+        name: String,
+        kind: ContainerKind,
+    ): Container
+    suspend fun rename(
+        userId: UUID,
+        containerId: UUID,
+        newName: String,
+    ): Container?
+    suspend fun updateLabel(
+        userId: UUID,
+        containerId: UUID,
+        label: ContainerLabel?,
+    ): Container?
 
     /** Puts the given containers in shelf slots 1..n, in the order given (see [updateLayout]). */
-    suspend fun reorder(userId: UUID, containerIds: List<UUID>)
+    suspend fun reorder(
+        userId: UUID,
+        containerIds: List<UUID>,
+    )
 
     /**
      * Saves the shelf layout ([slots]: index i is slot i, null is empty) as each container's
@@ -37,22 +56,42 @@ interface ContainerStore {
      * [onlyIfUnarranged], nothing changes unless the shelves are still in creation order.
      * Returns the user's containers as they now stand.
      */
-    suspend fun updateLayout(userId: UUID, slots: List<UUID?>, onlyIfUnarranged: Boolean = false): List<Container>
+    suspend fun updateLayout(
+        userId: UUID,
+        slots: List<UUID?>,
+        onlyIfUnarranged: Boolean = false,
+    ): List<Container>
 
     /** Reassigns entry sort_order within a container based on caller-supplied order (1-based). */
-    suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>)
-    suspend fun delete(userId: UUID, containerId: UUID): Boolean
-    suspend fun moveEntry(userId: UUID, entryId: UUID, containerId: UUID): ComicBookCollectionEntry?
-    suspend fun removeFromContainer(userId: UUID, entryId: UUID): ComicBookCollectionEntry?
+    suspend fun reorderEntries(
+        userId: UUID,
+        containerId: UUID?,
+        entryIds: List<UUID>,
+    )
+    suspend fun delete(
+        userId: UUID,
+        containerId: UUID,
+    ): Boolean
+    suspend fun moveEntry(
+        userId: UUID,
+        entryId: UUID,
+        containerId: UUID,
+    ): ComicBookCollectionEntry?
+    suspend fun removeFromContainer(
+        userId: UUID,
+        entryId: UUID,
+    ): ComicBookCollectionEntry?
 }
 
-class JdbcContainerStore(private val db: Database, private val json: Json = Json { ignoreUnknownKeys = true }) : ContainerStore {
+class JdbcContainerStore(
+    private val db: Database,
+    private val json: Json = Json { ignoreUnknownKeys = true },
+) : ContainerStore {
 
     override suspend fun list(userId: UUID): List<Container> = db.transaction { listContainers(userId) }
 
-    private fun Connection.listContainers(userId: UUID): List<Container> =
-        prepare(
-            """
+    private fun Connection.listContainers(userId: UUID): List<Container> = prepare(
+        """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                    c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
             from container c
@@ -61,11 +100,14 @@ class JdbcContainerStore(private val db: Database, private val json: Json = Json
             group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
                      c.label_text_position, c.label_show_in_qr
             order by c.sort_order, c.created_at
-            """.trimIndent(),
-            userId,
-        ).queryList(::asContainer)
+        """.trimIndent(),
+        userId,
+    ).queryList(::asContainer)
 
-    override suspend fun find(userId: UUID, containerId: UUID): Container? = db.transaction {
+    override suspend fun find(
+        userId: UUID,
+        containerId: UUID,
+    ): Container? = db.transaction {
         prepare(
             """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
@@ -81,7 +123,12 @@ class JdbcContainerStore(private val db: Database, private val json: Json = Json
         ).querySingle(::asContainer)
     }
 
-    override suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container = db.transaction {
+    override suspend fun insert(
+        userId: UUID,
+        containerId: UUID,
+        name: String,
+        kind: ContainerKind,
+    ): Container = db.transaction {
         // sort_order is the 1-based shelf slot, so a new container takes the first empty slot.
         // There are at most n containers, so one of slots 1..n+1 is always free.
         val nextOrder = prepare(
@@ -110,7 +157,11 @@ class JdbcContainerStore(private val db: Database, private val json: Json = Json
         )
     }
 
-    override suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container? = db.transaction {
+    override suspend fun rename(
+        userId: UUID,
+        containerId: UUID,
+        newName: String,
+    ): Container? = db.transaction {
         val updated = prepare(
             "update container set name = ? where id = ? and user_id = ?",
             newName,
@@ -131,7 +182,11 @@ class JdbcContainerStore(private val db: Database, private val json: Json = Json
         ).querySingle(::asContainer)
     }
 
-    override suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container? = db.transaction {
+    override suspend fun updateLabel(
+        userId: UUID,
+        containerId: UUID,
+        label: ContainerLabel?,
+    ): Container? = db.transaction {
         val updated = prepare(
             "update container set label_logo = ?, label_text = ?, label_text_position = ?, label_show_in_qr = ? where id = ? and user_id = ?",
             label?.logo?.name,
@@ -157,11 +212,18 @@ class JdbcContainerStore(private val db: Database, private val json: Json = Json
 
     // The listed containers fill slots 1..n in order; with gaps now meaning empty shelf slots,
     // containers left out are placed like any other layout save rather than left to collide.
-    override suspend fun reorder(userId: UUID, containerIds: List<UUID>) {
+    override suspend fun reorder(
+        userId: UUID,
+        containerIds: List<UUID>,
+    ) {
         updateLayout(userId, containerIds)
     }
 
-    override suspend fun updateLayout(userId: UUID, slots: List<UUID?>, onlyIfUnarranged: Boolean): List<Container> = db.transaction {
+    override suspend fun updateLayout(
+        userId: UUID,
+        slots: List<UUID?>,
+        onlyIfUnarranged: Boolean,
+    ): List<Container> = db.transaction {
         // Locked in creation order: the order isInCreationOrder checks, and the tie-break for assign.
         val current = prepare(
             "select id, sort_order from container where user_id = ? order by created_at, id for update",
@@ -182,7 +244,11 @@ class JdbcContainerStore(private val db: Database, private val json: Json = Json
         listContainers(userId)
     }
 
-    override suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>) = db.transaction {
+    override suspend fun reorderEntries(
+        userId: UUID,
+        containerId: UUID?,
+        entryIds: List<UUID>,
+    ) = db.transaction {
         entryIds.forEachIndexed { index, id ->
             prepare(
                 "update collection_entry set sort_order = ? where id = ? and user_id = ?",
@@ -193,11 +259,18 @@ class JdbcContainerStore(private val db: Database, private val json: Json = Json
         }
     }
 
-    override suspend fun delete(userId: UUID, containerId: UUID): Boolean = db.transaction {
+    override suspend fun delete(
+        userId: UUID,
+        containerId: UUID,
+    ): Boolean = db.transaction {
         prepare("delete from container where id = ? and user_id = ?", containerId, userId).update() == 1
     }
 
-    override suspend fun moveEntry(userId: UUID, entryId: UUID, containerId: UUID): ComicBookCollectionEntry? = db.transaction {
+    override suspend fun moveEntry(
+        userId: UUID,
+        entryId: UUID,
+        containerId: UUID,
+    ): ComicBookCollectionEntry? = db.transaction {
         // Check ownership of both entry and container before mutating.
         val containerUserId = prepare("select user_id from container where id = ?", containerId)
             .querySingle { it.getObject("user_id", UUID::class.java) }
@@ -236,7 +309,10 @@ class JdbcContainerStore(private val db: Database, private val json: Json = Json
         ).querySingle { asComicBookCollectionEntry(json, it) }
     }
 
-    override suspend fun removeFromContainer(userId: UUID, entryId: UUID): ComicBookCollectionEntry? = db.transaction {
+    override suspend fun removeFromContainer(
+        userId: UUID,
+        entryId: UUID,
+    ): ComicBookCollectionEntry? = db.transaction {
         val updated = prepare(
             """
             update collection_entry

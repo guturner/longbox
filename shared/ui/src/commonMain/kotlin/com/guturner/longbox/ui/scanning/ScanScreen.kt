@@ -44,7 +44,11 @@ import com.guturner.longbox.ui.ScannerContent
 /** Camera scanning with ADD (boxes, weekly pull) and CHECK ("do I own this?" in a shop) modes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScanScreen(viewModel: ScanViewModel, scanner: ScannerContent, onClose: () -> Unit) {
+fun ScanScreen(
+    viewModel: ScanViewModel,
+    scanner: ScannerContent,
+    onClose: () -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
@@ -119,7 +123,10 @@ private fun ContainerPicker(
 }
 
 @Composable
-private fun ModeToggle(mode: ScanMode, onMode: (ScanMode) -> Unit) {
+private fun ModeToggle(
+    mode: ScanMode,
+    onMode: (ScanMode) -> Unit,
+) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = mode == ScanMode.ADD, onClick = { onMode(ScanMode.ADD) }, label = { Text("Add to library") })
         FilterChip(selected = mode == ScanMode.CHECK, onClick = { onMode(ScanMode.CHECK) }, label = { Text("Do I own this?") })
@@ -127,7 +134,10 @@ private fun ModeToggle(mode: ScanMode, onMode: (ScanMode) -> Unit) {
 }
 
 @Composable
-fun OwnershipResult(card: OwnershipCard, onAdd: () -> Unit) {
+fun OwnershipResult(
+    card: OwnershipCard,
+    onAdd: () -> Unit,
+) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = if (card.owned) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
@@ -145,7 +155,12 @@ fun OwnershipResult(card: OwnershipCard, onAdd: () -> Unit) {
 }
 
 @Composable
-private fun DuplicateDialog(dup: DuplicateScan, onConfirm: () -> Unit, onMove: () -> Unit, onDismiss: () -> Unit) {
+private fun DuplicateDialog(
+    dup: DuplicateScan,
+    onConfirm: () -> Unit,
+    onMove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Already in your library") },
@@ -179,7 +194,10 @@ private fun DuplicateDialog(dup: DuplicateScan, onConfirm: () -> Unit, onMove: (
  * Same two modes as the camera.
  */
 @Composable
-fun ManualEntryDialog(viewModel: ScanViewModel, onDismiss: () -> Unit) {
+fun ManualEntryDialog(
+    viewModel: ScanViewModel,
+    onDismiss: () -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var upc by remember { mutableStateOf("") }
     var addOn by remember { mutableStateOf("") }

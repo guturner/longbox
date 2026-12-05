@@ -47,8 +47,7 @@ class TestSessions {
     private val authConfig = AuthConfig(googleClientIds = listOf("android-client"), allowedEmails = listOf("guy@example.com", "friend@example.com"))
     val tokens = TokenService(authStore, google, authConfig)
 
-    suspend fun signIn(googleToken: String = OWNER_GOOGLE_TOKEN): SignInResult.Success =
-        tokens.signInWithGoogle(googleToken) as SignInResult.Success
+    suspend fun signIn(googleToken: String = OWNER_GOOGLE_TOKEN): SignInResult.Success = tokens.signInWithGoogle(googleToken) as SignInResult.Success
 
     companion object {
         const val OWNER_GOOGLE_TOKEN = "google-id-token-owner"
@@ -60,7 +59,10 @@ class TestSessions {
 }
 
 /** Mirrors the HTTP setup in Application.module (JSON, error pages, security), then installs [routes]. */
-fun ApplicationTestBuilder.longboxApi(tokens: TokenService, routes: Route.() -> Unit) {
+fun ApplicationTestBuilder.longboxApi(
+    tokens: TokenService,
+    routes: Route.() -> Unit,
+) {
     application {
         install(ServerContentNegotiation) { json(apiJson) }
         install(StatusPages) {

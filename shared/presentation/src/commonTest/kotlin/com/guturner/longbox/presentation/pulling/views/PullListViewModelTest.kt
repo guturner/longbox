@@ -71,8 +71,7 @@ class PullListViewModelTest {
         return vm
     }
 
-    private fun PullListViewModel.readyComicBooks(): List<ComicBook> =
-        assertIs<Loadable.Ready<List<ComicBook>>>(state.value.comicBooks).value
+    private fun PullListViewModel.readyComicBooks(): List<ComicBook> = assertIs<Loadable.Ready<List<ComicBook>>>(state.value.comicBooks).value
 
     @Test
     fun testInitLoadsWeekContainingToday() = runTest {

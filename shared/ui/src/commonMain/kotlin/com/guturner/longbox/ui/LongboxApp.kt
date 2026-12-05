@@ -72,7 +72,10 @@ import kotlinx.serialization.Serializable
 
 @Serializable internal data object PullListRoute
 
-@Serializable internal data class ScanRoute(val check: Boolean, val containerId: String? = null)
+@Serializable internal data class ScanRoute(
+    val check: Boolean,
+    val containerId: String? = null,
+)
 
 @Serializable internal data object ContainersRoute
 
@@ -343,7 +346,10 @@ private fun HelpScreen(onGoBack: () -> Unit) {
 }
 
 @Composable
-private fun HelpSection(title: String, body: String) {
+private fun HelpSection(
+    title: String,
+    body: String,
+) {
     Column(Modifier.padding(vertical = 10.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         Text(

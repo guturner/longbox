@@ -19,7 +19,10 @@ class MockComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> 
     override fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>> = entries
     override suspend fun refreshComicBookCollection(): Result<Unit> = Result.Success(Unit)
 
-    override suspend fun queueComicBookScan(barcode: ComicBookBarcode, targetContainerId: ContainerId?): Result<ComicBookCollectionEntry> {
+    override suspend fun queueComicBookScan(
+        barcode: ComicBookBarcode,
+        targetContainerId: ContainerId?,
+    ): Result<ComicBookCollectionEntry> {
         scanned += barcode
 
         val entry = ComicBookCollectionEntry(

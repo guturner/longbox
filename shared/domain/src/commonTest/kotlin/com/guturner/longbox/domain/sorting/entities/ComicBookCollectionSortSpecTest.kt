@@ -25,8 +25,7 @@ class ComicBookCollectionSortSpecTest {
     private fun spec(vararg levels: Pair<ComicBookCollectionSortField, Boolean>) =
         ComicBookCollectionSortSpec(levels.map { (field, ascending) -> ComicBookCollectionSortLevel(field, ascending) })
 
-    private fun List<ComicBookCollectionEntry>.sortedBy(spec: ComicBookCollectionSortSpec) =
-        sortedWith(spec.comparator()!!).map { it.id.value }
+    private fun List<ComicBookCollectionEntry>.sortedBy(spec: ComicBookCollectionSortSpec) = sortedWith(spec.comparator()!!).map { it.id.value }
 
     @Test
     fun testEmptySpecHasNoComparator() {

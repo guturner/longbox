@@ -24,4 +24,8 @@ data class ComicBookDto(
 )
 
 @Serializable
-data class ReleasesResponse(val from: String, val to: String, val comics: List<ComicBookDto>)
+data class ReleasesResponse(
+    val from: String,
+    val to: String,
+    val comics: List<ComicBookDto>,
+)

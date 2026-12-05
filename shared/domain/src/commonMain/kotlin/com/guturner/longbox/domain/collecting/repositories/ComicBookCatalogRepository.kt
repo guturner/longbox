@@ -14,5 +14,8 @@ interface ComicBookCatalogRepository {
     suspend fun findComicBookById(id: ComicBookId): Result<ComicBook>
     suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator>
     suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc>
-    suspend fun findComicBookReleasesInRange(from: CalendarDate, to: CalendarDate): Result<List<ComicBook>>
+    suspend fun findComicBookReleasesInRange(
+        from: CalendarDate,
+        to: CalendarDate,
+    ): Result<List<ComicBook>>
 }

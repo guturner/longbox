@@ -39,14 +39,22 @@ const val COVER_ASPECT = 0.66f
  * [gridMinDp] is the adaptive-grid minimum column width; [listWidthDp] is the fixed
  * image width in list layouts (New Releases, Pull List).
  */
-internal enum class CoverSize(val gridMinDp: Int, val listWidthDp: Int, val label: String) {
+internal enum class CoverSize(
+    val gridMinDp: Int,
+    val listWidthDp: Int,
+    val label: String,
+) {
     SMALL(132, 48, "Small"),
     MEDIUM(160, 72, "Medium"),
     LARGE(300, 128, "Large"),
 }
 
 @Composable
-fun CoverImage(url: String?, contentDescription: String, modifier: Modifier = Modifier) {
+fun CoverImage(
+    url: String?,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
     val platform = LocalPlatform.current
     Box(
         modifier
@@ -69,7 +77,12 @@ fun CoverImage(url: String?, contentDescription: String, modifier: Modifier = Mo
 }
 
 @Composable
-fun PendingCover(label: String, colorKey: Int = 0, spinning: Boolean = true, modifier: Modifier = Modifier) {
+fun PendingCover(
+    label: String,
+    colorKey: Int = 0,
+    spinning: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
     val accent = rainbowFor(colorKey)
     Box(
         modifier
@@ -85,7 +98,10 @@ fun PendingCover(label: String, colorKey: Int = 0, spinning: Boolean = true, mod
 }
 
 @Composable
-fun CenteredMessage(text: String, modifier: Modifier = Modifier) {
+fun CenteredMessage(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Text(text, textAlign = TextAlign.Center)
     }
@@ -108,7 +124,10 @@ fun HomeIconButton(onClick: () -> Unit) {
  * Place below any TopAppBar for the consistent 80s Digital Collector header accent.
  */
 @Composable
-fun RainbowStripe(height: Dp = 6.dp, modifier: Modifier = Modifier) {
+fun RainbowStripe(
+    height: Dp = 6.dp,
+    modifier: Modifier = Modifier,
+) {
     Row(modifier.fillMaxWidth().height(height)) {
         LongboxRainbow.forEach { color ->
             Box(Modifier.weight(1f).fillMaxSize().background(color))

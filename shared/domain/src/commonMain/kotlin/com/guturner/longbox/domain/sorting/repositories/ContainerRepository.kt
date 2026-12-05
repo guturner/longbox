@@ -12,9 +12,19 @@ import kotlinx.coroutines.flow.Flow
 interface ContainerRepository {
     fun observeContainers(): Flow<List<Container>>
     suspend fun refreshContainers(): Result<Unit>
-    suspend fun createContainer(name: String, kind: ContainerKind, clientMutationId: String? = null): Result<Container>
-    suspend fun renameContainer(id: ContainerId, newName: String): Result<Container>
-    suspend fun updateContainerLabel(id: ContainerId, label: ContainerLabel?): Result<Container>
+    suspend fun createContainer(
+        name: String,
+        kind: ContainerKind,
+        clientMutationId: String? = null,
+    ): Result<Container>
+    suspend fun renameContainer(
+        id: ContainerId,
+        newName: String,
+    ): Result<Container>
+    suspend fun updateContainerLabel(
+        id: ContainerId,
+        label: ContainerLabel?,
+    ): Result<Container>
     suspend fun reorderContainers(orderedIds: List<ContainerId>): Result<Unit>
     suspend fun reorderComicBookCollectionEntriesInContainer(
         containerId: ContainerId,

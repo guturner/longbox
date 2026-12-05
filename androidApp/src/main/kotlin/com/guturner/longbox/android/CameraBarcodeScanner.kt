@@ -53,7 +53,10 @@ import java.util.concurrent.Executors
 object CameraBarcodeScanner : ScannerContent {
 
     @Composable
-    override fun Content(onDetected: (mainCode: String, addOn: String?) -> Boolean, onClose: () -> Unit) {
+    override fun Content(
+        onDetected: (mainCode: String, addOn: String?) -> Boolean,
+        onClose: () -> Unit,
+    ) {
         val context = LocalContext.current
         var granted by remember {
             mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)

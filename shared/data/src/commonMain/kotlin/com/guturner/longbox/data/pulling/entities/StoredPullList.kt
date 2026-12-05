@@ -14,5 +14,9 @@ sealed interface StoredPullListEntry {
 
     @Serializable
     @SerialName("series")
-    data class Series(val id: Long, val name: String, val publisherName: String) : StoredPullListEntry
+    data class Series(
+        val id: Long,
+        val name: String,
+        val publisherName: String,
+    ) : StoredPullListEntry
 }

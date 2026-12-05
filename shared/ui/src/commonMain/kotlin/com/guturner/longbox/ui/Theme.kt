@@ -111,7 +111,10 @@ private val LongboxTypography = Typography(
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
 @Composable
-fun LongboxTheme(isDark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun LongboxTheme(
+    isDark: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
     MaterialTheme(
         colorScheme = if (isDark) DarkColors else LightColors,
         typography = LongboxTypography,

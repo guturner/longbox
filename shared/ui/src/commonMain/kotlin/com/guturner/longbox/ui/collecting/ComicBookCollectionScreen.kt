@@ -534,7 +534,10 @@ private fun ComicBookCollectionTile(
 
 // ── Relative-time helper ──────────────────────────────────────────────────────
 
-private fun relativeTime(epochMillis: Long, nowMillis: Long): String {
+private fun relativeTime(
+    epochMillis: Long,
+    nowMillis: Long,
+): String {
     val diff = nowMillis - epochMillis
     return when {
         diff < 60_000L -> "just now"
@@ -596,7 +599,10 @@ private fun ComicBookDiagnosticsDialog(
 }
 
 @Composable
-private fun DiagRow(label: String, value: String) {
+private fun DiagRow(
+    label: String,
+    value: String,
+) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodySmall)
@@ -648,7 +654,10 @@ internal fun AppSettingsDialog(
 // ── Log viewer dialog (FEAT-12) ───────────────────────────────────────────────
 
 @Composable
-internal fun LogViewerDialog(entries: List<AppLoggerEntry>, onDismiss: () -> Unit) {
+internal fun LogViewerDialog(
+    entries: List<AppLoggerEntry>,
+    onDismiss: () -> Unit,
+) {
     val capturedNow = remember { entries.lastOrNull()?.addedAtEpochMillis?.plus(1) ?: 0L }
     AlertDialog(
         onDismissRequest = onDismiss,

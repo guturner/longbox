@@ -60,7 +60,12 @@ class MainActivity : ComponentActivity() {
             override val scanner: ScannerContent = CameraBarcodeScanner
             override val isCompactLayout: Boolean = true
             override val supportsQrCode: Boolean = true
-            override fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray?, centerText: String?): ImageBitmap? = runCatching {
+            override fun generateQrCode(
+                content: String,
+                sizePx: Int,
+                logoBytes: ByteArray?,
+                centerText: String?,
+            ): ImageBitmap? = runCatching {
                 val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H)
                 val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
                 val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -121,8 +126,7 @@ class MainActivity : ComponentActivity() {
         pendingContainerId.value = extractContainerId(intent)
     }
 
-    private fun extractContainerId(intent: Intent?): String? =
-        intent?.data?.takeIf { it.scheme == "longbox" && it.host == "containers" }?.lastPathSegment
+    private fun extractContainerId(intent: Intent?): String? = intent?.data?.takeIf { it.scheme == "longbox" && it.host == "containers" }?.lastPathSegment
 
     override fun onResume() {
         super.onResume()
@@ -170,7 +174,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class ReleaseInfo(val version: String, val htmlUrl: String)
+private data class ReleaseInfo(
+    val version: String,
+    val htmlUrl: String,
+)
 
 private suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
     runCatching {
@@ -181,7 +188,10 @@ private suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers
     }.getOrNull()
 }
 
-private fun isNewer(latest: String, current: String): Boolean {
+private fun isNewer(
+    latest: String,
+    current: String,
+): Boolean {
     fun parse(v: String) = v.split(".").map { it.toIntOrNull() ?: 0 }
     val l = parse(latest)
     val c = parse(current)

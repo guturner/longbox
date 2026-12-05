@@ -39,7 +39,12 @@ import com.guturner.longbox.ui.components.MetronAttribution
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReleasesScreen(viewModel: ComicBookReleaseWeekViewModel, onGoHome: () -> Unit, coverSize: CoverSize, onCoverSizeChange: (CoverSize) -> Unit) {
+internal fun ReleasesScreen(
+    viewModel: ComicBookReleaseWeekViewModel,
+    onGoHome: () -> Unit,
+    coverSize: CoverSize,
+    onCoverSizeChange: (CoverSize) -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val owned by viewModel.ownedComicBookIds.collectAsStateWithLifecycle()
     var sizeMenuOpen by remember { mutableStateOf(false) }

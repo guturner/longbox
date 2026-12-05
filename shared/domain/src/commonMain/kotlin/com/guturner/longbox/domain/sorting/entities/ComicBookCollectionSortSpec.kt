@@ -20,18 +20,20 @@ data class ComicBookCollectionSortSpec(val levels: List<ComicBookCollectionSortL
  * Missing values (e.g. a scan the catalog hasn't resolved yet) sort last in *both* directions;
  * [ascending] only orders the entries that have a value.
  */
-private fun <T : Comparable<T>> nullsLastComparator(ascending: Boolean, extract: (ComicBookCollectionEntry) -> T?): Comparator<ComicBookCollectionEntry> =
-    Comparator { a, b ->
-        val av = extract(a)
-        val bv = extract(b)
-        when {
-            av == null && bv == null -> 0
-            av == null -> 1
-            bv == null -> -1
-            ascending -> av.compareTo(bv)
-            else -> bv.compareTo(av)
-        }
+private fun <T : Comparable<T>> nullsLastComparator(
+    ascending: Boolean,
+    extract: (ComicBookCollectionEntry) -> T?,
+): Comparator<ComicBookCollectionEntry> = Comparator { a, b ->
+    val av = extract(a)
+    val bv = extract(b)
+    when {
+        av == null && bv == null -> 0
+        av == null -> 1
+        bv == null -> -1
+        ascending -> av.compareTo(bv)
+        else -> bv.compareTo(av)
     }
+}
 
 private fun ComicBookCollectionSortField.entryComparator(ascending: Boolean): Comparator<ComicBookCollectionEntry> = when (this) {
     ComicBookCollectionSortField.TITLE -> nullsLastComparator(ascending) { it.comicBook?.series?.sortName?.lowercase() }

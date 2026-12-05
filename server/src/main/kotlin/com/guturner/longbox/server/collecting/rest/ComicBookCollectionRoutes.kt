@@ -36,7 +36,10 @@ import java.util.UUID
 
 val API_RATE_LIMIT = RateLimitName("api")
 
-fun Route.comicBookCollectionRoutes(collection: ComicBookCollectionService, catalog: ComicBookCatalogRepository) {
+fun Route.comicBookCollectionRoutes(
+    collection: ComicBookCollectionService,
+    catalog: ComicBookCatalogRepository,
+) {
     authenticate(SESSION_AUTH) {
         rateLimit(API_RATE_LIMIT) {
             route("$API_V1/collection") {
@@ -102,11 +105,13 @@ fun Route.comicBookCollectionRoutes(collection: ComicBookCollectionService, cata
 
 fun ApplicationCall.userId(): UUID = principal<UserPrincipal>()!!.userId
 
-suspend inline fun <T, reified R : Any> ApplicationCall.respondOutcome(outcome: Result<T>, map: (T) -> R) =
-    when (outcome) {
-        is Result.Success -> respond(map(outcome.value))
-        is Result.Failure -> respondError(outcome.error)
-    }
+suspend inline fun <T, reified R : Any> ApplicationCall.respondOutcome(
+    outcome: Result<T>,
+    map: (T) -> R,
+) = when (outcome) {
+    is Result.Success -> respond(map(outcome.value))
+    is Result.Failure -> respondError(outcome.error)
+}
 
 suspend fun ApplicationCall.respondError(error: ApplicationError) {
     val (status, body) = when (error) {

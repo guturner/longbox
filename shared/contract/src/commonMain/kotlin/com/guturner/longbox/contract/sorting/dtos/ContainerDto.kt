@@ -21,7 +21,11 @@ data class ContainerDto(
 data class ContainerListResponse(val containers: List<ContainerDto>)
 
 @Serializable
-data class CreateContainerRequest(val name: String, val kind: String, val clientMutationId: String? = null)
+data class CreateContainerRequest(
+    val name: String,
+    val kind: String,
+    val clientMutationId: String? = null,
+)
 
 @Serializable
 data class RenameContainerRequest(val name: String)
@@ -41,8 +45,16 @@ data class ReorderContainersRequest(val containerIds: List<String>)
  * creation order — used once per device to carry over a layout saved before layouts synced.
  */
 @Serializable
-data class UpdateContainerLayoutRequest(val slots: List<String?>, val onlyIfUnarranged: Boolean = false)
+data class UpdateContainerLayoutRequest(
+    val slots: List<String?>,
+    val onlyIfUnarranged: Boolean = false,
+)
 
 /** Clears label when logo is null. */
 @Serializable
-data class UpdateContainerLabelRequest(val logo: String? = null, val text: String? = null, val textPosition: String? = null, val showInQr: Boolean = true)
+data class UpdateContainerLabelRequest(
+    val logo: String? = null,
+    val text: String? = null,
+    val textPosition: String? = null,
+    val showInQr: Boolean = true,
+)

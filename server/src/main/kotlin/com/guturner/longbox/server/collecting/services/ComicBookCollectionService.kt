@@ -66,7 +66,10 @@ class ComicBookCollectionService(
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.Unexpected("insert failed"))
     }
 
-    suspend fun remove(userId: UUID, entryId: String): Result<Unit> {
+    suspend fun remove(
+        userId: UUID,
+        entryId: String,
+    ): Result<Unit> {
         val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
         return if (store.delete(userId, id)) {
             events.publish(ComicBookCollectionEntryEvent.Removed(id, now()))

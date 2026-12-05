@@ -33,7 +33,10 @@ class LookupWeeklyPullListUseCaseTest {
     private val week = ComicBookReleaseWeek.containing(CalendarDate(2024, 10, 2))
 
     private fun mockComicBookCatalogRepository(comics: List<ComicBook>): ComicBookCatalogRepository = object : ComicBookCatalogRepository {
-        override suspend fun findComicBookReleasesInRange(from: CalendarDate, to: CalendarDate) = Result.Success(comics)
+        override suspend fun findComicBookReleasesInRange(
+            from: CalendarDate,
+            to: CalendarDate,
+        ) = Result.Success(comics)
         override suspend fun findComicBookById(id: ComicBookId) = Result.Success(comics.first { it.id == id })
         override suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator> = error("not needed")
         override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> = error("not needed")

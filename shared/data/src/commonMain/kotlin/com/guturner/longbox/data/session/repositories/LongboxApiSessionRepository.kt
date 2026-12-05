@@ -17,7 +17,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class LongboxApiSessionRepository(private val apiClient: LongboxApiClient, private val transport: SessionTransport) : SessionRepository {
+class LongboxApiSessionRepository(
+    private val apiClient: LongboxApiClient,
+    private val transport: SessionTransport,
+) : SessionRepository {
 
     private val signedIn = MutableStateFlow(false)
     override val isSignedIn: StateFlow<Boolean> = signedIn.asStateFlow()

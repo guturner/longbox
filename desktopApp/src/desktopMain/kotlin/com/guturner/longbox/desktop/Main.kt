@@ -92,7 +92,12 @@ fun main() {
                 }
                 override val scanner: ScannerContent? = null
                 override val supportsQrCode: Boolean = true
-                override fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray?, centerText: String?): ImageBitmap? = runCatching {
+                override fun generateQrCode(
+                    content: String,
+                    sizePx: Int,
+                    logoBytes: ByteArray?,
+                    centerText: String?,
+                ): ImageBitmap? = runCatching {
                     val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H)
                     val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
                     val img = BufferedImage(sizePx, sizePx, BufferedImage.TYPE_INT_RGB)
@@ -225,7 +230,10 @@ fun main() {
 }
 
 @Composable
-private fun WindowControlButton(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+private fun WindowControlButton(
+    onClick: () -> Unit,
+    content: @Composable RowScope.() -> Unit,
+) {
     TextButton(
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -293,7 +301,11 @@ private fun SettingsDialog(
  * Public identifiers only (server URL, OAuth client id/secret).
  * Stored in %APPDATA%\Longbox\longbox.properties — survives MSI reinstalls.
  */
-private data class DesktopConfig(val serverUrl: String, val googleClientId: String, val googleClientSecret: String) {
+private data class DesktopConfig(
+    val serverUrl: String,
+    val googleClientId: String,
+    val googleClientSecret: String,
+) {
     companion object {
         fun load(dir: File): DesktopConfig {
             val props = Properties()
@@ -335,7 +347,10 @@ private class FileKeyValueStore(private val dir: File) : KeyValueStore {
         File(dir, "$key.json").takeIf { it.exists() }?.readText()
     }
 
-    override suspend fun write(key: String, value: String) = withContext(Dispatchers.IO) {
+    override suspend fun write(
+        key: String,
+        value: String,
+    ) = withContext(Dispatchers.IO) {
         val target = File(dir, "$key.json").toPath()
         val temp = Files.createTempFile(dir.toPath(), key, ".tmp")
         Files.writeString(temp, value)
@@ -377,7 +392,10 @@ private class WindowsCredentialTokenStore : TokenStore {
 
 // ── Auto-update ───────────────────────────────────────────────────────────────
 
-private data class ReleaseInfo(val version: String, val htmlUrl: String)
+private data class ReleaseInfo(
+    val version: String,
+    val htmlUrl: String,
+)
 
 private suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
     runCatching {
@@ -388,7 +406,10 @@ private suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers
     }.getOrNull()
 }
 
-private fun isNewer(latest: String, current: String): Boolean {
+private fun isNewer(
+    latest: String,
+    current: String,
+): Boolean {
     fun parse(v: String) = v.split(".").map { it.toIntOrNull() ?: 0 }
     val l = parse(latest)
     val c = parse(current)

@@ -11,16 +11,18 @@ class MetronRateLimiterTest {
     private var clock = 0L
     private val sleeps = mutableListOf<Long>()
 
-    private fun limiter(perMinute: Int, perDay: Int) =
-        MetronRateLimiter(
-            perMinute,
-            perDay,
-            nowMillis = { clock },
-            sleep = {
-                sleeps += it
-                clock += it
-            },
-        )
+    private fun limiter(
+        perMinute: Int,
+        perDay: Int,
+    ) = MetronRateLimiter(
+        perMinute,
+        perDay,
+        nowMillis = { clock },
+        sleep = {
+            sleeps += it
+            clock += it
+        },
+    )
 
     @Test
     fun testWaitsForMinuteWindowOnceBurstIsSpent() = runTest {

@@ -25,7 +25,10 @@ class ResolveBarcodeUseCase(private val comicBookBarcodeRepository: ComicBookBar
         }
     }
 
-    private fun resolved(comicBook: ComicBook, barcode: ComicBookBarcode): ResolvedBarcodeScan {
+    private fun resolved(
+        comicBook: ComicBook,
+        barcode: ComicBookBarcode,
+    ): ResolvedBarcodeScan {
         if (barcode.isCoverA) return ResolvedBarcodeScan(comicBook, ownedCoverName = null)
         val byUpc = comicBook.variantCovers.firstOrNull { it.upc == barcode.fullBarcode }
         // Fall back to catalog order: variant digit 2 is usually the first listed variant.

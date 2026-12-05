@@ -91,27 +91,28 @@ class CachedMetronCatalog(
         }
     }
 
-    override suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator> =
-        cachedOrFetch(
-            table = "catalog_creator",
-            id = id.value,
-            ttl = REFERENCE_TTL,
-            decode = { ComicBookCreatorMapper.asComicBookCreator(json.decodeFromString(ComicBookCreatorDto.serializer(), it)) },
-            encode = { json.encodeToString(ComicBookCreatorDto.serializer(), ComicBookCreatorMapper.asComicBookCreatorDto(it)) },
-            fetch = { metron.creator(id.value).map { dto -> dto?.let(MetronMapper::asCreator) } },
-        )
+    override suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator> = cachedOrFetch(
+        table = "catalog_creator",
+        id = id.value,
+        ttl = REFERENCE_TTL,
+        decode = { ComicBookCreatorMapper.asComicBookCreator(json.decodeFromString(ComicBookCreatorDto.serializer(), it)) },
+        encode = { json.encodeToString(ComicBookCreatorDto.serializer(), ComicBookCreatorMapper.asComicBookCreatorDto(it)) },
+        fetch = { metron.creator(id.value).map { dto -> dto?.let(MetronMapper::asCreator) } },
+    )
 
-    override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> =
-        cachedOrFetch(
-            table = "catalog_arc",
-            id = id.value,
-            ttl = REFERENCE_TTL,
-            decode = { StoryArcMapper.asStoryArc(json.decodeFromString(StoryArcDto.serializer(), it)) },
-            encode = { json.encodeToString(StoryArcDto.serializer(), StoryArcMapper.asStoryArcDto(it)) },
-            fetch = { metron.arc(id.value).map { dto -> dto?.let(MetronMapper::asStoryArc) } },
-        )
+    override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> = cachedOrFetch(
+        table = "catalog_arc",
+        id = id.value,
+        ttl = REFERENCE_TTL,
+        decode = { StoryArcMapper.asStoryArc(json.decodeFromString(StoryArcDto.serializer(), it)) },
+        encode = { json.encodeToString(StoryArcDto.serializer(), StoryArcMapper.asStoryArcDto(it)) },
+        fetch = { metron.arc(id.value).map { dto -> dto?.let(MetronMapper::asStoryArc) } },
+    )
 
-    override suspend fun findComicBookReleasesInRange(from: CalendarDate, to: CalendarDate): Result<List<ComicBook>> {
+    override suspend fun findComicBookReleasesInRange(
+        from: CalendarDate,
+        to: CalendarDate,
+    ): Result<List<ComicBook>> {
         val key = "$from..$to"
         releasesCache[key]?.let { (at, comics) -> if (at.isAfter(now().minus(RELEASES_TTL))) return Result.Success(comics) }
 
@@ -132,19 +133,18 @@ class CachedMetronCatalog(
         return Result.Success(distinct)
     }
 
-    private suspend fun fetchAndStoreIssue(id: Long): Result<ComicBook?> =
-        when (val result = metron.issue(id)) {
-            is Result.Failure -> result
+    private suspend fun fetchAndStoreIssue(id: Long): Result<ComicBook?> = when (val result = metron.issue(id)) {
+        is Result.Failure -> result
 
-            is Result.Success -> {
-                val comic = result.value?.let(MetronMapper::asComicBook)
-                if (comic != null) {
-                    val payload = json.encodeToString(ComicBookDto.serializer(), ComicBookMapper.asComicBookDto(comic))
-                    db.transaction { upsertPayload("catalog_issue", id, payload) }
-                }
-                Result.Success(comic)
+        is Result.Success -> {
+            val comic = result.value?.let(MetronMapper::asComicBook)
+            if (comic != null) {
+                val payload = json.encodeToString(ComicBookDto.serializer(), ComicBookMapper.asComicBookDto(comic))
+                db.transaction { upsertPayload("catalog_issue", id, payload) }
             }
+            Result.Success(comic)
         }
+    }
 
     private suspend fun <T : Any> cachedOrFetch(
         table: String,
@@ -169,7 +169,10 @@ class CachedMetronCatalog(
         }
     }
 
-    private suspend fun readPayload(table: String, id: Long): Pair<String, Instant>? {
+    private suspend fun readPayload(
+        table: String,
+        id: Long,
+    ): Pair<String, Instant>? {
         require(table in CACHE_TABLES) // table names are never user input; guard anyway
         return db.transaction {
             prepare("select payload::text as payload, fetched_at from $table where id = ?", id)
@@ -177,7 +180,11 @@ class CachedMetronCatalog(
         }
     }
 
-    private fun Connection.upsertPayload(table: String, id: Long, payload: String) {
+    private fun Connection.upsertPayload(
+        table: String,
+        id: Long,
+        payload: String,
+    ) {
         require(table in CACHE_TABLES)
         prepare(
             """
@@ -190,7 +197,10 @@ class CachedMetronCatalog(
         ).update()
     }
 
-    private fun Connection.upsertUpc(code: String, issueId: Long?) {
+    private fun Connection.upsertUpc(
+        code: String,
+        issueId: Long?,
+    ) {
         prepare(
             """
             insert into catalog_upc (code, issue_id, fetched_at) values (?, ?, ?)

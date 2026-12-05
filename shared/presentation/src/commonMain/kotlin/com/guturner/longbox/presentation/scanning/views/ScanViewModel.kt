@@ -85,7 +85,10 @@ class ScanViewModel(
     }
 
     /** Returns true if the detection was accepted (the UI uses this to vibrate / beep). */
-    fun onDetected(mainCode: String, addOn: String?): Boolean {
+    fun onDetected(
+        mainCode: String,
+        addOn: String?,
+    ): Boolean {
         val key = mainCode + (addOn ?: "")
         // Session de-dup: in ADD mode, block re-scanning a code that was already successfully
         // added this session (prevents duplicate pending entries while offline). CHECK mode
@@ -146,7 +149,11 @@ class ScanViewModel(
         viewModelScope.launch { containerRepository.moveComicBookCollectionEntryToContainer(entryId, containerId) }
     }
 
-    private suspend fun add(key: String, mainCode: String, addOn: String?) {
+    private suspend fun add(
+        key: String,
+        mainCode: String,
+        addOn: String?,
+    ) {
         val containerId = mutableState.value.selectedContainerId
         println("LONGBOX-SCAN add: code=$key container=${containerId?.value}")
         val ownership = checkOwnershipUseCase(mainCode, addOn)
@@ -188,7 +195,11 @@ class ScanViewModel(
         mutableState.update { it.copy(recent = (listOf(feedback) + it.recent).take(MAX_RECENT)) }
     }
 
-    private suspend fun check(key: String, mainCode: String, addOn: String?) {
+    private suspend fun check(
+        key: String,
+        mainCode: String,
+        addOn: String?,
+    ) {
         val card = when (val result = checkOwnershipUseCase(mainCode, addOn)) {
             is ComicBookOwnership.Owned -> {
                 val comic = result.copies.firstNotNullOfOrNull { it.comicBook }
@@ -236,8 +247,7 @@ class ScanViewModel(
         mutableState.update { it.copy(ownership = card) }
     }
 
-    private fun formatCode(code: String) =
-        if (code.length == 17) "${code.take(12)} ${code.drop(12)}" else code
+    private fun formatCode(code: String) = if (code.length == 17) "${code.take(12)} ${code.drop(12)}" else code
 
     private companion object {
         const val REPEAT_WINDOW_MS = 4_000L

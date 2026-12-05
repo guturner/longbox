@@ -3,7 +3,10 @@ package com.guturner.longbox.presentation.common
 import com.guturner.longbox.domain.common.ApplicationError
 
 /** User-facing messages. Kept as plain text so every platform can render it the same way. */
-data class UiMessage(val text: String, val isError: Boolean = true)
+data class UiMessage(
+    val text: String,
+    val isError: Boolean = true,
+)
 
 fun ApplicationError.toUiMessage(): UiMessage = when (this) {
     is ApplicationError.InvalidBarcode -> UiMessage(reason.message)

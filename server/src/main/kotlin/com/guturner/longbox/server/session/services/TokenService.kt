@@ -11,10 +11,18 @@ import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
-data class IssuedTokens(val accessToken: String, val accessExpiresInSeconds: Long, val refreshToken: String, val refreshExpiresInSeconds: Long)
+data class IssuedTokens(
+    val accessToken: String,
+    val accessExpiresInSeconds: Long,
+    val refreshToken: String,
+    val refreshExpiresInSeconds: Long,
+)
 
 sealed interface SignInResult {
-    data class Success(val user: AppUser, val tokens: IssuedTokens) : SignInResult
+    data class Success(
+        val user: AppUser,
+        val tokens: IssuedTokens,
+    ) : SignInResult
     data object InvalidToken : SignInResult
     data object NotAllowed : SignInResult
 }
@@ -68,7 +76,10 @@ class TokenService(
         store.revokeFamily(stored.familyId, now())
     }
 
-    private suspend fun issue(userId: UUID, familyId: UUID): IssuedTokens {
+    private suspend fun issue(
+        userId: UUID,
+        familyId: UUID,
+    ): IssuedTokens {
         val access = newToken()
         val refresh = newToken()
         val at = now()
@@ -82,8 +93,7 @@ class TokenService(
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
-    private fun hash(token: String): ByteArray =
-        MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
+    private fun hash(token: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
 
     private companion object {
         const val MAX_TOKEN_LENGTH = 128

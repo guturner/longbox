@@ -13,10 +13,18 @@ sealed interface ComicBookCollectionEntryEvent {
     val entryId: UUID
     val occurredAt: Instant
 
-    data class Scanned(override val entryId: UUID, override val occurredAt: Instant, val code: String) : ComicBookCollectionEntryEvent
+    data class Scanned(
+        override val entryId: UUID,
+        override val occurredAt: Instant,
+        val code: String,
+    ) : ComicBookCollectionEntryEvent
 
-    data class LookupSucceeded(override val entryId: UUID, override val occurredAt: Instant, val comicId: Long, val ownedCoverName: String?) :
-        ComicBookCollectionEntryEvent
+    data class LookupSucceeded(
+        override val entryId: UUID,
+        override val occurredAt: Instant,
+        val comicId: Long,
+        val ownedCoverName: String?,
+    ) : ComicBookCollectionEntryEvent
 
     data class LookupFailed(
         override val entryId: UUID,
@@ -26,15 +34,29 @@ sealed interface ComicBookCollectionEntryEvent {
         val permanent: Boolean,
     ) : ComicBookCollectionEntryEvent
 
-    data class Removed(override val entryId: UUID, override val occurredAt: Instant) : ComicBookCollectionEntryEvent
+    data class Removed(
+        override val entryId: UUID,
+        override val occurredAt: Instant,
+    ) : ComicBookCollectionEntryEvent
 
-    data class MovedToContainer(override val entryId: UUID, override val occurredAt: Instant, val containerId: UUID, val containerKind: String) :
-        ComicBookCollectionEntryEvent
+    data class MovedToContainer(
+        override val entryId: UUID,
+        override val occurredAt: Instant,
+        val containerId: UUID,
+        val containerKind: String,
+    ) : ComicBookCollectionEntryEvent
 
-    data class RemovedFromContainer(override val entryId: UUID, override val occurredAt: Instant) : ComicBookCollectionEntryEvent
+    data class RemovedFromContainer(
+        override val entryId: UUID,
+        override val occurredAt: Instant,
+    ) : ComicBookCollectionEntryEvent
 
     /** Fired when addScan hits the copy-count branch (not a new row). */
-    data class CopyRescanned(override val entryId: UUID, override val occurredAt: Instant, val newCopyCount: Int) : ComicBookCollectionEntryEvent
+    data class CopyRescanned(
+        override val entryId: UUID,
+        override val occurredAt: Instant,
+        val newCopyCount: Int,
+    ) : ComicBookCollectionEntryEvent
 }
 
 /** Swappable: production = AppEventBus, tests = RecordingEventPublisher. */

@@ -56,6 +56,9 @@ fun main() {
 /** No tokens are stored here (cookies are HttpOnly); only the library cache and outbox. */
 private object LocalStorageKeyValueStore : KeyValueStore {
     override suspend fun read(key: String): String? = localStorage.getItem("longbox.$key")
-    override suspend fun write(key: String, value: String) = localStorage.setItem("longbox.$key", value)
+    override suspend fun write(
+        key: String,
+        value: String,
+    ) = localStorage.setItem("longbox.$key", value)
     override suspend fun delete(key: String) = localStorage.removeItem("longbox.$key")
 }

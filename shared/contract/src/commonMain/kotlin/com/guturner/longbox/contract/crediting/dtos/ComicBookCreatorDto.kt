@@ -14,7 +14,13 @@ data class ComicBookCreatorDto(
 )
 
 @Serializable
-data class ComicBookCreatorRefDto(val id: Long, val name: String)
+data class ComicBookCreatorRefDto(
+    val id: Long,
+    val name: String,
+)
 
 @Serializable
-data class ComicBookCreatorCreditDto(@SerialName("creator") val comicBookCreator: ComicBookCreatorRefDto, val roles: List<String>)
+data class ComicBookCreatorCreditDto(
+    @SerialName("creator") val comicBookCreator: ComicBookCreatorRefDto,
+    val roles: List<String>,
+)

@@ -60,8 +60,10 @@ class ComicBookCollectionRoutesTest {
     private suspend fun ApplicationTestBuilder.signedIn(googleToken: String = TestSessions.OWNER_GOOGLE_TOKEN): HttpClient =
         jsonClient(sessions.signIn(googleToken).tokens.accessToken)
 
-    private suspend fun HttpClient.scan(code: String = "759606095582", addOn: String? = "00111") =
-        post("$API_V1/collection/scans") { jsonBody(ScanRequest(code, addOn)) }
+    private suspend fun HttpClient.scan(
+        code: String = "759606095582",
+        addOn: String? = "00111",
+    ) = post("$API_V1/collection/scans") { jsonBody(ScanRequest(code, addOn)) }
 
     @Test
     fun testCollectionRequiresSignIn() = testApplication {

@@ -13,6 +13,12 @@ data class ComicBookCreator(
     val deathDate: CalendarDate?,
 )
 
-data class ComicBookCreatorRef(val id: ComicBookCreatorId, val name: String)
+data class ComicBookCreatorRef(
+    val id: ComicBookCreatorId,
+    val name: String,
+)
 
-data class ComicBookCreatorCredit(val comicBookCreator: ComicBookCreatorRef, val roles: Set<ComicBookCreatorRole>)
+data class ComicBookCreatorCredit(
+    val comicBookCreator: ComicBookCreatorRef,
+    val roles: Set<ComicBookCreatorRole>,
+)

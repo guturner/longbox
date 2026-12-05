@@ -50,11 +50,13 @@ object TestDatabase {
 
 private val payloadJson = Json { ignoreUnknownKeys = true }
 
-suspend fun Database.givenUser(email: String): UUID =
-    JdbcAuthStore(this).upsertUser(googleSub = "google-$email", email = email, displayName = null).id
+suspend fun Database.givenUser(email: String): UUID = JdbcAuthStore(this).upsertUser(googleSub = "google-$email", email = email, displayName = null).id
 
 /** Puts an issue in the catalog cache, as a Metron lookup would. */
-suspend fun Database.givenCatalogIssue(comicBook: ComicBook, fetchedAt: Instant = Instant.now()) = transaction {
+suspend fun Database.givenCatalogIssue(
+    comicBook: ComicBook,
+    fetchedAt: Instant = Instant.now(),
+) = transaction {
     prepare(
         "insert into catalog_issue (id, payload, fetched_at) values (?, cast(? as jsonb), ?)",
         comicBook.id.value,
@@ -64,7 +66,11 @@ suspend fun Database.givenCatalogIssue(comicBook: ComicBook, fetchedAt: Instant 
 }
 
 /** Caches a barcode lookup; a null [issueId] is a cached "not found". */
-suspend fun Database.givenCachedBarcode(code: String, issueId: Long?, fetchedAt: Instant = Instant.now()) = transaction {
+suspend fun Database.givenCachedBarcode(
+    code: String,
+    issueId: Long?,
+    fetchedAt: Instant = Instant.now(),
+) = transaction {
     prepare("insert into catalog_upc (code, issue_id, fetched_at) values (?, ?, ?)", code, issueId, fetchedAt).update()
 }
 
@@ -75,7 +81,12 @@ suspend fun Database.cachedBarcodes(): Map<String, Long?> = transaction {
 }
 
 /** The bookkeeping columns the domain model doesn't expose. */
-data class EntryRow(val status: String, val attempts: Int, val nextAttemptAt: Instant, val sortOrder: Int?)
+data class EntryRow(
+    val status: String,
+    val attempts: Int,
+    val nextAttemptAt: Instant,
+    val sortOrder: Int?,
+)
 
 suspend fun Database.entryRow(entryId: UUID): EntryRow = transaction {
     prepare("select status, attempts, next_attempt_at, sort_order from collection_entry where id = ?", entryId)

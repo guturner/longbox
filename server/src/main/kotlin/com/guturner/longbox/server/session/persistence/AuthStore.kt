@@ -10,25 +10,56 @@ import java.util.UUID
 
 enum class TokenKind { ACCESS, REFRESH }
 
-data class StoredToken(val userId: UUID, val kind: TokenKind, val familyId: UUID, val expiresAt: Instant, val usedAt: Instant?, val revokedAt: Instant?)
+data class StoredToken(
+    val userId: UUID,
+    val kind: TokenKind,
+    val familyId: UUID,
+    val expiresAt: Instant,
+    val usedAt: Instant?,
+    val revokedAt: Instant?,
+)
 
-data class AppUser(val id: UUID, val email: String, val displayName: String?)
+data class AppUser(
+    val id: UUID,
+    val email: String,
+    val displayName: String?,
+)
 
 interface AuthStore {
-    suspend fun upsertUser(googleSub: String, email: String, displayName: String?): AppUser
+    suspend fun upsertUser(
+        googleSub: String,
+        email: String,
+        displayName: String?,
+    ): AppUser
     suspend fun user(id: UUID): AppUser?
-    suspend fun insertToken(hash: ByteArray, userId: UUID, kind: TokenKind, familyId: UUID, expiresAt: Instant): Int
+    suspend fun insertToken(
+        hash: ByteArray,
+        userId: UUID,
+        kind: TokenKind,
+        familyId: UUID,
+        expiresAt: Instant,
+    ): Int
     suspend fun findToken(hash: ByteArray): StoredToken?
 
     /** Atomically marks a refresh token used. Returns false if it was already used (replay). */
-    suspend fun markUsed(hash: ByteArray, now: Instant): Boolean
-    suspend fun revokeFamily(familyId: UUID, now: Instant): Int
+    suspend fun markUsed(
+        hash: ByteArray,
+        now: Instant,
+    ): Boolean
+    suspend fun revokeFamily(
+        familyId: UUID,
+        now: Instant,
+    ): Int
     suspend fun deleteExpired(now: Instant): Int
 }
 
 class JdbcAuthStore(private val db: Database) : AuthStore {
 
-    override suspend fun upsertUser(googleSub: String, email: String, displayName: String?): AppUser = db.transaction {
+    override suspend fun upsertUser(
+        googleSub: String,
+        email: String,
+        displayName: String?,
+    ): AppUser = db.transaction {
         prepare(
             """
             insert into app_user (id, google_sub, email, display_name) values (?, ?, ?, ?)
@@ -50,17 +81,22 @@ class JdbcAuthStore(private val db: Database) : AuthStore {
         }
     }
 
-    override suspend fun insertToken(hash: ByteArray, userId: UUID, kind: TokenKind, familyId: UUID, expiresAt: Instant) =
-        db.transaction {
-            prepare(
-                "insert into auth_token (token_hash, user_id, kind, family_id, expires_at) values (?, ?, ?, ?, ?)",
-                hash,
-                userId,
-                kind.name,
-                familyId,
-                expiresAt,
-            ).update()
-        }
+    override suspend fun insertToken(
+        hash: ByteArray,
+        userId: UUID,
+        kind: TokenKind,
+        familyId: UUID,
+        expiresAt: Instant,
+    ) = db.transaction {
+        prepare(
+            "insert into auth_token (token_hash, user_id, kind, family_id, expires_at) values (?, ?, ?, ?, ?)",
+            hash,
+            userId,
+            kind.name,
+            familyId,
+            expiresAt,
+        ).update()
+    }
 
     override suspend fun findToken(hash: ByteArray): StoredToken? = db.transaction {
         prepare(
@@ -79,11 +115,17 @@ class JdbcAuthStore(private val db: Database) : AuthStore {
     }
 
     /** Atomically marks a refresh token used. Returns false if it was already used (replay). */
-    override suspend fun markUsed(hash: ByteArray, now: Instant): Boolean = db.transaction {
+    override suspend fun markUsed(
+        hash: ByteArray,
+        now: Instant,
+    ): Boolean = db.transaction {
         prepare("update auth_token set used_at = ? where token_hash = ? and used_at is null", now, hash).update() == 1
     }
 
-    override suspend fun revokeFamily(familyId: UUID, now: Instant) = db.transaction {
+    override suspend fun revokeFamily(
+        familyId: UUID,
+        now: Instant,
+    ) = db.transaction {
         prepare("update auth_token set revoked_at = ? where family_id = ? and revoked_at is null", now, familyId).update()
     }
 

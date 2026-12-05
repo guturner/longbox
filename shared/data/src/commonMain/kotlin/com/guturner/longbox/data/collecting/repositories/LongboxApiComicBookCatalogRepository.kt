@@ -64,10 +64,12 @@ class LongboxApiComicBookCatalogRepository(
                     ?: remote
         }
 
-    override suspend fun findComicBookReleasesInRange(from: CalendarDate, to: CalendarDate): Result<List<ComicBook>> =
-        apiClient.get<ReleasesResponse> {
-            url.takeFrom("$API_V1/releases")
-            parameter("from", from.toString())
-            parameter("to", to.toString())
-        }.map { response -> response.comics.map(ComicBookMapper::asComicBook) }
+    override suspend fun findComicBookReleasesInRange(
+        from: CalendarDate,
+        to: CalendarDate,
+    ): Result<List<ComicBook>> = apiClient.get<ReleasesResponse> {
+        url.takeFrom("$API_V1/releases")
+        parameter("from", from.toString())
+        parameter("to", to.toString())
+    }.map { response -> response.comics.map(ComicBookMapper::asComicBook) }
 }

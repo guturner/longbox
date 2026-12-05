@@ -39,15 +39,16 @@ class AuthRoutesTest {
 
     private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { authRoutes(sessions.tokens, sessions.authStore) }
 
-    private suspend fun HttpClient.signIn(idToken: String = OWNER_GOOGLE_TOKEN, client: String = "native"): HttpResponse =
-        post("$API_V1/auth/google") {
-            contentType(ContentType.Application.Json)
-            setBody(GoogleSignInRequest(idToken, client))
-        }
+    private suspend fun HttpClient.signIn(
+        idToken: String = OWNER_GOOGLE_TOKEN,
+        client: String = "native",
+    ): HttpResponse = post("$API_V1/auth/google") {
+        contentType(ContentType.Application.Json)
+        setBody(GoogleSignInRequest(idToken, client))
+    }
 
     /** The Set-Cookie header for [name], e.g. "lb_access=…; Max-Age=900; Path=/api; Secure; HttpOnly; SameSite=Strict". */
-    private fun HttpResponse.setCookieHeader(name: String): String? =
-        headers.getAll(HttpHeaders.SetCookie)?.firstOrNull { it.startsWith("$name=") }
+    private fun HttpResponse.setCookieHeader(name: String): String? = headers.getAll(HttpHeaders.SetCookie)?.firstOrNull { it.startsWith("$name=") }
 
     private fun String.cookieValue(): String = substringAfter('=').substringBefore(';')
 

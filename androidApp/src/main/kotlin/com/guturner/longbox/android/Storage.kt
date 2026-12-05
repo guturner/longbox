@@ -32,7 +32,10 @@ class FileKeyValueStore(private val dir: File) : KeyValueStore {
         runCatching { file(key).readFully().toString(Charsets.UTF_8) }.getOrNull()
     }
 
-    override suspend fun write(key: String, value: String) = withContext(Dispatchers.IO) {
+    override suspend fun write(
+        key: String,
+        value: String,
+    ) = withContext(Dispatchers.IO) {
         val f = file(key)
         val out = f.startWrite()
         try {

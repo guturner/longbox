@@ -24,7 +24,12 @@ interface PlatformServices {
      * white area of the QR code. If [centerText] is also provided it is drawn below the logo
      * inside the same white area. Returns null on platforms without a QR generator (e.g. web).
      */
-    fun generateQrCode(content: String, sizePx: Int, logoBytes: ByteArray? = null, centerText: String? = null): ImageBitmap? = null
+    fun generateQrCode(
+        content: String,
+        sizePx: Int,
+        logoBytes: ByteArray? = null,
+        centerText: String? = null,
+    ): ImageBitmap? = null
 
     /** True on mobile (Android) where screen real estate is limited. Desktop/Web are false. */
     val isCompactLayout: Boolean get() = false
@@ -38,7 +43,10 @@ interface PlatformServices {
 
 interface ScannerContent {
     @Composable
-    fun Content(onDetected: (mainCode: String, addOn: String?) -> Boolean, onClose: () -> Unit)
+    fun Content(
+        onDetected: (mainCode: String, addOn: String?) -> Boolean,
+        onClose: () -> Unit,
+    )
 }
 
 val LocalPlatform = staticCompositionLocalOf<PlatformServices> { error("PlatformServices not provided") }

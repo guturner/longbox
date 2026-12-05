@@ -42,10 +42,26 @@ import java.util.UUID
  * [queue] is what claimNextDue hands out, in order; every outcome written back is recorded.
  */
 class MockComicBookCollectionStore : ComicBookCollectionStore {
-    data class Insert(val userId: UUID, val code: String, val addedAt: Instant, val clientMutationId: String?)
-    data class Resolved(val entryId: UUID, val issueId: Long, val ownedCoverName: String?)
-    data class NotFound(val entryId: UUID, val retryAt: Instant)
-    data class Rescheduled(val entryId: UUID, val retryAt: Instant, val countAttempt: Boolean)
+    data class Insert(
+        val userId: UUID,
+        val code: String,
+        val addedAt: Instant,
+        val clientMutationId: String?,
+    )
+    data class Resolved(
+        val entryId: UUID,
+        val issueId: Long,
+        val ownedCoverName: String?,
+    )
+    data class NotFound(
+        val entryId: UUID,
+        val retryAt: Instant,
+    )
+    data class Rescheduled(
+        val entryId: UUID,
+        val retryAt: Instant,
+        val countAttempt: Boolean,
+    )
 
     val rows = mutableMapOf<UUID, ComicBookCollectionEntry>()
     private val owners = mutableMapOf<UUID, UUID>()
@@ -72,7 +88,12 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         rows[id] = rows[id]!!.copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED)
     }
 
-    override suspend fun insertPending(userId: UUID, code: String, addedAt: Instant, clientMutationId: String?): Pair<UUID, Boolean> {
+    override suspend fun insertPending(
+        userId: UUID,
+        code: String,
+        addedAt: Instant,
+        clientMutationId: String?,
+    ): Pair<UUID, Boolean> {
         inserts += Insert(userId, code, addedAt, clientMutationId)
         val existingId = idsByUserAndCode[userId to code]
         if (existingId != null) {
@@ -92,22 +113,32 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         return id to false
     }
 
-    override suspend fun find(userId: UUID, entryId: UUID): ComicBookCollectionEntry? =
-        if (loseRowsAfterInsert || owners[entryId] != userId) null else rows[entryId]
-    override suspend fun delete(userId: UUID, entryId: UUID): Boolean {
+    override suspend fun find(
+        userId: UUID,
+        entryId: UUID,
+    ): ComicBookCollectionEntry? = if (loseRowsAfterInsert || owners[entryId] != userId) null else rows[entryId]
+    override suspend fun delete(
+        userId: UUID,
+        entryId: UUID,
+    ): Boolean {
         if (owners[entryId] != userId) return false
         owners.remove(entryId)
         return rows.remove(entryId) != null
     }
-    override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> =
-        rows.filterKeys { owners[it] == userId }.values.toList()
-    override suspend fun countToday(userId: UUID, since: Instant): Int {
+    override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = rows.filterKeys { owners[it] == userId }.values.toList()
+    override suspend fun countToday(
+        userId: UUID,
+        since: Instant,
+    ): Int {
         countTodaySince += since
         return scansToday
     }
     override suspend fun ping(): Boolean = true
 
-    override suspend fun claimNextDue(now: Instant, maxNotFoundRetries: Int): QueuedScan? {
+    override suspend fun claimNextDue(
+        now: Instant,
+        maxNotFoundRetries: Int,
+    ): QueuedScan? {
         queuePolls++
         if (failingPolls > 0) {
             failingPolls--
@@ -115,13 +146,24 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         }
         return queue.removeFirstOrNull()
     }
-    override suspend fun markResolved(entryId: UUID, issueId: Long, ownedCoverName: String?) {
+    override suspend fun markResolved(
+        entryId: UUID,
+        issueId: Long,
+        ownedCoverName: String?,
+    ) {
         resolved += Resolved(entryId, issueId, ownedCoverName)
     }
-    override suspend fun markNotFound(entryId: UUID, retryAt: Instant) {
+    override suspend fun markNotFound(
+        entryId: UUID,
+        retryAt: Instant,
+    ) {
         notFound += NotFound(entryId, retryAt)
     }
-    override suspend fun reschedule(entryId: UUID, retryAt: Instant, countAttempt: Boolean) {
+    override suspend fun reschedule(
+        entryId: UUID,
+        retryAt: Instant,
+        countAttempt: Boolean,
+    ) {
         rescheduled += Rescheduled(entryId, retryAt, countAttempt)
     }
 }
@@ -166,9 +208,17 @@ class MockContainerStore : ContainerStore {
 
     override suspend fun list(userId: UUID): List<Container> = containers.filterKeys { owners[it] == userId }.values.toList()
 
-    override suspend fun find(userId: UUID, containerId: UUID): Container? = owned(userId, containerId)
+    override suspend fun find(
+        userId: UUID,
+        containerId: UUID,
+    ): Container? = owned(userId, containerId)
 
-    override suspend fun insert(userId: UUID, containerId: UUID, name: String, kind: ContainerKind): Container {
+    override suspend fun insert(
+        userId: UUID,
+        containerId: UUID,
+        name: String,
+        kind: ContainerKind,
+    ): Container {
         writeFailure?.let { throw it }
         val container = Container(ContainerId(containerId.toString()), name, kind, entryCount = 0, createdAtEpochMillis = 0)
         containers[containerId] = container
@@ -176,13 +226,22 @@ class MockContainerStore : ContainerStore {
         return container
     }
 
-    override suspend fun rename(userId: UUID, containerId: UUID, newName: String): Container? =
-        update(userId, containerId) { it.copy(name = newName) }
+    override suspend fun rename(
+        userId: UUID,
+        containerId: UUID,
+        newName: String,
+    ): Container? = update(userId, containerId) { it.copy(name = newName) }
 
-    override suspend fun updateLabel(userId: UUID, containerId: UUID, label: ContainerLabel?): Container? =
-        update(userId, containerId) { it.copy(label = label) }
+    override suspend fun updateLabel(
+        userId: UUID,
+        containerId: UUID,
+        label: ContainerLabel?,
+    ): Container? = update(userId, containerId) { it.copy(label = label) }
 
-    override suspend fun reorder(userId: UUID, containerIds: List<UUID>) {
+    override suspend fun reorder(
+        userId: UUID,
+        containerIds: List<UUID>,
+    ) {
         writeFailure?.let { throw it }
         reorders += containerIds
         containerIds.forEachIndexed { index, id ->
@@ -190,7 +249,11 @@ class MockContainerStore : ContainerStore {
         }
     }
 
-    override suspend fun updateLayout(userId: UUID, slots: List<UUID?>, onlyIfUnarranged: Boolean): List<Container> {
+    override suspend fun updateLayout(
+        userId: UUID,
+        slots: List<UUID?>,
+        onlyIfUnarranged: Boolean,
+    ): List<Container> {
         writeFailure?.let { throw it }
         layouts += slots
         val current = containers.filterKeys { owners[it] == userId }.map { (id, c) -> id to c.sortOrder }
@@ -199,18 +262,29 @@ class MockContainerStore : ContainerStore {
         return list(userId).sortedBy { it.sortOrder }
     }
 
-    override suspend fun reorderEntries(userId: UUID, containerId: UUID?, entryIds: List<UUID>) {
+    override suspend fun reorderEntries(
+        userId: UUID,
+        containerId: UUID?,
+        entryIds: List<UUID>,
+    ) {
         writeFailure?.let { throw it }
         entryReorders += containerId to entryIds
     }
 
-    override suspend fun delete(userId: UUID, containerId: UUID): Boolean {
+    override suspend fun delete(
+        userId: UUID,
+        containerId: UUID,
+    ): Boolean {
         if (owners[containerId] != userId) return false
         owners.remove(containerId)
         return containers.remove(containerId) != null
     }
 
-    override suspend fun moveEntry(userId: UUID, entryId: UUID, containerId: UUID): ComicBookCollectionEntry? {
+    override suspend fun moveEntry(
+        userId: UUID,
+        entryId: UUID,
+        containerId: UUID,
+    ): ComicBookCollectionEntry? {
         moves += Triple(userId, entryId, containerId)
         val container = find(userId, containerId) ?: return null
         val entry = entryOrNull(entryId) ?: return null
@@ -224,7 +298,10 @@ class MockContainerStore : ContainerStore {
         return updated
     }
 
-    override suspend fun removeFromContainer(userId: UUID, entryId: UUID): ComicBookCollectionEntry? {
+    override suspend fun removeFromContainer(
+        userId: UUID,
+        entryId: UUID,
+    ): ComicBookCollectionEntry? {
         val entry = entryOrNull(entryId) ?: return null
         val state = if (entry.state.isAwaitingLookup()) entry.state else ComicBookCollectionEntryLifecycleState.IN_STACK
         val updated = entry.copy(state = state, containerId = null, containerName = null)
@@ -235,13 +312,19 @@ class MockContainerStore : ContainerStore {
     private fun ComicBookCollectionEntryLifecycleState.isAwaitingLookup() =
         this == ComicBookCollectionEntryLifecycleState.PENDING || this == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED
 
-    private fun entryOrNull(entryId: UUID): ComicBookCollectionEntry? =
-        entries[entryId]
-            ?: if (createMissingEntries) Fixtures.comicBookCollectionEntry(entryId, state = ComicBookCollectionEntryLifecycleState.IN_STACK) else null
+    private fun entryOrNull(entryId: UUID): ComicBookCollectionEntry? = entries[entryId]
+        ?: if (createMissingEntries) Fixtures.comicBookCollectionEntry(entryId, state = ComicBookCollectionEntryLifecycleState.IN_STACK) else null
 
-    private fun owned(userId: UUID, containerId: UUID): Container? = containers[containerId]?.takeIf { owners[containerId] == userId }
+    private fun owned(
+        userId: UUID,
+        containerId: UUID,
+    ): Container? = containers[containerId]?.takeIf { owners[containerId] == userId }
 
-    private fun update(userId: UUID, containerId: UUID, change: (Container) -> Container): Container? {
+    private fun update(
+        userId: UUID,
+        containerId: UUID,
+        change: (Container) -> Container,
+    ): Container? {
         writeFailure?.let { throw it }
         val existing = owned(userId, containerId) ?: return null
         return change(existing).also { containers[containerId] = it }
@@ -274,24 +357,40 @@ class MockAuthStore : AuthStore {
 
     fun tokenFor(hash: ByteArray): StoredToken? = tokens[key(hash)]
 
-    override suspend fun upsertUser(googleSub: String, email: String, displayName: String?): AppUser {
+    override suspend fun upsertUser(
+        googleSub: String,
+        email: String,
+        displayName: String?,
+    ): AppUser {
         val user = users[googleSub]?.copy(email = email, displayName = displayName) ?: AppUser(UUID.randomUUID(), email, displayName)
         users[googleSub] = user
         return user
     }
     override suspend fun user(id: UUID): AppUser? = users.values.firstOrNull { it.id == id }
-    override suspend fun insertToken(hash: ByteArray, userId: UUID, kind: TokenKind, familyId: UUID, expiresAt: Instant): Int {
+    override suspend fun insertToken(
+        hash: ByteArray,
+        userId: UUID,
+        kind: TokenKind,
+        familyId: UUID,
+        expiresAt: Instant,
+    ): Int {
         tokens[key(hash)] = StoredToken(userId, kind, familyId, expiresAt, usedAt = null, revokedAt = null)
         return 1
     }
     override suspend fun findToken(hash: ByteArray): StoredToken? = tokens[key(hash)]
-    override suspend fun markUsed(hash: ByteArray, now: Instant): Boolean {
+    override suspend fun markUsed(
+        hash: ByteArray,
+        now: Instant,
+    ): Boolean {
         val token = tokens[key(hash)] ?: return false
         if (token.usedAt != null) return false
         tokens[key(hash)] = token.copy(usedAt = now)
         return true
     }
-    override suspend fun revokeFamily(familyId: UUID, now: Instant): Int {
+    override suspend fun revokeFamily(
+        familyId: UUID,
+        now: Instant,
+    ): Int {
         revokedFamilies += familyId
         var count = 0
         tokens.replaceAll { _, token ->
@@ -338,7 +437,10 @@ class MockComicBookCatalogRepository : ComicBookCatalogRepository {
     override suspend fun findComicBookById(id: ComicBookId): Result<ComicBook> = find { comicBooks.firstOrNull { it.id == id } }
     override suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator> = find { creators.firstOrNull { it.id == id } }
     override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> = find { storyArcs.firstOrNull { it.id == id } }
-    override suspend fun findComicBookReleasesInRange(from: CalendarDate, to: CalendarDate): Result<List<ComicBook>> {
+    override suspend fun findComicBookReleasesInRange(
+        from: CalendarDate,
+        to: CalendarDate,
+    ): Result<List<ComicBook>> {
         requestedRanges += from to to
         return error?.let { Result.Failure(it) } ?: Result.Success(releases)
     }

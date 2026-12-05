@@ -13,7 +13,11 @@ data class ComicBookCollectionQuery(
 )
 
 /** One selectable filter value, with how many collection entries it would match. */
-data class Facet<K>(val key: K, val label: String, val count: Int)
+data class Facet<K>(
+    val key: K,
+    val label: String,
+    val count: Int,
+)
 
 data class ComicBookCollectionFacets(
     val series: List<Facet<ComicBookSeriesId>>,
@@ -36,9 +40,11 @@ data class ComicBookCollectionFacets(
             )
         }
 
-        private fun <T, K> List<T>.facet(key: (T) -> K, label: (T) -> String): List<Facet<K>> =
-            groupBy(key)
-                .map { (k, items) -> Facet(k, label(items.first()), items.size) }
-                .sortedWith(compareByDescending<Facet<K>> { it.count }.thenBy { it.label.lowercase() })
+        private fun <T, K> List<T>.facet(
+            key: (T) -> K,
+            label: (T) -> String,
+        ): List<Facet<K>> = groupBy(key)
+            .map { (k, items) -> Facet(k, label(items.first()), items.size) }
+            .sortedWith(compareByDescending<Facet<K>> { it.count }.thenBy { it.label.lowercase() })
     }
 }

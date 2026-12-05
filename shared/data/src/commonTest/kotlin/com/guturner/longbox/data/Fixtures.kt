@@ -22,7 +22,10 @@ object Fixtures {
         return makeComicBook(dc, batman)
     }
 
-    private fun makeComicBook(publisher: ComicBookPublisher, series: ComicBookSeries): ComicBook = ComicBook(
+    private fun makeComicBook(
+        publisher: ComicBookPublisher,
+        series: ComicBookSeries,
+    ): ComicBook = ComicBook(
         id = ComicBookId(1),
         publisher = publisher,
         series = series,

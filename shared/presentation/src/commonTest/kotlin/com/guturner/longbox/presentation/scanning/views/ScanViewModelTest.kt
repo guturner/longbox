@@ -45,7 +45,10 @@ class ScanViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun newViewModel(initialMode: ScanMode = ScanMode.ADD, initialContainerId: ContainerId? = null) = ScanViewModel(
+    private fun newViewModel(
+        initialMode: ScanMode = ScanMode.ADD,
+        initialContainerId: ContainerId? = null,
+    ) = ScanViewModel(
         QueueComicBookScanUseCase(repo),
         CheckComicBookOwnershipUseCase(repo),
         nowMillis = { now },

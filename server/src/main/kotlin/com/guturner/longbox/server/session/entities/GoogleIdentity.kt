@@ -6,7 +6,11 @@ import com.google.api.client.json.gson.GsonFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class VerifiedGoogleUser(val subject: String, val email: String, val name: String?)
+data class VerifiedGoogleUser(
+    val subject: String,
+    val email: String,
+    val name: String?,
+)
 
 /** Port, so routes can be tested without calling Google. */
 fun interface GoogleIdentityVerifier {

@@ -70,20 +70,28 @@ class MetronClientTest {
         },
     )
 
-    private fun MockRequestHandleScope.ok(json: String, extraHeaders: Map<String, String> = emptyMap()) = respond(
+    private fun MockRequestHandleScope.ok(
+        json: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ) = respond(
         content = json,
         status = HttpStatusCode.OK,
         headers = headersOf(*(mapOf(HttpHeaders.ContentType to "application/json") + extraHeaders).map { (k, v) -> k to listOf(v) }.toTypedArray()),
     )
 
-    private fun MockRequestHandleScope.respondStatus(status: HttpStatusCode, extraHeaders: Map<String, String> = emptyMap()) = respond(
+    private fun MockRequestHandleScope.respondStatus(
+        status: HttpStatusCode,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ) = respond(
         content = "",
         status = status,
         headers = headersOf(*extraHeaders.map { (k, v) -> k to listOf(v) }.toTypedArray()),
     )
 
-    private fun page(ids: List<Long>, next: String?) =
-        """{"count":${ids.size},"next":${next?.let { "\"$it\"" } ?: "null"},"results":[${ids.joinToString(",") { listItem(it) }}]}"""
+    private fun page(
+        ids: List<Long>,
+        next: String?,
+    ) = """{"count":${ids.size},"next":${next?.let { "\"$it\"" } ?: "null"},"results":[${ids.joinToString(",") { listItem(it) }}]}"""
 
     private fun listItem(id: Long) = """{"id":$id,"number":"$id","series":{"id":9000,"name":"Absolute Batman"}}"""
 

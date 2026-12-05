@@ -2,7 +2,10 @@ package com.guturner.longbox.domain.pulling.entities
 
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
 
-data class ComicBookReleaseWeek(val start: CalendarDate, val end: CalendarDate) {
+data class ComicBookReleaseWeek(
+    val start: CalendarDate,
+    val end: CalendarDate,
+) {
     companion object {
         /**
          * The Sunday-to-Saturday week containing [day]. New comics reach US stores on

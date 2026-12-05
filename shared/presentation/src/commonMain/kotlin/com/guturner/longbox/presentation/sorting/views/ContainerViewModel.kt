@@ -20,11 +20,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class ContainerViewModel(private val containersRepository: ContainerRepository, observeComicBookCollectionEntries: Flow<List<ComicBookCollectionEntry>>) :
-    ViewModel() {
+class ContainerViewModel(
+    private val containersRepository: ContainerRepository,
+    observeComicBookCollectionEntries: Flow<List<ComicBookCollectionEntry>>,
+) : ViewModel() {
 
     private val transient = MutableStateFlow(Transient(isLoading = true))
-    private data class Transient(val isLoading: Boolean = false, val message: UiMessage? = null)
+    private data class Transient(
+        val isLoading: Boolean = false,
+        val message: UiMessage? = null,
+    )
 
     val state: StateFlow<ContainerState> =
         combine(
@@ -67,7 +72,10 @@ class ContainerViewModel(private val containersRepository: ContainerRepository, 
         refresh()
     }
 
-    fun createContainer(name: String, kind: ContainerKind) {
+    fun createContainer(
+        name: String,
+        kind: ContainerKind,
+    ) {
         viewModelScope.launch {
             transient.update { it.copy(isLoading = true) }
             val result = containersRepository.createContainer(name, kind)
@@ -75,7 +83,10 @@ class ContainerViewModel(private val containersRepository: ContainerRepository, 
         }
     }
 
-    fun renameContainer(id: ContainerId, newName: String) {
+    fun renameContainer(
+        id: ContainerId,
+        newName: String,
+    ) {
         viewModelScope.launch {
             val result = containersRepository.renameContainer(id, newName)
             if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
@@ -89,7 +100,10 @@ class ContainerViewModel(private val containersRepository: ContainerRepository, 
         }
     }
 
-    fun moveContainerToSlot(id: ContainerId, targetSlot: Int) {
+    fun moveContainerToSlot(
+        id: ContainerId,
+        targetSlot: Int,
+    ) {
         val current = state.value.slotMap
         val sourceSlot = current.indexOfFirst { it == id }
         if (sourceSlot < 0 || sourceSlot == targetSlot) return
@@ -101,7 +115,10 @@ class ContainerViewModel(private val containersRepository: ContainerRepository, 
         viewModelScope.launch { containersRepository.updateContainerSlotMap(mutable.map { it?.value }) }
     }
 
-    fun updateLabel(id: ContainerId, label: ContainerLabel?) {
+    fun updateLabel(
+        id: ContainerId,
+        label: ContainerLabel?,
+    ) {
         viewModelScope.launch {
             val result = containersRepository.updateContainerLabel(id, label)
             if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }

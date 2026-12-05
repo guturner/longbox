@@ -7,7 +7,12 @@ import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
 
-data class OwnershipCard(val title: String, val detail: String, val owned: Boolean, val barcode: ComicBookBarcode?)
+data class OwnershipCard(
+    val title: String,
+    val detail: String,
+    val owned: Boolean,
+    val barcode: ComicBookBarcode?,
+)
 
 data class DuplicateScan(
     val displayTitle: String,
@@ -19,7 +24,10 @@ data class DuplicateScan(
     val moveContainerName: String? = null,
 )
 
-data class ScanFeedback(val code: String, val message: UiMessage)
+data class ScanFeedback(
+    val code: String,
+    val message: UiMessage,
+)
 
 data class ScanState(
     val mode: ScanMode = ScanMode.ADD,

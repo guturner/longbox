@@ -127,7 +127,10 @@ class OfflineFirstComicBookCollectionRepository(
 
     override suspend fun refreshComicBookCollection(): Result<Unit> = syncNow()
 
-    override suspend fun queueComicBookScan(barcode: ComicBookBarcode, targetContainerId: ContainerId?): Result<ComicBookCollectionEntry> {
+    override suspend fun queueComicBookScan(
+        barcode: ComicBookBarcode,
+        targetContainerId: ContainerId?,
+    ): Result<ComicBookCollectionEntry> {
         loaded.await()
 
         AppLogger.info("Scan", "Queuing scan: ${barcode.fullBarcode}${targetContainerId?.let { " → container ${it.value}" } ?: ""}")
@@ -325,7 +328,10 @@ class OfflineFirstComicBookCollectionRepository(
         -> Result.Success(Unit)
     }
 
-    private fun merge(cached: CachedComicBookCollection?, queued: PendingChangeOutbox): List<ComicBookCollectionEntry> {
+    private fun merge(
+        cached: CachedComicBookCollection?,
+        queued: PendingChangeOutbox,
+    ): List<ComicBookCollectionEntry> {
         val removed = queued.changes.filterIsInstance<PendingChange.RemoveComicBookCollectionEntry>().map { it.entryId }.toSet()
         val server = cached?.entries.orEmpty().filter { it.id !in removed }
             .mapNotNull(ComicBookCollectionEntryMapper::asComicBookCollectionEntry).toMutableList()

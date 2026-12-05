@@ -6,6 +6,9 @@ package com.guturner.longbox.data.common.stores
  */
 interface KeyValueStore {
     suspend fun read(key: String): String?
-    suspend fun write(key: String, value: String)
+    suspend fun write(
+        key: String,
+        value: String,
+    )
     suspend fun delete(key: String)
 }

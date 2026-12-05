@@ -48,17 +48,18 @@ class Database(private val dataSource: DataSource) {
     }
 }
 
-fun Connection.prepare(sql: String, vararg params: Any?): PreparedStatement =
-    prepareStatement(sql).apply {
-        params.forEachIndexed { index, value ->
-            // pgjdbc maps OffsetDateTime to timestamptz; java.time.Instant is not a JDBC 4.2 type.
-            val bound = if (value is Instant) OffsetDateTime.ofInstant(value, ZoneOffset.UTC) else value
-            setObject(index + 1, bound)
-        }
+fun Connection.prepare(
+    sql: String,
+    vararg params: Any?,
+): PreparedStatement = prepareStatement(sql).apply {
+    params.forEachIndexed { index, value ->
+        // pgjdbc maps OffsetDateTime to timestamptz; java.time.Instant is not a JDBC 4.2 type.
+        val bound = if (value is Instant) OffsetDateTime.ofInstant(value, ZoneOffset.UTC) else value
+        setObject(index + 1, bound)
     }
+}
 
-fun ResultSet.instant(column: String): Instant? =
-    getObject(column, OffsetDateTime::class.java)?.toInstant()
+fun ResultSet.instant(column: String): Instant? = getObject(column, OffsetDateTime::class.java)?.toInstant()
 
 fun <T> PreparedStatement.queryList(map: (ResultSet) -> T): List<T> = use { statement ->
     statement.executeQuery().use { rs ->

@@ -33,11 +33,14 @@ import java.io.IOException
  *  - Pagination links are only followed if they stay on metron.cloud (OWASP API10:2023,
  *    unsafe consumption of APIs).
  */
-class MetronClient(private val config: MetronConfig, private val limiter: MetronRateLimiter, private val http: HttpClient = defaultHttpClient()) {
+class MetronClient(
+    private val config: MetronConfig,
+    private val limiter: MetronRateLimiter,
+    private val http: HttpClient = defaultHttpClient(),
+) {
     private val log = LoggerFactory.getLogger(MetronClient::class.java)
 
-    suspend fun issuesByUpc(code: String): Result<List<MetronIssueListItem>> =
-        getList("issue/", mapOf("upc" to code), maxPages = 1)
+    suspend fun issuesByUpc(code: String): Result<List<MetronIssueListItem>> = getList("issue/", mapOf("upc" to code), maxPages = 1)
 
     suspend fun issue(id: Long): Result<MetronIssue?> = getOne("issue/$id/")
 
@@ -45,26 +48,28 @@ class MetronClient(private val config: MetronConfig, private val limiter: Metron
 
     suspend fun arc(id: Long): Result<MetronArc?> = getOne("arc/$id/")
 
-    suspend fun releases(from: String, to: String, publisherName: String): Result<List<MetronIssueListItem>> =
-        getList(
-            "issue/",
-            mapOf(
-                "store_date_range_after" to from,
-                "store_date_range_before" to to,
-                "publisher_name" to publisherName,
-            ),
-            maxPages = 5,
-        )
+    suspend fun releases(
+        from: String,
+        to: String,
+        publisherName: String,
+    ): Result<List<MetronIssueListItem>> = getList(
+        "issue/",
+        mapOf(
+            "store_date_range_after" to from,
+            "store_date_range_before" to to,
+            "publisher_name" to publisherName,
+        ),
+        maxPages = 5,
+    )
 
-    private suspend inline fun <reified T> getOne(path: String): Result<T?> =
-        when (val response = send(Url(BASE + path))) {
-            is Result.Failure -> response
+    private suspend inline fun <reified T> getOne(path: String): Result<T?> = when (val response = send(Url(BASE + path))) {
+        is Result.Failure -> response
 
-            is Result.Success -> when (response.value.status) {
-                HttpStatusCode.NotFound -> Result.Success(null)
-                else -> Result.Success(response.value.body<T>())
-            }
+        is Result.Success -> when (response.value.status) {
+            HttpStatusCode.NotFound -> Result.Success(null)
+            else -> Result.Success(response.value.body<T>())
         }
+    }
 
     private suspend fun getList(
         path: String,

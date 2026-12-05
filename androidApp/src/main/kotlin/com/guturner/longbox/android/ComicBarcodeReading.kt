@@ -13,7 +13,10 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /** One barcode as read: the UPC-A/EAN-13 main code, and the add-on if one was read with it. */
-internal data class ComicBarcodeRead(val mainCode: String, val addOn: String?)
+internal data class ComicBarcodeRead(
+    val mainCode: String,
+    val addOn: String?,
+)
 
 /**
  * Decodes one greyscale frame. Kept free of CameraX so the same path can be fed photos in tests.
@@ -31,7 +34,11 @@ internal class ComicBarcodeDecoder {
     }
 
     /** [luma] is one byte of brightness per pixel, row by row. Returns null when no barcode is found. */
-    fun decode(luma: ByteArray, width: Int, height: Int): ComicBarcodeRead? {
+    fun decode(
+        luma: ByteArray,
+        width: Int,
+        height: Int,
+    ): ComicBarcodeRead? {
         val result = decode(PlanarYUVLuminanceSource(luma, width, height, 0, 0, width, height, false)) ?: return null
         val addOn = result.addOn() ?: findAddOnNear(result, luma, width, height)
         return ComicBarcodeRead(result.text, addOn)
@@ -43,7 +50,12 @@ internal class ComicBarcodeDecoder {
      * ones; if that first line passes above them, the add-on is never seen. Re-read single lines above and
      * below the one that worked, spaced by the barcode's own size, until one also crosses the add-on.
      */
-    private fun findAddOnNear(result: Result, luma: ByteArray, width: Int, height: Int): String? {
+    private fun findAddOnNear(
+        result: Result,
+        luma: ByteArray,
+        width: Int,
+        height: Int,
+    ): String? {
         val points = result.resultPoints?.filterNotNull().orEmpty()
         if (points.size < 2) return null
         val row = points.map { it.y }.average().toInt()
@@ -82,7 +94,11 @@ internal class ComicBarcodeDecoder {
          * level in portrait arrive sideways from the sensor; 1D symbols decode in either direction, so one
          * rotation direction serves both 90° and 270°.
          */
-        fun rotate90(luma: ByteArray, width: Int, height: Int): Triple<ByteArray, Int, Int> {
+        fun rotate90(
+            luma: ByteArray,
+            width: Int,
+            height: Int,
+        ): Triple<ByteArray, Int, Int> {
             val rotated = ByteArray(luma.size)
             for (y in 0 until height) for (x in 0 until width) rotated[x * height + (height - 1 - y)] = luma[y * width + x]
             return Triple(rotated, height, width)
@@ -99,14 +115,21 @@ internal class ComicBarcodeDecoder {
  * After accepting a code it starts over, so a barcode held in view keeps being reported every
  * [confirmFrames] frames; de-duplicating those is the scan screen's job.
  */
-internal class ComicBarcodeConfirmer(private val confirmFrames: Int = CONFIRM_FRAMES, private val mainOnlyGraceMs: Long = MAIN_ONLY_GRACE_MS) {
+internal class ComicBarcodeConfirmer(
+    private val confirmFrames: Int = CONFIRM_FRAMES,
+    private val mainOnlyGraceMs: Long = MAIN_ONLY_GRACE_MS,
+) {
     private var pendingMain: String? = null
     private var pendingAddOn: String? = null
     private var mainCount: Int = 0
     private var mainFirstSeen: Long = 0L
 
     /** Feeds one decoded frame; returns the accepted read once it is confirmed, otherwise null. */
-    fun onFrame(mainCode: String, addOn: String?, nowMillis: Long): ComicBarcodeRead? {
+    fun onFrame(
+        mainCode: String,
+        addOn: String?,
+        nowMillis: Long,
+    ): ComicBarcodeRead? {
         if (mainCode != pendingMain) {
             // New barcode seen — reset confirmation window.
             pendingMain = mainCode

@@ -31,7 +31,10 @@ import java.util.Base64
  * Google issues "Desktop app" clients a client_secret that must be sent but, per RFC 8252 §8.5,
  * is not treated as confidential.
  */
-class GoogleLoopbackSignIn(private val clientId: String, private val clientSecret: String) {
+class GoogleLoopbackSignIn(
+    private val clientId: String,
+    private val clientSecret: String,
+) {
     private val random = SecureRandom()
 
     suspend fun requestIdToken(): String? = withContext(Dispatchers.IO) {
@@ -75,22 +78,25 @@ class GoogleLoopbackSignIn(private val clientId: String, private val clientSecre
         }
     }
 
-    private suspend fun exchange(code: String, verifier: String, redirectUri: String): String? =
-        HttpClient(OkHttp).use { http ->
-            val response = http.submitForm(
-                url = "https://oauth2.googleapis.com/token",
-                formParameters = Parameters.build {
-                    append("code", code)
-                    append("client_id", clientId)
-                    append("client_secret", clientSecret)
-                    append("code_verifier", verifier)
-                    append("redirect_uri", redirectUri)
-                    append("grant_type", "authorization_code")
-                },
-            )
-            if (!response.status.isSuccess()) return null
-            Json.parseToJsonElement(response.bodyAsText()).jsonObject["id_token"]?.jsonPrimitive?.content
-        }
+    private suspend fun exchange(
+        code: String,
+        verifier: String,
+        redirectUri: String,
+    ): String? = HttpClient(OkHttp).use { http ->
+        val response = http.submitForm(
+            url = "https://oauth2.googleapis.com/token",
+            formParameters = Parameters.build {
+                append("code", code)
+                append("client_id", clientId)
+                append("client_secret", clientSecret)
+                append("code_verifier", verifier)
+                append("redirect_uri", redirectUri)
+                append("grant_type", "authorization_code")
+            },
+        )
+        if (!response.status.isSuccess()) return null
+        Json.parseToJsonElement(response.bodyAsText()).jsonObject["id_token"]?.jsonPrimitive?.content
+    }
 
     private fun randomUrlSafe(bytes: Int) = base64Url(ByteArray(bytes).also(random::nextBytes))
     private fun base64Url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)

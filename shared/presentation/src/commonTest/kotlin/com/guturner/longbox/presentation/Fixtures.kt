@@ -20,7 +20,10 @@ object Fixtures {
     val imageComicsComicBookPublisher = ComicBookPublisher(PublisherId(2), "Image Comics")
     val dynamiteEntertainmentComicBookPublisher = ComicBookPublisher(PublisherId(3), "Dynamite Entertainment")
 
-    fun comicBook(id: Long, publisher: ComicBookPublisher) = ComicBook(
+    fun comicBook(
+        id: Long,
+        publisher: ComicBookPublisher,
+    ) = ComicBook(
         id = ComicBookId(id),
         publisher = publisher,
         series = ComicBookSeries(ComicBookSeriesId(id), "Series $id", "Series $id", 1, 2024),

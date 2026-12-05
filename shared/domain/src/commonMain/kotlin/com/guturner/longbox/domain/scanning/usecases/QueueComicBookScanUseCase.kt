@@ -13,9 +13,8 @@ class QueueComicBookScanUseCase(private val comicBookCollectionRepository: Comic
         mainCode: String,
         addOn: String?,
         targetContainerId: ContainerId? = null,
-    ): Result<ComicBookCollectionEntry> =
-        when (val parsed = ComicBookBarcode.parse(mainCode, addOn)) {
-            is ComicBookBarcodeParseResult.Invalid -> Result.Failure(ApplicationError.InvalidBarcode(parsed.error))
-            is ComicBookBarcodeParseResult.Valid -> comicBookCollectionRepository.queueComicBookScan(parsed.barcode, targetContainerId)
-        }
+    ): Result<ComicBookCollectionEntry> = when (val parsed = ComicBookBarcode.parse(mainCode, addOn)) {
+        is ComicBookBarcodeParseResult.Invalid -> Result.Failure(ApplicationError.InvalidBarcode(parsed.error))
+        is ComicBookBarcodeParseResult.Valid -> comicBookCollectionRepository.queueComicBookScan(parsed.barcode, targetContainerId)
+    }
 }

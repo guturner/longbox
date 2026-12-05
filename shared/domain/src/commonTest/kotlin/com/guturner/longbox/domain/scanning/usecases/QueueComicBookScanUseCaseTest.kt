@@ -31,8 +31,7 @@ class QueueComicBookScanUseCaseTest {
         variants = listOf(ComicBookCover("Cover B Jim Lee", null, coverB), ComicBookCover("Cover C", null, "${upc}00131")),
     )
 
-    private fun barcode(code: String) =
-        (ComicBookBarcode.parse(code) as ComicBookBarcodeParseResult.Valid).barcode
+    private fun barcode(code: String) = (ComicBookBarcode.parse(code) as ComicBookBarcodeParseResult.Valid).barcode
 
     @Test
     fun testInvalidScanNeverReachesRepository() = runTest {

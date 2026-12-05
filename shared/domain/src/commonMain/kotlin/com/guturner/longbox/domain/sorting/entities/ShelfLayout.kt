@@ -21,7 +21,10 @@ object ShelfLayout {
      *   another device since this layout was read) keep their slot if it's still free, otherwise
      *   they take the first free slot — the same place a newly created container goes.
      */
-    fun <T> assign(current: List<Pair<T, Int>>, requested: List<T?>): Map<T, Int> {
+    fun <T> assign(
+        current: List<Pair<T, Int>>,
+        requested: List<T?>,
+    ): Map<T, Int> {
         val known = current.mapTo(HashSet()) { it.first }
         val slots = LinkedHashMap<T, Int>()
         val taken = HashSet<Int>()
@@ -69,6 +72,5 @@ object ShelfLayout {
      * True when [current] (in creation order) still has the shelves in creation order, i.e. nobody
      * has arranged them since. Gaps left by deleted containers don't count as arranging.
      */
-    fun <T> isInCreationOrder(current: List<Pair<T, Int>>): Boolean =
-        current.zipWithNext().all { (a, b) -> a.second < b.second }
+    fun <T> isInCreationOrder(current: List<Pair<T, Int>>): Boolean = current.zipWithNext().all { (a, b) -> a.second < b.second }
 }

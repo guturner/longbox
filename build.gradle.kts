@@ -26,6 +26,10 @@ allprojects {
             exclude { it.file.path.contains("${java.io.File.separator}build${java.io.File.separator}") }
         }
     }
+    // In `./gradlew ktlintFormat ktlintCheck`, check the formatted files rather than racing the formatter.
+    tasks.matching { it.name.startsWith("ktlint") && it.name.endsWith("Check") }.configureEach {
+        mustRunAfter(tasks.matching { it.name.startsWith("ktlint") && it.name.endsWith("Format") })
+    }
 }
 
 dependencies {

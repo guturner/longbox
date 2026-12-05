@@ -68,6 +68,8 @@ class ComicBookReleaseWeekViewModel(
         }
     }
 
-    private fun applyFilter(comics: List<ComicBook>, enabled: Set<String>): List<ComicBook> =
-        comics.filter { enabled.isEmpty() || it.publisher.name in enabled }
+    private fun applyFilter(
+        comics: List<ComicBook>,
+        enabled: Set<String>,
+    ): List<ComicBook> = comics.filter { enabled.isEmpty() || it.publisher.name in enabled }
 }

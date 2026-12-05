@@ -61,7 +61,10 @@ object MetronMapper {
     )
 
     /** List results lack credits and publisher, so the caller supplies the publisher it filtered by. */
-    fun asReleaseComic(item: MetronIssueListItem, publisher: ComicBookPublisher): ComicBook = ComicBook(
+    fun asReleaseComic(
+        item: MetronIssueListItem,
+        publisher: ComicBookPublisher,
+    ): ComicBook = ComicBook(
         id = ComicBookId(item.id),
         publisher = publisher,
         series = ComicBookSeries(ComicBookSeriesId(item.series.id), item.series.name, item.series.name, item.series.volume, item.series.yearBegan),

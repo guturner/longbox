@@ -35,8 +35,7 @@ class StoryArcViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel(storyArcId: StoryArcId = theZoo.id) =
-        StoryArcViewModel(storyArcId, LookupStoryArcInCatalogUseCase(catalogRepository))
+    private fun viewModel(storyArcId: StoryArcId = theZoo.id) = StoryArcViewModel(storyArcId, LookupStoryArcInCatalogUseCase(catalogRepository))
 
     @Test
     fun testLoadsStoryArcFromCatalog() = runTest {

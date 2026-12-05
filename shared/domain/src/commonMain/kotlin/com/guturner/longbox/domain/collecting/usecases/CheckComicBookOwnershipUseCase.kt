@@ -13,7 +13,10 @@ sealed interface ComicBookOwnership {
     data class Owned(val copies: List<ComicBookCollectionEntry>) : ComicBookOwnership
 
     /** Same series and issue number, but a different cover variant or printing. */
-    data class OwnIssueDifferentCover(val copies: List<ComicBookCollectionEntry>, val barcode: ComicBookBarcode) : ComicBookOwnership
+    data class OwnIssueDifferentCover(
+        val copies: List<ComicBookCollectionEntry>,
+        val barcode: ComicBookBarcode,
+    ) : ComicBookOwnership
 
     data class NotOwned(val barcode: ComicBookBarcode) : ComicBookOwnership
 
@@ -25,7 +28,10 @@ sealed interface ComicBookOwnership {
  * in a shop with no signal. The barcode alone is enough: UPC = series, supplement = issue/cover/printing.
  */
 class CheckComicBookOwnershipUseCase(private val comicBookCollectionRepository: ComicBookCollectionRepository) {
-    suspend operator fun invoke(mainCode: String, addOn: String?): ComicBookOwnership {
+    suspend operator fun invoke(
+        mainCode: String,
+        addOn: String?,
+    ): ComicBookOwnership {
         val barcode = when (val parsed = ComicBookBarcode.parse(mainCode, addOn)) {
             is ComicBookBarcodeParseResult.Invalid -> return ComicBookOwnership.Invalid(parsed.error)
             is ComicBookBarcodeParseResult.Valid -> parsed.barcode
@@ -33,7 +39,10 @@ class CheckComicBookOwnershipUseCase(private val comicBookCollectionRepository: 
         return check(barcode, comicBookCollectionRepository.observeComicBookCollectionEntries().first())
     }
 
-    fun check(barcode: ComicBookBarcode, entries: List<ComicBookCollectionEntry>): ComicBookOwnership {
+    fun check(
+        barcode: ComicBookBarcode,
+        entries: List<ComicBookCollectionEntry>,
+    ): ComicBookOwnership {
         val exact = entries.filter { entry -> barcode.fullBarcode in entry.knownCodes() }
         if (exact.isNotEmpty()) return ComicBookOwnership.Owned(exact)
 

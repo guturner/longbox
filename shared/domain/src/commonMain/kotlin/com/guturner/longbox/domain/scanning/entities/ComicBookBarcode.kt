@@ -13,7 +13,10 @@ import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
  * Older (pre-~1993) books may only carry a 2-digit add-on or none at all; those still parse,
  * but [supplement] is null and lookups fall back to a series-level match.
  */
-data class ComicBookBarcode(val upc: String, val supplement: String?) {
+data class ComicBookBarcode(
+    val upc: String,
+    val supplement: String?,
+) {
 
     /** The full 17-digit code Metron stores in its `upc` field (or 12 digits when no add-on). */
     val fullBarcode: String get() = upc + (supplement ?: "")
@@ -28,12 +31,11 @@ data class ComicBookBarcode(val upc: String, val supplement: String?) {
     val isCoverA: Boolean get() = coverVariant == null || coverVariant == 1
 
     /** Same issue and printing, but Cover A. Used as a lookup fallback for variant covers. */
-    fun asCoverA(): ComicBookBarcode =
-        if (supplement == null || isCoverA) {
-            this
-        } else {
-            copy(supplement = supplement.substring(0, 3) + "1" + supplement.substring(4))
-        }
+    fun asCoverA(): ComicBookBarcode = if (supplement == null || isCoverA) {
+        this
+    } else {
+        copy(supplement = supplement.substring(0, 3) + "1" + supplement.substring(4))
+    }
 
     override fun toString(): String = if (supplement == null) upc else "$upc $supplement"
 
@@ -44,7 +46,10 @@ data class ComicBookBarcode(val upc: String, val supplement: String?) {
          *  - a single 17-digit string (12 + 5), or
          *  - an EAN-13 with a leading 0, which is the same number as a UPC-A.
          */
-        fun parse(main: String, addOn: String? = null): ComicBookBarcodeParseResult {
+        fun parse(
+            main: String,
+            addOn: String? = null,
+        ): ComicBookBarcodeParseResult {
             val digits = main.filter { !it.isWhitespace() && it != '-' }
             val extra = addOn?.filter { !it.isWhitespace() }?.takeIf { it.isNotEmpty() }
 

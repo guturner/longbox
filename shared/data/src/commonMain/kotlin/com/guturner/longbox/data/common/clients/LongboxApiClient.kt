@@ -42,7 +42,11 @@ import kotlinx.serialization.json.Json
  * The one place that knows HTTP. Native clients use bearer tokens with automatic refresh
  * (Ktor Auth plugin); the web client relies on same-origin HttpOnly cookies and refreshes on 401.
  */
-class LongboxApiClient(engine: HttpClientEngine, private val baseUrl: String, private val transport: SessionTransport) {
+class LongboxApiClient(
+    engine: HttpClientEngine,
+    private val baseUrl: String,
+    private val transport: SessionTransport,
+) {
     val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -132,23 +136,21 @@ class LongboxApiClient(engine: HttpClientEngine, private val baseUrl: String, pr
         Result.Failure(ApplicationError.Offline)
     }
 
-    suspend inline fun <reified T> get(crossinline block: HttpRequestBuilder.() -> Unit): Result<T> =
-        when (val result = send { block() }) {
-            is Result.Success -> try {
-                Result.Success(result.value.body<T>())
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Result.Failure(ApplicationError.Unexpected("Unexpected response format from server"))
-            }
-
-            is Result.Failure -> result
+    suspend inline fun <reified T> get(crossinline block: HttpRequestBuilder.() -> Unit): Result<T> = when (val result = send { block() }) {
+        is Result.Success -> try {
+            Result.Success(result.value.body<T>())
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.Failure(ApplicationError.Unexpected("Unexpected response format from server"))
         }
 
-    suspend fun signIn(request: GoogleSignInRequest): HttpResponse =
-        plain.post("$API_V1/auth/google") {
-            contentType(ContentType.Application.Json)
-            setBody(request)
-        }
+        is Result.Failure -> result
+    }
+
+    suspend fun signIn(request: GoogleSignInRequest): HttpResponse = plain.post("$API_V1/auth/google") {
+        contentType(ContentType.Application.Json)
+        setBody(request)
+    }
 
     suspend fun logout(tokens: StoredTokens?) {
         runCatching {

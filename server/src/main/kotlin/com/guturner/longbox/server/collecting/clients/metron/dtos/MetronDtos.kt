@@ -9,13 +9,25 @@ import kotlinx.serialization.Serializable
  */
 
 @Serializable
-data class MetronPage<T>(val count: Int, val next: String? = null, val results: List<T>)
+data class MetronPage<T>(
+    val count: Int,
+    val next: String? = null,
+    val results: List<T>,
+)
 
 @Serializable
-data class MetronGeneric(val id: Long, val name: String)
+data class MetronGeneric(
+    val id: Long,
+    val name: String,
+)
 
 @Serializable
-data class MetronBasicSeries(val id: Long, val name: String, val volume: Int = 1, @SerialName("year_began") val yearBegan: Int = 0)
+data class MetronBasicSeries(
+    val id: Long,
+    val name: String,
+    val volume: Int = 1,
+    @SerialName("year_began") val yearBegan: Int = 0,
+)
 
 /** Issue list item (`/api/issue/?...`). */
 @Serializable
@@ -39,10 +51,18 @@ data class MetronIssueSeries(
 
 /** Credit ids are creator ids (CreditReadSerializer: id = creator.id). */
 @Serializable
-data class MetronCredit(val id: Long, val creator: String, val role: List<MetronGeneric> = emptyList())
+data class MetronCredit(
+    val id: Long,
+    val creator: String,
+    val role: List<MetronGeneric> = emptyList(),
+)
 
 @Serializable
-data class MetronVariant(val name: String = "", val upc: String = "", val image: String? = null)
+data class MetronVariant(
+    val name: String = "",
+    val upc: String = "",
+    val image: String? = null,
+)
 
 /** Issue detail (`/api/issue/{id}/`). */
 @Serializable
@@ -76,4 +96,9 @@ data class MetronCreator(
 )
 
 @Serializable
-data class MetronArc(val id: Long, val name: String, val desc: String = "", val image: String? = null)
+data class MetronArc(
+    val id: Long,
+    val name: String,
+    val desc: String = "",
+    val image: String? = null,
+)

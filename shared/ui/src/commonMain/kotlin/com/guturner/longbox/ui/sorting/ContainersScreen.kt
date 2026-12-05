@@ -119,7 +119,11 @@ private val PILL_H_PAD = 8.dp
 private val PILL_GAP = 6.dp
 private val ROW_GAP = 6.dp
 
-private data class DragInfo(val containerId: ContainerId, val startGlobalOffset: Offset, val currentGlobalOffset: Offset = startGlobalOffset)
+private data class DragInfo(
+    val containerId: ContainerId,
+    val startGlobalOffset: Offset,
+    val currentGlobalOffset: Offset = startGlobalOffset,
+)
 
 /**
  * Returns the flat slot index of the nearest grid slot to [dropGlobal],
@@ -616,7 +620,10 @@ private fun ContainerPill(
     }
 }
 
-private fun containerImageRes(kind: ContainerKind, entryCount: Int) = when (kind) {
+private fun containerImageRes(
+    kind: ContainerKind,
+    entryCount: Int,
+) = when (kind) {
     ContainerKind.STACK -> when {
         entryCount >= 25 -> Res.drawable.container_stack_tall
         entryCount >= 10 -> Res.drawable.container_stack_medium
@@ -643,7 +650,10 @@ private fun kindLabel(kind: ContainerKind) = when (kind) {
 }
 
 @Composable
-internal fun CreateContainerDialog(onCreate: (String, ContainerKind) -> Unit, onDismiss: () -> Unit) {
+internal fun CreateContainerDialog(
+    onCreate: (String, ContainerKind) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(ContainerKind.SHORT_BOX) }
 
@@ -902,7 +912,11 @@ private fun logoResourcePath(slug: ContainerLabelLogo): String = when (slug) {
 }
 
 @Composable
-private fun RenameContainerDialog(current: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
+private fun RenameContainerDialog(
+    current: String,
+    onRename: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var name by remember { mutableStateOf(current) }
     AlertDialog(
         onDismissRequest = onDismiss,

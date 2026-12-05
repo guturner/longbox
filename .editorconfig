@@ -30,10 +30,11 @@ ij_kotlin_name_count_to_use_star_import_for_members = 2147483647
 # Compose UI functions are named like types (ContainersScreen, GridRow).
 ktlint_function_naming_ignore_when_annotated_with = Composable
 
-# Whether a signature that would fit on one line is wrapped is the author's call (a long parameter
-# list often reads better one per line). parameter-list-wrapping still requires that a wrapped
-# list puts every parameter on its own line.
-ktlint_standard_function-signature = disabled
+# Functions and class constructors with 2+ parameters put each parameter on its own line;
+# with 0 or 1 they stay on one line (as long as it fits).
+ktlint_function_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than = 2
+ktlint_standard_class-signature = enabled
+ktlint_class_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than = 2
 
 # Class bodies may or may not open with a blank line; both are used. (Already off outside
 # ktlint_official; stated so a code style change doesn't flip it on.)

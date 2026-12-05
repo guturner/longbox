@@ -12,7 +12,10 @@ import java.sql.ResultSet
 import java.util.UUID
 
 object ComicBookCollectionEntryMapper {
-    fun asComicBookCollectionEntry(json: Json, rs: ResultSet): ComicBookCollectionEntry = ComicBookCollectionEntry(
+    fun asComicBookCollectionEntry(
+        json: Json,
+        rs: ResultSet,
+    ): ComicBookCollectionEntry = ComicBookCollectionEntry(
         id = ComicBookCollectionEntryId(rs.getObject("id", UUID::class.java).toString()),
         scannedBarcode = rs.getString("scanned_code"),
         state = ComicBookCollectionEntryLifecycleState.valueOf(rs.getString("status")),

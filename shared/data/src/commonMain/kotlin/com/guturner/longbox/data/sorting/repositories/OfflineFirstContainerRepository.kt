@@ -100,10 +100,9 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override fun observeContainers(): Flow<List<Container>> =
-        cache.asStateFlow().map { cached ->
-            cached?.containers.orEmpty().mapNotNull(ContainerMapper::asContainer)
-        }
+    override fun observeContainers(): Flow<List<Container>> = cache.asStateFlow().map { cached ->
+        cached?.containers.orEmpty().mapNotNull(ContainerMapper::asContainer)
+    }
 
     override suspend fun refreshContainers(): Result<Unit> {
         loaded.join()
@@ -166,7 +165,10 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override suspend fun renameContainer(id: ContainerId, newName: String): Result<Container> {
+    override suspend fun renameContainer(
+        id: ContainerId,
+        newName: String,
+    ): Result<Container> {
         val result = apiClient.send {
             method = HttpMethod.Patch
             url.takeFrom("$API_V1/containers/${id.value}")
@@ -197,7 +199,10 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override suspend fun updateContainerLabel(id: ContainerId, label: ContainerLabel?): Result<Container> {
+    override suspend fun updateContainerLabel(
+        id: ContainerId,
+        label: ContainerLabel?,
+    ): Result<Container> {
         val result = apiClient.send {
             method = HttpMethod.Patch
             url.takeFrom("$API_V1/containers/${id.value}/label")
@@ -347,11 +352,10 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override fun observeContainerSlotMap(): Flow<List<String?>> =
-        cache.asStateFlow().map { cached ->
-            // Oldest first, so if two ever claim one slot the same one wins on every device.
-            ShelfLayout.grid(cached?.containers.orEmpty().sortedBy { it.createdAtEpochMillis }.map { it.id to it.sortOrder })
-        }
+    override fun observeContainerSlotMap(): Flow<List<String?>> = cache.asStateFlow().map { cached ->
+        // Oldest first, so if two ever claim one slot the same one wins on every device.
+        ShelfLayout.grid(cached?.containers.orEmpty().sortedBy { it.createdAtEpochMillis }.map { it.id to it.sortOrder })
+    }
 
     override suspend fun updateContainerSlotMap(map: List<String?>) {
         loaded.join()
@@ -410,7 +414,10 @@ class OfflineFirstContainerRepository(
     }
 
     /** [containers] with the slots [layout] gives them, placed the way the server will place them. */
-    private fun withLayout(containers: List<ContainerDto>, layout: List<String?>): List<ContainerDto> {
+    private fun withLayout(
+        containers: List<ContainerDto>,
+        layout: List<String?>,
+    ): List<ContainerDto> {
         val current = containers.sortedBy { it.createdAtEpochMillis }.map { it.id to it.sortOrder }
         val slots = ShelfLayout.assign(current, layout)
         return containers.map { dto -> slots[dto.id]?.let { dto.copy(sortOrder = it) } ?: dto }

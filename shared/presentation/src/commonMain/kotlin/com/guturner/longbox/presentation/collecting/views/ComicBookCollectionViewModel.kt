@@ -127,7 +127,10 @@ class ComicBookCollectionViewModel(
         }
     }
 
-    fun moveToContainer(comicBookCollectionEntryId: ComicBookCollectionEntryId, containerId: ContainerId) {
+    fun moveToContainer(
+        comicBookCollectionEntryId: ComicBookCollectionEntryId,
+        containerId: ContainerId,
+    ) {
         viewModelScope.launch {
             val result = containerRepository?.moveComicBookCollectionEntryToContainer(comicBookCollectionEntryId, containerId)
             if (result is Result.Failure) {
@@ -139,7 +142,11 @@ class ComicBookCollectionViewModel(
         }
     }
 
-    fun createContainerAndMove(name: String, kind: ContainerKind, comicBookCollectionEntryId: ComicBookCollectionEntryId) {
+    fun createContainerAndMove(
+        name: String,
+        kind: ContainerKind,
+        comicBookCollectionEntryId: ComicBookCollectionEntryId,
+    ) {
         viewModelScope.launch {
             val created = containerRepository?.createContainer(name, kind) ?: return@launch
             if (created is Result.Failure) {
@@ -225,8 +232,7 @@ class ComicBookCollectionViewModel(
         }
     }
 
-    private fun updateFilter(change: (ComicBookCollectionQueryFilter) -> ComicBookCollectionQueryFilter) =
-        query.update { it.copy(filter = change(it.filter)) }
+    private fun updateFilter(change: (ComicBookCollectionQueryFilter) -> ComicBookCollectionQueryFilter) = query.update { it.copy(filter = change(it.filter)) }
 
     private fun <T> Set<T>.toggle(item: T): Set<T> = if (item in this) this - item else this + item
 
