@@ -1,18 +1,16 @@
 package com.guturner.longbox.presentation.pulling.views
 
-import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.common.ApplicationError
-import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
-import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
+import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
+import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCatalogRepository
-import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.MockPullListRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
@@ -47,7 +45,6 @@ class PullListViewModelTest {
 
     private val pullListRepository = MockPullListRepository()
     private val catalogRepository = MockComicBookCatalogRepository()
-    private val comicBookCollectionRepository = MockComicBookCollectionRepository()
 
     @BeforeTest
     fun setup() {
@@ -66,7 +63,7 @@ class PullListViewModelTest {
     private fun TestScope.viewModel(comics: List<ComicBook>): PullListViewModel {
         catalogRepository.comicBooks = comics
         val useCase = LookupWeeklyPullListUseCase(catalogRepository, clock)
-        val vm = PullListViewModel(pullListRepository, comicBookCollectionRepository, useCase, clock)
+        val vm = PullListViewModel(pullListRepository, useCase, clock)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
         return vm
     }
@@ -149,21 +146,48 @@ class PullListViewModelTest {
     }
 
     @Test
-    fun testAddPublisherShowsItsComicsWithoutRefetching() = runTest {
+    fun testFetchesReleasesOnlyForPublishersOnThePullList() = runTest {
+        // Given
+        pullListRepository.entries.value = listOf(dcOnPullList, imageSeriesOnPullList)
+
+        // When
+        viewModel(listOf(dcComic, imageComic))
+
+        // Then
+        assertEquals(listOf(setOf("DC Comics", "Image Comics")), catalogRepository.requestedPublishers)
+    }
+
+    @Test
+    fun testAddingANewPublisherFetchesItsReleases() = runTest {
         // Given
         pullListRepository.entries.value = listOf(dcOnPullList)
         val vm = viewModel(listOf(dcComic, dynamiteComic))
 
         // When
-        vm.addPublisher("Dynamite Entertainment")
+        pullListRepository.addToPullList(PullListEntry.ByPublisher("Dynamite Entertainment"))
 
         // Then
-        assertTrue(PullListEntry.ByPublisher("Dynamite Entertainment") in vm.state.value.entries)
+        assertEquals(listOf(setOf("DC Comics"), setOf("DC Comics", "Dynamite Entertainment")), catalogRepository.requestedPublishers)
         assertEquals(setOf(dcComic, dynamiteComic), vm.readyComicBooks().toSet())
+    }
+
+    @Test
+    fun testEditsWithinFollowedPublishersReFilterWithoutRefetching() = runTest {
+        // Given
+        val dcSeries = PullListEntry.BySeries(dcComic.series.id, "Series 1", "DC Comics", fromIssue = "1")
+        pullListRepository.entries.value = listOf(dcSeries)
+        val vm = viewModel(listOf(dcComic))
+        val excludingDcSeries = PullListEntry.ByPublisher("DC Comics", listOf(SeriesExclusion(dcComic.series.id, "Series 1")))
+
+        // When: a range narrowed out and a publisher-wide entry that excludes the same title
+        pullListRepository.entries.value = listOf(dcSeries.copy(fromIssue = "2"), excludingDcSeries)
+
+        // Then
+        assertTrue(vm.readyComicBooks().isEmpty())
         assertEquals(
             1,
             catalogRepository.requestedWeeks.size,
-            "Pull list edits must re-filter the loaded week, not hit Metron's rate limit",
+            "Pull list edits that keep the same publishers must re-filter the loaded week, not hit Metron's rate limit",
         )
     }
 
@@ -195,65 +219,77 @@ class PullListViewModelTest {
     }
 
     @Test
-    fun testKnownPublishersStartWithDefaults() = runTest {
-        // Given / When: an empty library
-        val vm = viewModel(emptyList())
+    fun testExcludeSeriesHidesItAndCanBeUndone() = runTest {
+        // Given: DC followed whole, and the Image comic's series followed on its own
+        pullListRepository.entries.value = listOf(dcOnPullList, imageSeriesOnPullList)
+        val vm = viewModel(listOf(dcComic, imageComic))
+
+        // When
+        val dcEdit = vm.excludeSeries(dcComic)
+        val imageEdit = vm.excludeSeries(imageComic)
+
+        // Then: DC stays followed but without that title; the Image series entry is gone
+        val dcWithoutSeries = PullListEntry.ByPublisher("DC Comics", listOf(SeriesExclusion(dcComic.series.id, dcComic.series.displayName)))
+        assertEquals(PullListEdit(removed = listOf(dcOnPullList), added = listOf(dcWithoutSeries)), dcEdit)
+        assertEquals(PullListEdit(removed = listOf(imageSeriesOnPullList), added = emptyList()), imageEdit)
+        assertEquals(listOf<PullListEntry>(dcWithoutSeries), vm.state.value.entries)
+        assertTrue(vm.readyComicBooks().isEmpty())
+
+        // When
+        vm.undo(imageEdit!!)
+        vm.undo(dcEdit!!)
 
         // Then
-        assertEquals(DEFAULT_PULL_LIST_PUBLISHERS.sorted(), vm.state.value.knownPublishers)
+        assertEquals(setOf(dcOnPullList, imageSeriesOnPullList), vm.state.value.entries.toSet())
+        assertEquals(setOf(dcComic, imageComic), vm.readyComicBooks().toSet())
     }
 
     @Test
-    fun testKnownPublishersAddPublishersFromCollection() = runTest {
-        // Given: the library has DC (already a default) and Image (not a default)
-        comicBookCollectionRepository.entries.value = listOf(
-            Fixtures.comicBookCollectionEntry(E1, dcComic),
-            Fixtures.comicBookCollectionEntry(E2, imageComic),
-            Fixtures.comicBookCollectionEntry(E3, dcComic),
-        )
-
-        // When
-        val vm = viewModel(emptyList())
-
-        // Then: defaults plus Image, each once, alphabetical
-        assertEquals((DEFAULT_PULL_LIST_PUBLISHERS + "Image Comics").sorted(), vm.state.value.knownPublishers)
-    }
-
-    @Test
-    fun testSeriesInCollectionAreDistinctAndSorted() = runTest {
-        // Given: two copies of one DC series, one Image series, and an unresolved scan
-        comicBookCollectionRepository.entries.value = listOf(
-            Fixtures.comicBookCollectionEntry(E1, imageComic),
-            Fixtures.comicBookCollectionEntry(E2, dcComic),
-            Fixtures.comicBookCollectionEntry(E3, dcComic),
-            Fixtures.comicBookCollectionEntry(E4, comicBook = null, state = ComicBookCollectionEntryLifecycleState.PENDING),
-        )
-
-        // When
-        val vm = viewModel(emptyList())
-
-        // Then: one choice per series, labeled with the series' display name (name + start year)
-        assertEquals(
-            listOf(
-                PullListEntry.BySeries(dcComic.series.id, dcComic.series.displayName, "DC Comics"),
-                PullListEntry.BySeries(imageComic.series.id, imageComic.series.displayName, "Image Comics"),
-            ),
-            vm.state.value.seriesInCollection,
-        )
-    }
-
-    @Test
-    fun testPickerDataUpdatesWhenCollectionChanges() = runTest {
+    fun testExcludePublisherDropsEverythingFromIt() = runTest {
         // Given
-        val vm = viewModel(emptyList())
-        assertTrue(vm.state.value.seriesInCollection.isEmpty())
+        val imagePublisher = PullListEntry.ByPublisher("Image Comics")
+        pullListRepository.entries.value = listOf(dcOnPullList, imageSeriesOnPullList, imagePublisher)
+        val vm = viewModel(listOf(dcComic, imageComic))
 
-        // When: a scan resolves in the background
-        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, imageComic))
+        // When
+        val edit = vm.excludePublisher(imageComic)
 
         // Then
-        assertEquals(listOf(imageComic.series.id), vm.state.value.seriesInCollection.map { it.comicBookSeriesId })
-        assertTrue("Image Comics" in vm.state.value.knownPublishers)
+        assertEquals(PullListEdit(removed = listOf(imageSeriesOnPullList, imagePublisher), added = emptyList()), edit)
+        assertEquals(listOf<PullListEntry>(dcOnPullList), vm.state.value.entries)
+        assertEquals(listOf(dcComic), vm.readyComicBooks())
+    }
+
+    @Test
+    fun testIncludeAgainBringsAnExcludedTitleBack() = runTest {
+        // Given
+        val dcExclusion = SeriesExclusion(dcComic.series.id, dcComic.series.displayName)
+        val otherExclusion = SeriesExclusion(ComicBookSeriesId(99), "Other (2024)")
+        val dcWithExclusions = PullListEntry.ByPublisher("DC Comics", listOf(dcExclusion, otherExclusion))
+        pullListRepository.entries.value = listOf(dcWithExclusions)
+        val vm = viewModel(listOf(dcComic))
+        assertTrue(vm.readyComicBooks().isEmpty())
+
+        // When
+        vm.includeAgain(dcWithExclusions, dcExclusion)
+
+        // Then
+        assertEquals(listOf<PullListEntry>(PullListEntry.ByPublisher("DC Comics", listOf(otherExclusion))), vm.state.value.entries)
+        assertEquals(listOf(dcComic), vm.readyComicBooks())
+    }
+
+    @Test
+    fun testExcludingSomethingNotOnThePullListChangesNothing() = runTest {
+        // Given
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(dcComic))
+
+        // When
+        val edit = vm.excludePublisher(dynamiteComic)
+
+        // Then
+        assertEquals(null, edit)
+        assertEquals(listOf<PullListEntry>(dcOnPullList), vm.state.value.entries)
     }
 
     @Test
@@ -488,10 +524,5 @@ class PullListViewModelTest {
         val THIS_WEEK = ComicBookReleaseWeek(CalendarDate(2024, 9, 29), CalendarDate(2024, 10, 5))
         val PREVIOUS_WEEK = ComicBookReleaseWeek(CalendarDate(2024, 9, 22), CalendarDate(2024, 9, 28))
         val NEXT_WEEK = ComicBookReleaseWeek(CalendarDate(2024, 10, 6), CalendarDate(2024, 10, 12))
-
-        val E1 = ComicBookCollectionEntryId("e1")
-        val E2 = ComicBookCollectionEntryId("e2")
-        val E3 = ComicBookCollectionEntryId("e3")
-        val E4 = ComicBookCollectionEntryId("e4")
     }
 }

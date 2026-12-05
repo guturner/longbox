@@ -29,6 +29,19 @@ data class MetronBasicSeries(
     @SerialName("year_began") val yearBegan: Int = 0,
 )
 
+/**
+ * Series list item (`/api/series/?...`). [series] is Metron's display string, e.g. "Batman (2016)".
+ * The publisher is part of SeriesListSerializer but kept optional so a schema change can't break search.
+ */
+@Serializable
+data class MetronSeriesListItem(
+    val id: Long,
+    val series: String,
+    @SerialName("year_began") val yearBegan: Int? = null,
+    @SerialName("issue_count") val issueCount: Int? = null,
+    val publisher: MetronGeneric? = null,
+)
+
 /** Issue list item (`/api/issue/?...`). */
 @Serializable
 data class MetronIssueListItem(

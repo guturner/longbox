@@ -1,6 +1,7 @@
 package com.guturner.longbox.data.collecting.repositories
 
 import com.guturner.longbox.contract.collecting.dtos.ComicBookDto
+import com.guturner.longbox.contract.collecting.dtos.MAX_RELEASE_PUBLISHERS
 import com.guturner.longbox.contract.collecting.dtos.ReleasesResponse
 import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper
 import com.guturner.longbox.contract.common.API_V1
@@ -16,7 +17,6 @@ import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
-import com.guturner.longbox.domain.common.map
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.sorting.entities.StoryArc
 import io.ktor.client.request.parameter
@@ -67,9 +67,23 @@ class LongboxApiComicBookCatalogRepository(
     override suspend fun findComicBookReleasesInRange(
         from: CalendarDate,
         to: CalendarDate,
-    ): Result<List<ComicBook>> = apiClient.get<ReleasesResponse> {
-        url.takeFrom("$API_V1/releases")
-        parameter("from", from.toString())
-        parameter("to", to.toString())
-    }.map { response -> response.comics.map(ComicBookMapper::asComicBook) }
+        publisherNames: Set<String>,
+    ): Result<List<ComicBook>> {
+        // An empty set is one call for the server's defaults; a long pull list is split to fit the server's cap.
+        val batches = if (publisherNames.isEmpty()) listOf(emptyList<String>()) else publisherNames.chunked(MAX_RELEASE_PUBLISHERS)
+        val comics = mutableListOf<ComicBook>()
+        for (batch in batches) {
+            val response = apiClient.get<ReleasesResponse> {
+                url.takeFrom("$API_V1/releases")
+                parameter("from", from.toString())
+                parameter("to", to.toString())
+                batch.forEach { parameter("publisher", it) }
+            }
+            when (response) {
+                is Result.Failure -> return response
+                is Result.Success -> comics += response.value.comics.map(ComicBookMapper::asComicBook)
+            }
+        }
+        return Result.Success(comics.distinctBy { it.id })
+    }
 }

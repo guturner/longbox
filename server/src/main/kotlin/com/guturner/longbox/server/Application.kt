@@ -8,6 +8,7 @@ import com.guturner.longbox.server.collecting.clients.metron.entities.CachedMetr
 import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
 import com.guturner.longbox.server.collecting.events.AppEventBus
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
+import com.guturner.longbox.server.collecting.rest.catalogSearchRoutes
 import com.guturner.longbox.server.collecting.rest.comicBookCollectionRoutes
 import com.guturner.longbox.server.collecting.rest.imageProxyRoutes
 import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
@@ -156,6 +157,7 @@ fun Application.module(config: AppConfig) {
         }
         authRoutes(tokens, authStore)
         comicBookCollectionRoutes(collection, catalog)
+        catalogSearchRoutes(catalog)
         containerRoutes(containerService)
         imageProxyRoutes(imageClient, allowedHosts = IMAGE_HOSTS)
 

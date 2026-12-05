@@ -39,6 +39,7 @@ import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionVie
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
 import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewModel
+import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
 import com.guturner.longbox.presentation.scanning.views.ScanViewModel
@@ -151,7 +152,7 @@ private fun SignedInApp(
         ContainerViewModel(graph.containerRepository, graph.collectionRepository.observeComicBookCollectionEntries())
     }
     val containersState: ContainerState by containersVm.state.collectAsStateWithLifecycle()
-    val pullListVm: PullListViewModel = viewModel { PullListViewModel(graph.pullList, graph.collectionRepository, graph.lookupWeeklyPullList, graph.clock) }
+    val pullListVm: PullListViewModel = viewModel { PullListViewModel(graph.pullList, graph.lookupWeeklyPullList, graph.clock) }
     val manualScan: ScanViewModel = viewModel(key = "manual-scan") {
         ScanViewModel(graph.queueComicBookScan, graph.checkComicBookOwnership, graph.nowMillis, containerRepository = graph.containerRepository)
     }
@@ -246,7 +247,14 @@ private fun SignedInApp(
             ReleasesScreen(vm, onGoHome = goHome, coverSize = coverSize, onCoverSizeChange = graph::setCoverSize)
         }
         composable<PullListRoute> {
-            PullListScreen(pullListVm, onGoHome = goHome, coverSize = coverSize, onCoverSizeChange = graph::setCoverSize)
+            val builderVm = viewModel { PullListBuilderViewModel(graph.catalogSearchRepository, graph.pullList, graph.collectionRepository) }
+            PullListScreen(
+                viewModel = pullListVm,
+                builderViewModel = builderVm,
+                onGoHome = goHome,
+                coverSize = coverSize,
+                onCoverSizeChange = graph::setCoverSize,
+            )
         }
         composable<HelpRoute> {
             HelpScreen(onGoBack = { nav.popBackStack() })

@@ -1,9 +1,13 @@
 package com.guturner.longbox.server.collecting.clients.metron.mappers
 
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.constants.ComicBookCreatorRole
+import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronArc
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronBasicSeries
@@ -13,6 +17,7 @@ import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronGeneric
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssue
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssueListItem
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssueSeries
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronSeriesListItem
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronVariant
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -234,5 +239,35 @@ class MetronMapperTest {
         assertEquals(StoryArcId(77), arc.id)
         assertEquals("The Zoo", arc.name)
         assertNull(arc.description)
+    }
+
+    @Test
+    fun testMapsPublisher() {
+        // When
+        val publisher = MetronMapper.asPublisher(MetronGeneric(7, "Image"))
+
+        // Then
+        assertEquals(PublisherId(7), publisher.id)
+        assertEquals("Image", publisher.name)
+    }
+
+    @Test
+    fun testMapsSeriesSummary() {
+        // When
+        val summary = MetronMapper.asSeriesSummary(
+            MetronSeriesListItem(id = 500, series = "Saga (2012)", yearBegan = 2012, issueCount = 72, publisher = MetronGeneric(7, "Image")),
+        )
+
+        // Then
+        assertEquals(ComicBookSeriesSummary(ComicBookSeriesId(500), "Saga (2012)", ComicBookPublisher(PublisherId(7), "Image"), 2012, 72), summary)
+    }
+
+    @Test
+    fun testSeriesSummaryWithoutPublisherIsDropped() {
+        // When
+        val summary = MetronMapper.asSeriesSummary(MetronSeriesListItem(id = 501, series = "Saga Companion (2024)"))
+
+        // Then
+        assertNull(summary)
     }
 }
