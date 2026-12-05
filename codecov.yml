@@ -1,0 +1,28 @@
+coverage:
+  precision: 2
+  round: down
+  range: "50...80"
+  status:
+    project:
+      default:
+        target: auto  # don't let overall coverage drop...
+        threshold: 1% # ...by more than 1% on a PR
+    patch:
+      default:
+        target: 70%
+        informational: true
+
+# Pure data holders and wiring code: no behavior worth unit-testing:
+ignore:
+  - "**/dtos/**"
+  - "**/states/**"
+  - "server/src/main/kotlin/**/Application.kt"
+  - "server/src/main/kotlin/**/common/AppConfig.kt"
+
+comment:
+  layout: "diff, flags, files"
+  require_changes: true
+
+flags:
+  jvm:
+    carryforward: true

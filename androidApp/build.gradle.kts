@@ -4,6 +4,8 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+    // Measures local unit tests (src/test) only; on-device tests can't be instrumented by Kover.
+    alias(libs.plugins.kover)
 }
 
 // local.properties is gitignored — safe place for the dev machine's LAN IP.
@@ -123,4 +125,6 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play)
     implementation(libs.googleid)
+
+    testImplementation(libs.kotlin.test.junit)
 }

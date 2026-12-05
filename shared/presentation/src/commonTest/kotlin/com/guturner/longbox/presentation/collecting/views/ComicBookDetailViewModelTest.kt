@@ -1,0 +1,203 @@
+package com.guturner.longbox.presentation.collecting.views
+
+import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
+import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.presentation.Fixtures
+import com.guturner.longbox.presentation.MockComicBookCatalogRepository
+import com.guturner.longbox.presentation.MockComicBookCollectionRepository
+import com.guturner.longbox.presentation.common.Loadable
+import com.guturner.longbox.presentation.common.toUiMessage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ComicBookDetailViewModelTest {
+
+    private val dcComicBook = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)
+    private val imageComicBook = Fixtures.comicBook(2, Fixtures.imageComicsComicBookPublisher)
+
+    private val catalogRepository = MockComicBookCatalogRepository(listOf(dcComicBook, imageComicBook))
+    private val comicBookCollectionRepository = MockComicBookCollectionRepository()
+
+    @BeforeTest
+    fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
+
+    @AfterTest
+    fun tearDown() { Dispatchers.resetMain() }
+
+    private fun viewModel(comicBookId: ComicBookId = dcComicBook.id) = ComicBookDetailViewModel(
+        comicBookId = comicBookId,
+        lookupComicBookInCatalogUseCase = LookupComicBookInCatalogUseCase(catalogRepository),
+        comicBookCollectionRepository = comicBookCollectionRepository,
+    )
+
+    /** ownedCopies is WhileSubscribed: it only tracks the library while a screen is collecting it. */
+    private fun TestScope.subscribeToOwnedCopies(vm: ComicBookDetailViewModel) {
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.ownedCopies.collect {} }
+    }
+
+    @Test
+    fun testInitLoadsComicBookFromCatalog() = runTest {
+        // Given / When
+        val vm = viewModel()
+
+        // Then
+        val ready = assertIs<Loadable.Ready<ComicBook>>(vm.comicBook.value)
+        assertEquals(dcComicBook, ready.value)
+        assertEquals(listOf(dcComicBook.id), catalogRepository.lookups, "Opening the detail screen must look up exactly this comic, once")
+    }
+
+    @Test
+    fun testShowsLoadingWhileLookupIsInFlight() = runTest {
+        // Given: Metron is slow to answer
+        val gate = CompletableDeferred<Unit>()
+        catalogRepository.lookupGate = gate
+
+        // When
+        val vm = viewModel()
+
+        // Then
+        assertEquals(Loadable.Loading, vm.comicBook.value)
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+        assertIs<Loadable.Ready<ComicBook>>(vm.comicBook.value)
+    }
+
+    @Test
+    fun testLookupFailureShowsFailedWithMessage() = runTest {
+        // Given: the comic isn't in the catalog yet
+        catalogRepository.lookupError = ApplicationError.NotFound
+
+        // When
+        val vm = viewModel()
+
+        // Then
+        assertEquals(Loadable.Failed(ApplicationError.NotFound.toUiMessage()), vm.comicBook.value)
+    }
+
+    @Test
+    fun testRateLimitedLookupTellsUserWhenItWillRetry() = runTest {
+        // Given: Metron's rate limit kicked in
+        catalogRepository.lookupError = ApplicationError.RateLimited(retryAfterSeconds = 90)
+
+        // When
+        val vm = viewModel()
+
+        // Then
+        val failed = assertIs<Loadable.Failed>(vm.comicBook.value)
+        assertTrue(failed.message.isError)
+        assertEquals(ApplicationError.RateLimited(retryAfterSeconds = 90).toUiMessage(), failed.message)
+    }
+
+    @Test
+    fun testLoadRetriesAfterFailure() = runTest {
+        // Given: the first lookup failed while roaming
+        catalogRepository.lookupError = ApplicationError.Offline
+        val vm = viewModel()
+        assertIs<Loadable.Failed>(vm.comicBook.value)
+
+        // When: back on the home network, the user taps retry
+        catalogRepository.lookupError = null
+        vm.load()
+
+        // Then
+        val ready = assertIs<Loadable.Ready<ComicBook>>(vm.comicBook.value)
+        assertEquals(dcComicBook, ready.value)
+        assertEquals(2, catalogRepository.lookups.size)
+    }
+
+    @Test
+    fun testReloadShowsLoadingInsteadOfStaleComic() = runTest {
+        // Given: a comic is already on screen
+        val vm = viewModel()
+        assertIs<Loadable.Ready<ComicBook>>(vm.comicBook.value)
+        val gate = CompletableDeferred<Unit>()
+        catalogRepository.lookupGate = gate
+
+        // When
+        vm.load()
+
+        // Then: the spinner shows while reloading
+        assertEquals(Loadable.Loading, vm.comicBook.value, "A reload must show Loading, not leave stale data looking current")
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+        assertIs<Loadable.Ready<ComicBook>>(vm.comicBook.value)
+    }
+
+    @Test
+    fun testOwnedCopiesIncludeOnlyEntriesForThisComic() = runTest {
+        // Given: two copies of this issue (Cover A and a variant), another comic, and an unresolved scan
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook, ownedCoverName = "Cover A"),
+            Fixtures.comicBookCollectionEntry(E2, dcComicBook, ownedCoverName = "Cover B Variant"),
+            Fixtures.comicBookCollectionEntry(E3, imageComicBook),
+            Fixtures.comicBookCollectionEntry(E4, comicBook = null, state = ComicBookCollectionEntryLifecycleState.PENDING),
+        )
+        val vm = viewModel()
+
+        // When
+        subscribeToOwnedCopies(vm)
+
+        // Then
+        assertEquals(listOf(E1, E2), vm.ownedCopies.value.map { it.id })
+        assertEquals(listOf("Cover A", "Cover B Variant"), vm.ownedCopies.value.map { it.ownedCoverName })
+    }
+
+    @Test
+    fun testOwnedCopiesEmptyWhenComicIsNotOwned() = runTest {
+        // Given: the library only has a different comic
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, imageComicBook))
+        val vm = viewModel()
+
+        // When
+        subscribeToOwnedCopies(vm)
+
+        // Then
+        assertTrue(vm.ownedCopies.value.isEmpty())
+    }
+
+    @Test
+    fun testOwnedCopiesUpdateWhenCollectionChanges() = runTest {
+        // Given: viewing a comic the user doesn't own yet
+        val vm = viewModel()
+        subscribeToOwnedCopies(vm)
+        assertTrue(vm.ownedCopies.value.isEmpty())
+
+        // When: a scan of this comic resolves in the background
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook))
+
+        // Then
+        assertEquals(listOf(E1), vm.ownedCopies.value.map { it.id },
+            "The detail screen must show a newly-resolved copy without being reopened")
+
+        // When: the copy is removed from the library
+        comicBookCollectionRepository.entries.value = emptyList()
+
+        // Then
+        assertTrue(vm.ownedCopies.value.isEmpty())
+    }
+
+    private companion object {
+        val E1 = ComicBookCollectionEntryId("e1")
+        val E2 = ComicBookCollectionEntryId("e2")
+        val E3 = ComicBookCollectionEntryId("e3")
+        val E4 = ComicBookCollectionEntryId("e4")
+    }
+}
