@@ -333,7 +333,7 @@ class ContainerViewModelTest {
         vm.updateLabel(ContainerId("box"), label)
 
         // Then
-        assertEquals(listOf(ContainerId("box") to label), containerRepository.labelUpdates)
+        assertEquals(listOf<Pair<ContainerId, ContainerLabel?>>(ContainerId("box") to label), containerRepository.labelUpdates)
         assertEquals(label, vm.state.value.containersById.getValue(ContainerId("box")).label)
     }
 
