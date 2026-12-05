@@ -2,7 +2,6 @@ package com.guturner.longbox.server
 
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.server.common.AuthConfig
-import com.guturner.longbox.server.common.configureSecurity
 import com.guturner.longbox.server.session.entities.VerifiedGoogleUser
 import com.guturner.longbox.server.session.services.SignInResult
 import com.guturner.longbox.server.session.services.TokenService

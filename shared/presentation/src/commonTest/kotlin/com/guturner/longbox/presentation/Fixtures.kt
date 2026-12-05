@@ -4,6 +4,7 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
+import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeries
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
@@ -11,7 +12,6 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
-import com.guturner.longbox.domain.scanning.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
 

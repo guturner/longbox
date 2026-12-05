@@ -38,6 +38,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ContainerId
@@ -45,7 +46,6 @@ import com.guturner.longbox.domain.crediting.constants.ComicBookCreatorRole
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
-import com.guturner.longbox.domain.sorting.entities.StoryArcRef
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.ui.components.CenteredMessage

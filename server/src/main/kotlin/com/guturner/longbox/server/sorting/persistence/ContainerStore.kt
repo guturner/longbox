@@ -8,6 +8,7 @@ import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
+import com.guturner.longbox.server.collecting.persistence.EntryContainerAssigner
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.instant
 import com.guturner.longbox.server.common.prepare
@@ -21,7 +22,7 @@ import java.sql.ResultSet
 import java.time.Instant
 import java.util.UUID
 
-interface ContainerStore {
+interface ContainerStore : EntryContainerAssigner {
     suspend fun list(userId: UUID): List<Container>
     suspend fun find(
         userId: UUID,
@@ -72,11 +73,6 @@ interface ContainerStore {
         userId: UUID,
         containerId: UUID,
     ): Boolean
-    suspend fun moveEntry(
-        userId: UUID,
-        entryId: UUID,
-        containerId: UUID,
-    ): ComicBookCollectionEntry?
     suspend fun removeFromContainer(
         userId: UUID,
         entryId: UUID,

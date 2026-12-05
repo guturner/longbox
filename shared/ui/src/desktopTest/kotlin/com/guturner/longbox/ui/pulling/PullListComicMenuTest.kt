@@ -7,12 +7,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
+import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeries
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
-import com.guturner.longbox.domain.scanning.entities.ComicBookIssueNumber
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

@@ -1,8 +1,8 @@
 package com.guturner.longbox.server.session.services
 
 import com.guturner.longbox.server.common.AuthConfig
+import com.guturner.longbox.server.session.entities.AppUser
 import com.guturner.longbox.server.session.entities.GoogleIdentityVerifier
-import com.guturner.longbox.server.session.persistence.AppUser
 import com.guturner.longbox.server.session.persistence.AuthStore
 import com.guturner.longbox.server.session.persistence.TokenKind
 import java.security.MessageDigest
@@ -62,6 +62,9 @@ class TokenService(
         }
         return issue(stored.userId, stored.familyId)
     }
+
+    /** The signed-in user's account, or null if it no longer exists. */
+    suspend fun user(id: UUID): AppUser? = store.user(id)
 
     /** Resolves an access token to a user id. */
     suspend fun authenticate(accessToken: String): UUID? {

@@ -6,7 +6,6 @@ import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.server.collecting.clients.metron.MetronClient
 import com.guturner.longbox.server.collecting.clients.metron.entities.CachedMetronCatalog
 import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
-import com.guturner.longbox.server.collecting.events.AppEventBus
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
 import com.guturner.longbox.server.collecting.rest.catalogSearchRoutes
 import com.guturner.longbox.server.collecting.rest.comicBookCollectionRoutes
@@ -14,7 +13,6 @@ import com.guturner.longbox.server.collecting.rest.imageProxyRoutes
 import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
 import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.Database
-import com.guturner.longbox.server.common.configureSecurity
 import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
 import com.guturner.longbox.server.session.entities.GoogleApiIdentityVerifier
 import com.guturner.longbox.server.session.persistence.JdbcAuthStore
@@ -83,7 +81,7 @@ fun Application.module(config: AppConfig) {
     val containerStore = JdbcContainerStore(db)
     val eventBus = AppEventBus()
     val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus)
-    val collection = ComicBookCollectionService(collectionStore, worker, eventBus, containerStore = containerStore)
+    val collection = ComicBookCollectionService(collectionStore, worker, eventBus, containerAssigner = containerStore)
     val containerService = ContainerService(containerStore, eventBus, eventBus)
 
     val imageClient = HttpClient(OkHttp) {
@@ -155,7 +153,7 @@ fun Application.module(config: AppConfig) {
                 call.respond(HttpStatusCode.ServiceUnavailable, mapOf("status" to "database unavailable"))
             }
         }
-        authRoutes(tokens, authStore)
+        authRoutes(tokens)
         comicBookCollectionRoutes(collection, catalog)
         catalogSearchRoutes(catalog)
         containerRoutes(containerService)

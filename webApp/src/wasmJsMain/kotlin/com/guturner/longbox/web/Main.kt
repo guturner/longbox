@@ -2,10 +2,10 @@ package com.guturner.longbox.web
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
+import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.KeyValueStore
-import com.guturner.longbox.data.session.entities.SessionTransport
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.Clock
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.ui.AppGraph
 import com.guturner.longbox.ui.LongboxApp
 import com.guturner.longbox.ui.PlatformServices

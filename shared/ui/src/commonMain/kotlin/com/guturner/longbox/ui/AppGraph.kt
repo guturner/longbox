@@ -5,26 +5,28 @@ import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCata
 import com.guturner.longbox.data.collecting.repositories.OfflineFirstComicBookCollectionRepository
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
+import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.data.pulling.repositories.KeyValueStorePullListRepository
-import com.guturner.longbox.data.session.entities.SessionTransport
 import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
 import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
-import com.guturner.longbox.domain.collecting.usecases.CheckComicBookOwnershipUseCase
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
+import com.guturner.longbox.domain.collecting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
+import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
-import com.guturner.longbox.domain.collecting.usecases.ViewComicBookCollectionUseCase
-import com.guturner.longbox.domain.crediting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
+import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseCase
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
+import com.guturner.longbox.domain.session.repositories.SessionRepository
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
-import com.guturner.longbox.domain.sorting.usecases.LookupStoryArcInCatalogUseCase
+import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.ui.components.CoverSize
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
@@ -77,17 +79,17 @@ class AppGraph(
     }
 
     private val offlineFirst = OfflineFirstComicBookCollectionRepository(api, localStore, appScope, nowMillis)
-    val collectionRepository = offlineFirst
+    val collectionRepository: ComicBookCollectionRepository = offlineFirst
     val syncRepository: SyncRepository = offlineFirst
     val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis)
     private val comicBookCatalogRepository = LongboxApiComicBookCatalogRepository(api, offlineFirst)
     val catalogSearchRepository: ComicBookCatalogSearchRepository = LongboxApiComicBookCatalogSearchRepository(api)
-    val sessionRepository = LongboxApiSessionRepository(api, transport)
+    val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport)
 
     val viewComicBookCollection = ViewComicBookCollectionUseCase(collectionRepository)
     val refreshComicBookCollection = RefreshComicBookCollectionUseCase(collectionRepository)
     val removeComicBookFromCollection = RemoveComicBookFromCollectionUseCase(collectionRepository)
-    val queueComicBookScan = QueueComicBookScanUseCase(collectionRepository)
+    val queueComicBookScan = QueueComicBookScanUseCase(offlineFirst)
     val checkComicBookOwnership = CheckComicBookOwnershipUseCase(collectionRepository)
     val lookupComicBookInCatalog = LookupComicBookInCatalogUseCase(comicBookCatalogRepository)
     val lookupComicBookCreatorInCatalog = LookupComicBookCreatorInCatalogUseCase(comicBookCatalogRepository)

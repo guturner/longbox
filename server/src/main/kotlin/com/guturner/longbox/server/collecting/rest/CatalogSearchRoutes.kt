@@ -7,7 +7,9 @@ import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.common.PublisherId
+import com.guturner.longbox.server.common.API_RATE_LIMIT
 import com.guturner.longbox.server.common.SESSION_AUTH
+import com.guturner.longbox.server.common.respondOutcome
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate

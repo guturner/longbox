@@ -28,6 +28,7 @@ testcontainers = "2.0.5"          # verified: mvnrepository.com testcontainers-p
 google-api-client = "2.8.0"       # check
 java-keyring = "1.0.4"            # check
 kover = "0.9.11"
+archunit = "1.4.2"                # verified: archunit.org news (Apr 18 2026)
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -94,6 +95,7 @@ hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 # 2.x renamed the module (was org.testcontainers:postgresql) and moved PostgreSQLContainer to org.testcontainers.postgresql.
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
+archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 google-api-client = { module = "com.google.api-client:google-api-client", version.ref = "google-api-client" }
 java-keyring = { module = "com.github.javakeyring:java-keyring", version.ref = "java-keyring" }
 

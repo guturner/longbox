@@ -9,10 +9,13 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
+import com.guturner.longbox.domain.scanning.repositories.ComicBookScanRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
-class MockComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> = emptyList()) : ComicBookCollectionRepository {
+class MockComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> = emptyList()) :
+    ComicBookCollectionRepository,
+    ComicBookScanRepository {
     val entries = MutableStateFlow(initial)
     val scanned = mutableListOf<ComicBookBarcode>()
 

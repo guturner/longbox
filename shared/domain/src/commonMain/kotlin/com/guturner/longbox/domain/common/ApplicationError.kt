@@ -1,7 +1,5 @@
 package com.guturner.longbox.domain.common
 
-import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeError
-
 /** Errors use cases can produce. Adapters translate transport/HTTP failures into these. */
 sealed interface ApplicationError {
     data class InvalidBarcode(val reason: ComicBookBarcodeError) : ApplicationError

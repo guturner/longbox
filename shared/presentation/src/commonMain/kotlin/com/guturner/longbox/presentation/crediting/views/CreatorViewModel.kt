@@ -2,9 +2,9 @@ package com.guturner.longbox.presentation.crediting.views
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.guturner.longbox.domain.collecting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
-import com.guturner.longbox.domain.crediting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toLoadable
 import kotlinx.coroutines.flow.MutableStateFlow

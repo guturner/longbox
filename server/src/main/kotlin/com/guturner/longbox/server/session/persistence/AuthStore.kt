@@ -5,6 +5,7 @@ import com.guturner.longbox.server.common.instant
 import com.guturner.longbox.server.common.prepare
 import com.guturner.longbox.server.common.querySingle
 import com.guturner.longbox.server.common.update
+import com.guturner.longbox.server.session.entities.AppUser
 import java.time.Instant
 import java.util.UUID
 
@@ -17,12 +18,6 @@ data class StoredToken(
     val expiresAt: Instant,
     val usedAt: Instant?,
     val revokedAt: Instant?,
-)
-
-data class AppUser(
-    val id: UUID,
-    val email: String,
-    val displayName: String?,
 )
 
 interface AuthStore {

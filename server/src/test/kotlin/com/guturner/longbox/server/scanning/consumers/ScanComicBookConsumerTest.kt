@@ -8,8 +8,8 @@ import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockComicBookBarcodeRepository
 import com.guturner.longbox.server.MockComicBookCollectionStore
+import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
-import com.guturner.longbox.server.collecting.events.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.persistence.QueuedScan
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest

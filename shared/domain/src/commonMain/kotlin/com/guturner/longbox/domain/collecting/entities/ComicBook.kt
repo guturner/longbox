@@ -1,12 +1,11 @@
 package com.guturner.longbox.domain.collecting.entities
 
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.crediting.constants.ComicBookCreatorRole
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorCredit
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorRef
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
-import com.guturner.longbox.domain.scanning.entities.ComicBookIssueNumber
-import com.guturner.longbox.domain.sorting.entities.StoryArcRef
 
 data class ComicBook(
     val id: ComicBookId,

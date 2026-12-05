@@ -1,7 +1,7 @@
 package com.guturner.longbox.contract.crediting.mappers
 
 import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 

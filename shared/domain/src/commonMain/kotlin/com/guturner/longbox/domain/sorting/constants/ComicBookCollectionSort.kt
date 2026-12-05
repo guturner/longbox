@@ -1,8 +1,8 @@
 package com.guturner.longbox.domain.sorting.constants
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.CalendarDate
 
 enum class ComicBookCollectionSort {
     /** Grouped by series (sort name, then start year), then issue number. The default. */

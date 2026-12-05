@@ -7,8 +7,8 @@ import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
+import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.InMemoryKeyValueStore
-import com.guturner.longbox.data.session.entities.SessionTransport
 import com.guturner.longbox.data.sorting.entities.CachedContainers
 import com.guturner.longbox.data.sorting.entities.PendingShelfLayout
 import com.guturner.longbox.domain.common.ApplicationError

@@ -3,7 +3,7 @@ package com.guturner.longbox.data.pulling.repositories
 import com.guturner.longbox.data.Fixtures.makeBatmanComicBook
 import com.guturner.longbox.data.Fixtures.makeDcComicBook
 import com.guturner.longbox.data.common.stores.InMemoryKeyValueStore
-import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.pulling.entities.PullListEntry

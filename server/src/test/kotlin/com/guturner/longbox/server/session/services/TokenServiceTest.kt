@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -299,6 +300,20 @@ class TokenServiceTest {
         // Then
         assertTrue(store.revokedFamilies.isEmpty())
         assertEquals(session.user.id, service.authenticate(session.tokens.accessToken))
+    }
+
+    @Test
+    fun testUserLooksUpTheSignedInAccount() = runTest {
+        // Given
+        val signedIn = signIn()
+
+        // When
+        val user = service.user(signedIn.user.id)
+        val unknown = service.user(UUID.randomUUID())
+
+        // Then
+        assertEquals(signedIn.user, user)
+        assertEquals(null, unknown)
     }
 
     private companion object {

@@ -37,7 +37,7 @@ class AuthRoutesTest {
 
     private val sessions = TestSessions()
 
-    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { authRoutes(sessions.tokens, sessions.authStore) }
+    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { authRoutes(sessions.tokens) }
 
     private suspend fun HttpClient.signIn(
         idToken: String = OWNER_GOOGLE_TOKEN,

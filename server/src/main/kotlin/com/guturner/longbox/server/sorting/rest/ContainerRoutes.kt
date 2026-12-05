@@ -17,10 +17,10 @@ import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.server.collecting.rest.API_RATE_LIMIT
-import com.guturner.longbox.server.collecting.rest.respondError
-import com.guturner.longbox.server.collecting.rest.userId
+import com.guturner.longbox.server.common.API_RATE_LIMIT
 import com.guturner.longbox.server.common.SESSION_AUTH
+import com.guturner.longbox.server.common.respondError
+import com.guturner.longbox.server.common.userId
 import com.guturner.longbox.server.sorting.services.ContainerService
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate

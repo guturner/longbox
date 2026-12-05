@@ -6,8 +6,8 @@ import com.guturner.longbox.domain.MockComicBookBarcodeRepository
 import com.guturner.longbox.domain.MockComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.ComicBookBarcodeError
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeError
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.entities.ResolvedBarcodeScan
 import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult

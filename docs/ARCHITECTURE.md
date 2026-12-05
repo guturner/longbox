@@ -30,6 +30,18 @@ Source-code dependencies point inward only: the Dependency Rule ([UWaterloo CS 3
 | `:shared:ui` | Frameworks | presentation, data | Compose Multiplatform screens; `AppGraph` is the only client code that touches `:shared:data`. |
 | `:server` | Frameworks | contract | Ktor; `Application.module` is the server's composition root. |
 
+### Enforced by tests
+
+The `:architecture` module runs [ArchUnit](https://www.archunit.org/) over the compiled classes of every JVM-built module, so `./gradlew build` fails when a rule is broken:
+
+- **Dependency Rule:** each layer may only use the layers listed in the table above.
+- **Package-by-feature:** packages are `com.guturner.longbox.<layer>.<feature>.<role>`, all lowercase, and **features don't depend on each other in cycles**. In the domain the order is `common` ← `crediting` ← `collecting` ← `scanning`, `sorting`, `pulling` and the rest. For example, story arcs and issue numbers live in `collecting` because `ComicBook` uses them, and sorting builds on the collection rather than the other way round.
+- **Domain:** plain Kotlin (coroutines and the standard library only); `repositories` hold interfaces named `*Repository`; `usecases` hold `*UseCase` classes, and only use cases depend on other use cases.
+- **Contract:** only kotlinx.serialization; every DTO is `@Serializable`; mappers are named `*Mapper`.
+- **Presentation:** no Compose or networking; ViewModels are named `*ViewModel` and live in `views` packages.
+- **Data / UI:** data repositories implement the domain's interfaces; `AppGraph` is the only UI code that touches `:shared:data` or Ktor.
+- **Server:** `rest` goes through `services`, never `persistence`; `persistence` knows nothing above it; the Metron client is only reached through the domain's catalog interfaces, wired in `Application.module`.
+
 **Why Kotlin Multiplatform plus Compose Multiplatform for all three clients:** Android, desktop (JVM) and server-side JVM are *Stable* targets, and Compose UI is Stable on Android and desktop. Web on Kotlin/Wasm is *Beta* ([kotlinlang.org, stability of supported platforms](https://kotlinlang.org/docs/multiplatform/supported-platforms.html)). Beta is acceptable for a personal web client. If it bites, Kotlin/JS (Stable) is the fallback.
 
 **Windows packaging:** Compose Desktop builds an MSI through `jpackage` (`./gradlew :desktopApp:packageMsi`), with a private JRE and a per-user install.

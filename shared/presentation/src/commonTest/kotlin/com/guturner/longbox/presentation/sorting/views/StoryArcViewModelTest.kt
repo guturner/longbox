@@ -1,9 +1,9 @@
 package com.guturner.longbox.presentation.sorting.views
 
+import com.guturner.longbox.domain.collecting.entities.StoryArc
+import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.StoryArcId
-import com.guturner.longbox.domain.sorting.entities.StoryArc
-import com.guturner.longbox.domain.sorting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.presentation.MockComicBookCatalogRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage

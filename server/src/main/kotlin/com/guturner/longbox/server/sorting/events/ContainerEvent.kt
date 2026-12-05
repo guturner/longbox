@@ -30,10 +30,3 @@ sealed interface ContainerEvent {
 fun interface ContainerEventPublisher {
     suspend fun publish(event: ContainerEvent)
 }
-
-class RecordingContainerEventPublisher : ContainerEventPublisher {
-    val recorded = mutableListOf<ContainerEvent>()
-    override suspend fun publish(event: ContainerEvent) {
-        recorded += event
-    }
-}
