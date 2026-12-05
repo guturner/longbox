@@ -76,7 +76,7 @@ class CatalogSearchRoutesTest {
 
         // Then
         assertEquals(listOf(500L, 600L), response.body<SeriesSearchResponse>().series.map { it.id })
-        assertEquals(listOf("sa" to null), search.seriesQueries)
+        assertEquals(listOf<Pair<String, PublisherId?>>("sa" to null), search.seriesQueries)
     }
 
     @Test

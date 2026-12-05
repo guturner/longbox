@@ -6,6 +6,7 @@ import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.stores.InMemoryKeyValueStore
 import com.guturner.longbox.data.session.entities.SessionTransport
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
@@ -58,7 +59,7 @@ class LongboxApiComicBookCatalogRepositoryTest {
         val result = catalog().findComicBookReleasesInRange(CalendarDate(2024, 10, 2), CalendarDate(2024, 10, 8), setOf("Image", "Oni Press"))
 
         // Then
-        assertEquals(Result.Success(emptyList()), result)
+        assertEquals(Result.Success(emptyList<ComicBook>()), result)
         val releases = requests.single { it.url.encodedPath == "$API_V1/releases" }
         assertEquals(listOf("Image", "Oni Press"), releases.url.parameters.getAll("publisher"))
         assertEquals("2024-10-02", releases.url.parameters["from"])

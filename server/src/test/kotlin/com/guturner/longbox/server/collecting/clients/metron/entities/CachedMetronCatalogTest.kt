@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.collecting.clients.metron.entities
 
 import com.guturner.longbox.domain.collecting.entities.CalendarDate
+import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
@@ -8,6 +9,7 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.TestDatabase
@@ -376,7 +378,7 @@ class CachedMetronCatalogTest {
         val result = catalog().searchPublishers(" i ")
 
         // Then
-        assertEquals(emptyList(), result.successValue())
+        assertEquals(emptyList<ComicBookPublisher>(), result.successValue())
         assertTrue(requests.isEmpty())
     }
 
@@ -417,7 +419,7 @@ class CachedMetronCatalogTest {
         val result = catalog().searchSeries("s")
 
         // Then
-        assertEquals(emptyList(), result.successValue())
+        assertEquals(emptyList<ComicBookSeriesSummary>(), result.successValue())
         assertTrue(requests.isEmpty())
     }
 

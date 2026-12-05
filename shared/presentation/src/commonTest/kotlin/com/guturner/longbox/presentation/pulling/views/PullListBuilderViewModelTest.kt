@@ -152,7 +152,7 @@ class PullListBuilderViewModelTest {
 
         // Then: the old results clear without a request
         assertEquals(listOf("image"), search.publisherQueries)
-        assertEquals(Loadable.Ready(emptyList()), vm.state.value.publisherResults)
+        assertEquals(Loadable.Ready(emptyList<ComicBookPublisher>()), vm.state.value.publisherResults)
     }
 
     @Test
@@ -168,7 +168,7 @@ class PullListBuilderViewModelTest {
 
         // Then: across every publisher
         assertEquals(PullListEntryKind.TITLE, vm.state.value.kind)
-        assertEquals(listOf("savage" to null), search.seriesQueries)
+        assertEquals(listOf<Pair<String, PublisherId?>>("savage" to null), search.seriesQueries)
         assertEquals(Loadable.Ready(listOf(savageDragon, savageAvengers)), vm.state.value.seriesResults)
     }
 
@@ -437,7 +437,7 @@ class PullListBuilderViewModelTest {
         assertEquals(PullListEntryKind.PUBLISHER, state.kind)
         assertEquals("", state.query)
         assertEquals("", state.fromIssue)
-        assertEquals(Loadable.Ready(emptyList()), state.seriesResults)
+        assertEquals(Loadable.Ready(emptyList<ComicBookSeriesSummary>()), state.seriesResults)
         assertEquals(listOf(Fixtures.dcComicBookPublisher), state.suggestedPublishers)
     }
 }
