@@ -146,6 +146,27 @@ class PullListViewModelTest {
     }
 
     @Test
+    fun testOpeningThePullListTakesTheAccountsLatest() = runTest {
+        // When
+        viewModel(listOf(dcComic))
+
+        // Then: another device may have changed it
+        assertEquals(1, pullListRepository.refreshes)
+    }
+
+    @Test
+    fun testRefreshTakesTheAccountsLatestAgain() = runTest {
+        // Given
+        val vm = viewModel(listOf(dcComic))
+
+        // When
+        vm.refresh()
+
+        // Then
+        assertEquals(2, pullListRepository.refreshes)
+    }
+
+    @Test
     fun testFetchesReleasesOnlyForPublishersOnThePullList() = runTest {
         // Given
         pullListRepository.entries.value = listOf(dcOnPullList, imageSeriesOnPullList)

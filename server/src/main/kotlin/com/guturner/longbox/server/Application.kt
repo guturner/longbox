@@ -13,6 +13,9 @@ import com.guturner.longbox.server.collecting.rest.imageProxyRoutes
 import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
 import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.pulling.persistence.JdbcPullListStore
+import com.guturner.longbox.server.pulling.rest.pullListRoutes
+import com.guturner.longbox.server.pulling.services.PullListService
 import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
 import com.guturner.longbox.server.session.entities.GoogleApiIdentityVerifier
 import com.guturner.longbox.server.session.persistence.JdbcAuthStore
@@ -83,6 +86,7 @@ fun Application.module(config: AppConfig) {
     val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus)
     val collection = ComicBookCollectionService(collectionStore, worker, eventBus, containerAssigner = containerStore)
     val containerService = ContainerService(containerStore, eventBus, eventBus)
+    val pullListService = PullListService(JdbcPullListStore(db))
 
     val imageClient = HttpClient(OkHttp) {
         followRedirects = false // a redirect could point the proxy at an internal host
@@ -157,6 +161,7 @@ fun Application.module(config: AppConfig) {
         comicBookCollectionRoutes(collection, catalog)
         catalogSearchRoutes(catalog)
         containerRoutes(containerService)
+        pullListRoutes(pullListService)
         imageProxyRoutes(imageClient, allowedHosts = IMAGE_HOSTS)
 
         // Serve the built Compose/Wasm web app from the same origin, so cookies can be SameSite=Strict.

@@ -7,7 +7,7 @@ import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.KeyValueStore
-import com.guturner.longbox.data.pulling.repositories.KeyValueStorePullListRepository
+import com.guturner.longbox.data.pulling.repositories.OfflineFirstPullListRepository
 import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
 import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
 import com.guturner.longbox.domain.collecting.entities.Clock
@@ -95,5 +95,5 @@ class AppGraph(
     val lookupComicBookCreatorInCatalog = LookupComicBookCreatorInCatalogUseCase(comicBookCatalogRepository)
     val lookupStoryArcInCatalog = LookupStoryArcInCatalogUseCase(comicBookCatalogRepository)
     val lookupWeeklyPullList = LookupWeeklyPullListUseCase(comicBookCatalogRepository, clock)
-    val pullList: PullListRepository = KeyValueStorePullListRepository(localStore, appScope, nowMillis)
+    val pullList: PullListRepository = OfflineFirstPullListRepository(api, localStore, appScope)
 }

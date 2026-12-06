@@ -147,6 +147,13 @@ internal fun PullListScreen(
                                 editing = true
                             },
                         )
+                        DropdownMenuItem(
+                            text = { Text("Refresh") },
+                            onClick = {
+                                menuOpen = false
+                                viewModel.refresh()
+                            },
+                        )
                         HorizontalDivider()
                         CoverSize.entries.forEach { size ->
                             DropdownMenuItem(

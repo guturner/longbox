@@ -4,8 +4,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /*
- * Stored as JSON under "pull-list-v1". Every field added since v1 has a default, so lists saved by
- * older versions still load and newer fields are only written when set (FIX-59).
+ * The device-only pull list kept under "pull-list-v1" before the pull list synced (FIX-70). It's read
+ * once, sent to the server and deleted. Every field added since v1 has a default, so lists saved by
+ * any older version still load (FIX-59).
  */
 
 @Serializable

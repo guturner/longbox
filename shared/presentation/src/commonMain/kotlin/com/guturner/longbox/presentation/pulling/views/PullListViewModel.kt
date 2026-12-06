@@ -78,6 +78,9 @@ class PullListViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PullListState(week = week.value))
 
     init {
+        // Another device may have changed the pull list since this one last looked.
+        refresh()
+
         // Only the publishers on the pull list are fetched, so the week reloads when that set changes.
         // Other edits (a series of a publisher already followed, a range, an exclusion) just re-filter.
         viewModelScope.launch {
@@ -106,6 +109,11 @@ class PullListViewModel(
 
     /** Stops pulling anything from [comicBook]'s publisher. Returns the edit for an undo, or null if nothing changed. */
     suspend fun excludePublisher(comicBook: ComicBook): PullListEdit? = edit { it.withoutPublisherOf(comicBook) }
+
+    /** Takes the account's latest pull list, after saving any changes made here that haven't been yet. */
+    fun refresh() {
+        viewModelScope.launch { pullListRepository.refreshPullList() }
+    }
 
     /** Starts pulling an excluded title again, by taking it off [entry]'s exclusions. */
     fun includeAgain(

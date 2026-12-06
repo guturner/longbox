@@ -10,4 +10,11 @@ object LocalStoreKeys {
     /** The per-device shelf layout from before layouts synced; read once to carry it over, then deleted. */
     const val LEGACY_SLOT_MAP = "slot-map-v1"
     const val PENDING_SHELF_LAYOUT = "shelf-layout-pending-v1"
+    const val PULL_LIST = "pull-list-cache-v2"
+    const val PENDING_PULL_LIST_CHANGES = "pull-list-pending-v1"
+
+    /** The per-device pull list from before the pull list synced; sent up once, then deleted. */
+    const val LEGACY_PULL_LIST = "pull-list-v1"
+    const val LEGACY_PULL_LIST_PICK_UPS = "pull-list-checks-v1"
+    const val LEGACY_PULL_LIST_SKIPS = "pull-list-skips-v1"
 }
