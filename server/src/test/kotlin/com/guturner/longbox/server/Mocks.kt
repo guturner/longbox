@@ -1,5 +1,10 @@
 package com.guturner.longbox.server
 
+import com.guturner.longbox.contract.pulling.dtos.PullListChangeDto
+import com.guturner.longbox.contract.pulling.dtos.PullListEntryDto
+import com.guturner.longbox.contract.pulling.dtos.PullListMarkDto
+import com.guturner.longbox.contract.pulling.dtos.PullListResponse
+import com.guturner.longbox.contract.pulling.mappers.PullListMapper
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
@@ -26,6 +31,7 @@ import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEve
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
 import com.guturner.longbox.server.collecting.persistence.QueuedScan
+import com.guturner.longbox.server.pulling.persistence.PullListStore
 import com.guturner.longbox.server.session.entities.AppUser
 import com.guturner.longbox.server.session.entities.GoogleIdentityVerifier
 import com.guturner.longbox.server.session.entities.VerifiedGoogleUser
@@ -36,6 +42,7 @@ import com.guturner.longbox.server.sorting.events.ContainerEvent
 import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import java.time.Instant
+import java.time.LocalDate
 import java.util.Base64
 import java.util.UUID
 
@@ -499,5 +506,41 @@ class RecordingContainerEventPublisher : ContainerEventPublisher {
     val recorded = mutableListOf<ContainerEvent>()
     override suspend fun publish(event: ContainerEvent) {
         recorded += event
+    }
+}
+
+/** A pull list kept in memory with the same rules as the database: one entry per key, marks pruned by week. */
+class MockPullListStore : PullListStore {
+    private val entries = mutableMapOf<UUID, LinkedHashMap<String, PullListEntryDto>>()
+    private val marks = mutableMapOf<UUID, MutableSet<PullListMarkDto>>()
+    val applied = mutableListOf<Pair<List<PullListChangeDto>, LocalDate>>()
+    var failure: Exception? = null
+
+    override suspend fun load(userId: UUID): PullListResponse {
+        failure?.let { throw it }
+        return PullListResponse(
+            entries = entries[userId].orEmpty().values.toList(),
+            marks = marks[userId].orEmpty().sortedWith(compareBy({ it.weekStart }, { it.comicBookId }, { it.kind })),
+        )
+    }
+
+    override suspend fun apply(
+        userId: UUID,
+        changes: List<PullListChangeDto>,
+        keepMarksFrom: LocalDate,
+    ): PullListResponse {
+        failure?.let { throw it }
+        applied += changes to keepMarksFrom
+        val userEntries = entries.getOrPut(userId) { LinkedHashMap() }
+        val userMarks = marks.getOrPut(userId) { mutableSetOf() }
+        for (change in changes) {
+            when (change) {
+                is PullListChangeDto.AddEntry -> userEntries[PullListMapper.keyOf(change.entry)] = change.entry
+                is PullListChangeDto.RemoveEntry -> userEntries.remove(PullListMapper.keyOf(change.entry))
+                is PullListChangeDto.Mark -> if (change.marked) userMarks += change.mark else userMarks -= change.mark
+            }
+        }
+        userMarks.removeAll { LocalDate.parse(it.weekStart) < keepMarksFrom }
+        return load(userId)
     }
 }

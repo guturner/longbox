@@ -68,6 +68,16 @@ fun isValidIssueRange(
     return from == null || to == null || from <= to
 }
 
+/**
+ * What makes an entry distinct on the pull list: a publisher is followed once, and a series once per
+ * issue range ("#5" and "5" are the same bound). Adding an entry replaces the one with the same key,
+ * on this device and on the server.
+ */
+val PullListEntry.key: String get() = when (this) {
+    is PullListEntry.ByPublisher -> "publisher:$publisherName"
+    is PullListEntry.BySeries -> "series:${comicBookSeriesId.value}:${fromIssue.asBound() ?: ""}:${toIssue.asBound() ?: ""}"
+}
+
 /** Distinct publishers whose releases are needed to evaluate [this] pull list. */
 fun List<PullListEntry>.publisherNames(): Set<String> = map { it.publisherName }.sorted().toSet()
 

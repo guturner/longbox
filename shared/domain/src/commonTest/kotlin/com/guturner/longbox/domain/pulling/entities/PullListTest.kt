@@ -5,6 +5,7 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class PullListTest {
@@ -242,6 +243,28 @@ class PullListTest {
 
         // Then
         assertEquals(listOf<PullListEntry>(wholeMarvel), result)
+    }
+
+    @Test
+    fun testKeyIsOnePerPublisher() {
+        // Given
+        val whole = PullListEntry.ByPublisher("DC Comics")
+        val withoutBatman = PullListEntry.ByPublisher("DC Comics", listOf(SeriesExclusion(Fixtures.batmanComicBookSeries.id, "Batman (2016)")))
+
+        // Then
+        assertEquals("publisher:DC Comics", whole.key)
+        assertEquals(whole.key, withoutBatman.key)
+        assertNotEquals(whole.key, PullListEntry.ByPublisher("Marvel").key)
+    }
+
+    @Test
+    fun testKeyIsOnePerSeriesAndRange() {
+        // Then
+        assertEquals("series:${Fixtures.batmanComicBookSeries.id.value}::", batmanEntry().key)
+        assertEquals(batmanEntry(" #5 ", "10").key, batmanEntry("5", "#10").key)
+        assertEquals(batmanEntry(fromIssue = "  ").key, batmanEntry().key)
+        assertNotEquals(batmanEntry("5").key, batmanEntry("6").key)
+        assertNotEquals(batmanEntry(toIssue = "5").key, batmanEntry(fromIssue = "5").key)
     }
 
     private fun batmanEntry(

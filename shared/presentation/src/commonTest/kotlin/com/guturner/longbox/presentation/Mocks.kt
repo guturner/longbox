@@ -356,6 +356,7 @@ class MockSessionRepository : SessionRepository {
  */
 class MockPullListRepository : PullListRepository {
     val entries = MutableStateFlow(emptyList<PullListEntry>())
+    var refreshes = 0
     val pickUpToggles = mutableListOf<Pair<CalendarDate, ComicBookId>>()
     val skipToggles = mutableListOf<Pair<CalendarDate, ComicBookId>>()
     private val pickUpsByWeekStart = mutableMapOf<CalendarDate, MutableStateFlow<Set<ComicBookId>>>()
@@ -367,6 +368,10 @@ class MockPullListRepository : PullListRepository {
     override fun observePullList(): Flow<List<PullListEntry>> = entries
     override suspend fun addToPullList(entry: PullListEntry) = entries.update { if (entry in it) it else it + entry }
     override suspend fun removeFromPullList(entry: PullListEntry) = entries.update { it - entry }
+    override suspend fun refreshPullList(): Result<Unit> {
+        refreshes++
+        return Result.Success(Unit)
+    }
     override suspend fun isComicBookOnPullList(comicBook: ComicBook): Boolean = entries.value.any { it.matches(comicBook) }
     override fun observeThisWeekPickUps(weekStart: CalendarDate): Flow<Set<ComicBookId>> = pickUps(weekStart)
     override suspend fun togglePickedUp(
