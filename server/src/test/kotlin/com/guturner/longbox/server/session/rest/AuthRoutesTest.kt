@@ -178,7 +178,8 @@ class AuthRoutesTest {
         }
         refresh()
 
-        // When
+        // When: it's presented again after the grace period
+        sessions.now = sessions.now.plusSeconds(31)
         val replay = refresh()
 
         // Then
@@ -203,6 +204,30 @@ class AuthRoutesTest {
         assertEquals(HttpStatusCode.NoContent, response.status)
         val newRefresh = assertNotNull(response.setCookieHeader(REFRESH_COOKIE)).cookieValue()
         assertTrue(newRefresh != oldRefresh)
+    }
+
+    @Test
+    fun testWebRequestsThatHitAnExpiredSessionTogetherAllRefresh() = testApplication {
+        // Given: several requests got a 401 at once and each refreshes with the same cookie (FIX-66)
+        api()
+        val client = jsonClient()
+        val refresh = assertNotNull(client.signIn(client = "web").setCookieHeader(REFRESH_COOKIE)).cookieValue()
+        val refreshWithTheSameCookie: suspend () -> HttpResponse = {
+            client.post("$API_V1/auth/refresh") {
+                cookie(REFRESH_COOKIE, refresh)
+                header(CSRF_HEADER, "web")
+            }
+        }
+
+        // When
+        val first = refreshWithTheSameCookie()
+        val second = refreshWithTheSameCookie()
+
+        // Then: the session survives, and both requests can carry on
+        assertEquals(HttpStatusCode.NoContent, first.status)
+        assertEquals(HttpStatusCode.NoContent, second.status)
+        val latest = assertNotNull(second.setCookieHeader(ACCESS_COOKIE)).cookieValue()
+        assertEquals(HttpStatusCode.OK, client.get("$API_V1/auth/me") { cookie(ACCESS_COOKIE, latest) }.status)
     }
 
     @Test

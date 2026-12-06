@@ -36,7 +36,10 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.Volatile
 
 /**
  * The one place that knows HTTP. Native clients use bearer tokens with automatic refresh
@@ -54,6 +57,13 @@ class LongboxApiClient(
 
     /** Set by the session repository; invoked when the server rejects the session for good. */
     var onSessionExpired: (() -> Unit)? = null
+
+    /** Web only: one refresh at a time, and how many have finished, so a burst of 401s shares one. */
+    private val cookieRefreshMutex = Mutex()
+
+    @Volatile
+    private var cookieRefreshes = 0
+    private var lastCookieRefreshWorked = false
 
     /** Unauthenticated client used for sign-in and refresh, so refresh can't recurse. */
     private val plain = HttpClient(engine) { common() }
@@ -117,10 +127,10 @@ class LongboxApiClient(
 
     /** Sends a request, refreshing the cookie session once on 401 for the web client. */
     suspend fun send(block: HttpRequestBuilder.() -> Unit): Result<HttpResponse> = try {
+        val refreshesBefore = cookieRefreshes
         var response = httpClient.request(block)
         if (response.status == HttpStatusCode.Unauthorized && transport is SessionTransport.CookieSession) {
-            val refreshed = plain.post("$API_V1/auth/refresh")
-            if (refreshed.status.isSuccess()) response = httpClient.request(block)
+            if (refreshCookieSession(refreshesBefore)) response = httpClient.request(block)
         }
         if (response.status == HttpStatusCode.Unauthorized) onSessionExpired?.invoke()
         if (response.status.isSuccess()) {
@@ -134,6 +144,19 @@ class LongboxApiClient(
         if (e is CancellationException) throw e
         AppLogger.error("API", "Network error: ${e::class.simpleName}: ${e.message}")
         Result.Failure(ApplicationError.Offline)
+    }
+
+    /**
+     * Refreshes the web session after a request sent when [refreshesBefore] refreshes had finished got
+     * a 401. Requests that were already out when another refresh finished just try again with its
+     * cookies: the server's refresh cookie is single-use, and presenting a spent one long after looks
+     * like theft and signs the browser out (FIX-66).
+     */
+    private suspend fun refreshCookieSession(refreshesBefore: Int): Boolean = cookieRefreshMutex.withLock {
+        if (cookieRefreshes != refreshesBefore) return@withLock lastCookieRefreshWorked
+        lastCookieRefreshWorked = plain.post("$API_V1/auth/refresh").status.isSuccess()
+        cookieRefreshes++
+        lastCookieRefreshWorked
     }
 
     suspend inline fun <reified T> get(crossinline block: HttpRequestBuilder.() -> Unit): Result<T> = when (val result = send { block() }) {

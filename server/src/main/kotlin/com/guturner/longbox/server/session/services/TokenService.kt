@@ -48,19 +48,33 @@ class TokenService(
         return SignInResult.Success(user, issue(user.id, UUID.randomUUID()))
     }
 
-    /** Returns null for unknown, expired, revoked or replayed refresh tokens. */
+    /**
+     * Returns null for unknown, expired, revoked or replayed refresh tokens. A token presented again
+     * within [AuthConfig.refreshReuseGraceSeconds] of its first use is the same client sending several
+     * requests at once (a browser's tabs share one cookie), so it's refreshed too.
+     */
     suspend fun refresh(refreshToken: String): IssuedTokens? {
         val hash = hash(refreshToken)
         val stored = store.findToken(hash) ?: return null
         val at = now()
         if (stored.kind != TokenKind.REFRESH || stored.revokedAt != null || stored.expiresAt.isBefore(at)) return null
 
-        if (!store.markUsed(hash, at)) {
-            // A refresh token was presented twice: assume theft and kill the whole session family.
+        if (!store.markUsed(hash, at) && !isConcurrentReuse(hash, at)) {
+            // A refresh token was presented again long after its use: assume theft and kill the whole session family.
             store.revokeFamily(stored.familyId, at)
             return null
         }
         return issue(stored.userId, stored.familyId)
+    }
+
+    /** Read again: the first use may have landed after this request read the token. */
+    private suspend fun isConcurrentReuse(
+        hash: ByteArray,
+        at: Instant,
+    ): Boolean {
+        val stored = store.findToken(hash) ?: return false
+        val firstUse = stored.usedAt ?: return false
+        return stored.revokedAt == null && !firstUse.isBefore(at.minusSeconds(config.refreshReuseGraceSeconds))
     }
 
     /** The signed-in user's account, or null if it no longer exists. */
