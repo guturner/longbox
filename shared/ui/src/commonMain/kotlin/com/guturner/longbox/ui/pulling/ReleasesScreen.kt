@@ -31,16 +31,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewModel
+import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.CoverSize
-import com.guturner.longbox.ui.components.HomeIconButton
 import com.guturner.longbox.ui.components.MetronAttribution
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReleasesScreen(
     viewModel: ComicBookReleaseWeekViewModel,
+    onBack: () -> Unit,
     onGoHome: () -> Unit,
     coverSize: CoverSize,
     onCoverSizeChange: (CoverSize) -> Unit,
@@ -53,7 +54,7 @@ internal fun ReleasesScreen(
         topBar = {
             TopAppBar(
                 title = { Text("New Releases · ${state.week.wednesday}") },
-                navigationIcon = { HomeIconButton(onGoHome) },
+                navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
                 actions = {
                     TextButton(onClick = viewModel::previousWeek) { Text("‹ Prev") }
                     TextButton(onClick = viewModel::nextWeek) { Text("Next ›") }

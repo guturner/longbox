@@ -47,10 +47,10 @@ import com.guturner.longbox.presentation.pulling.views.PullListEdit
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
 import com.guturner.longbox.presentation.pulling.views.UpcScanResult
 import com.guturner.longbox.ui.LocalPlatform
+import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.CoverSize
-import com.guturner.longbox.ui.components.HomeIconButton
 import com.guturner.longbox.ui.components.MetronAttribution
 import kotlinx.coroutines.launch
 
@@ -61,6 +61,7 @@ private val MONTH_ABBR = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul"
 internal fun PullListScreen(
     viewModel: PullListViewModel,
     builderViewModel: PullListBuilderViewModel,
+    onBack: () -> Unit,
     onGoHome: () -> Unit,
     coverSize: CoverSize,
     onCoverSizeChange: (CoverSize) -> Unit,
@@ -131,7 +132,7 @@ internal fun PullListScreen(
                         Text("Pull List · $dateLabel")
                     }
                 },
-                navigationIcon = { HomeIconButton(onGoHome) },
+                navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
                 actions = {
                     TextButton(onClick = viewModel::previousWeek) { Text("‹") }
                     TextButton(onClick = viewModel::nextWeek) { Text("›") }

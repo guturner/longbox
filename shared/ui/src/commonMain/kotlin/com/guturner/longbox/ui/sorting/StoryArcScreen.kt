@@ -19,14 +19,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
+import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
-import com.guturner.longbox.ui.components.HomeIconButton
 import com.guturner.longbox.ui.components.MetronAttribution
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StoryArcScreen(
     viewModel: StoryArcViewModel,
+    onBack: () -> Unit,
     onGoHome: () -> Unit,
     onShowInLibrary: () -> Unit,
 ) {
@@ -35,7 +36,7 @@ fun StoryArcScreen(
         topBar = {
             TopAppBar(
                 title = { Text((arc as? Loadable.Ready)?.value?.name ?: "Event") },
-                navigationIcon = { HomeIconButton(onGoHome) },
+                navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
             )
         },
     ) { padding ->

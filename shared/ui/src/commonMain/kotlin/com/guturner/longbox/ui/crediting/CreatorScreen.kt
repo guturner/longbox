@@ -22,15 +22,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
+import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
-import com.guturner.longbox.ui.components.HomeIconButton
 import com.guturner.longbox.ui.components.MetronAttribution
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreatorScreen(
     viewModel: CreatorViewModel,
+    onBack: () -> Unit,
     onGoHome: () -> Unit,
     onShowAsWriter: () -> Unit,
     onShowAsArtist: () -> Unit,
@@ -40,7 +41,7 @@ fun CreatorScreen(
         topBar = {
             TopAppBar(
                 title = { Text((creator as? Loadable.Ready)?.value?.name ?: "Creator") },
-                navigationIcon = { HomeIconButton(onGoHome) },
+                navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
             )
         },
     ) { padding ->

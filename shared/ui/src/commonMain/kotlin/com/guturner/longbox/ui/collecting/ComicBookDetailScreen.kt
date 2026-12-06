@@ -48,9 +48,9 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.common.Loadable
+import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
-import com.guturner.longbox.ui.components.HomeIconButton
 import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
@@ -59,6 +59,7 @@ import com.guturner.longbox.ui.sorting.MoveToContainerSheet
 @Composable
 fun ComicBookDetailScreen(
     viewModel: ComicBookDetailViewModel,
+    onBack: () -> Unit,
     onGoHome: () -> Unit,
     onOpenCreator: (ComicBookCreatorId) -> Unit,
     onOpenStoryArc: (StoryArcRef) -> Unit,
@@ -78,7 +79,7 @@ fun ComicBookDetailScreen(
             Column {
                 TopAppBar(
                     title = { Text((comic as? Loadable.Ready)?.value?.displayTitle ?: "") },
-                    navigationIcon = { HomeIconButton(onGoHome) },
+                    navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
                 )
                 RainbowStripe()
             }
