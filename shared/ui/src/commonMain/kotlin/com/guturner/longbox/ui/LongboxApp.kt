@@ -5,11 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -50,6 +46,7 @@ import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
 import com.guturner.longbox.ui.collecting.ComicBookCollectionScreen
 import com.guturner.longbox.ui.collecting.ComicBookDetailScreen
+import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.WindowFrame
 import com.guturner.longbox.ui.crediting.CreatorScreen
@@ -136,8 +133,7 @@ private fun SignedInApp(
     onContainerNavConsumed: () -> Unit = {},
 ) {
     val nav = rememberNavController()
-    // "Go home" means back to the library list (used by deep screens like Creator/StoryArc).
-    val goHome: () -> Unit = { nav.popBackStack(LibraryRoute, inclusive = false) }
+    val navigator = remember(nav) { LongboxNavigator(nav) }
     // Activity/window-scoped so filters survive navigating into details and back.
     val comicBookCollectionViewModel: ComicBookCollectionViewModel = viewModel {
         ComicBookCollectionViewModel(
@@ -159,6 +155,13 @@ private fun SignedInApp(
     var showManualEntry by remember { mutableStateOf(false) }
     var activeContainer by remember { mutableStateOf<Container?>(null) }
     val coverSize by graph.coverSize.collectAsStateWithLifecycle()
+
+    // The whole collection, filtered to [filter] (a creator's or a story arc's comics), not one container's.
+    val showInLibrary: (ComicBookCollectionQueryFilter) -> Unit = { filter ->
+        activeContainer = null
+        comicBookCollectionViewModel.showOnly(filter)
+        navigator.showLibrary()
+    }
 
     NavHost(nav, startDestination = ContainersRoute) {
         composable<ContainersRoute> {
@@ -188,7 +191,8 @@ private fun SignedInApp(
             ComicBookCollectionScreen(
                 viewModel = comicBookCollectionViewModel,
                 activeContainer = activeContainer,
-                onBack = { nav.popBackStack() },
+                onBack = navigator::back,
+                onGoHome = navigator::goHome,
                 onOpenComic = { nav.navigate(ComicRoute(it.value)) },
                 onScan = platform.scanner?.let { { nav.navigate(ScanRoute(check = false, containerId = activeContainer?.id?.value)) } },
                 onAddManually = { showManualEntry = true },
@@ -203,7 +207,8 @@ private fun SignedInApp(
             val vm = viewModel(key = "comic-${id.value}") { ComicBookDetailViewModel(id, graph.lookupComicBookInCatalog, graph.collectionRepository) }
             ComicBookDetailScreen(
                 viewModel = vm,
-                onGoHome = goHome,
+                onBack = navigator::back,
+                onGoHome = navigator::goHome,
                 onOpenCreator = { nav.navigate(CreatorRoute(it.value)) },
                 onOpenStoryArc = { nav.navigate(StoryArcRoute(it.id.value)) },
                 onRemoveCopy = comicBookCollectionViewModel::remove,
@@ -219,15 +224,10 @@ private fun SignedInApp(
             val vm = viewModel(key = "creator-${id.value}") { CreatorViewModel(id, graph.lookupComicBookCreatorInCatalog) }
             CreatorScreen(
                 viewModel = vm,
-                onGoHome = goHome,
-                onShowAsWriter = {
-                    comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(writerIds = setOf(id)))
-                    goHome()
-                },
-                onShowAsArtist = {
-                    comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(artistIds = setOf(id)))
-                    goHome()
-                },
+                onBack = navigator::back,
+                onGoHome = navigator::goHome,
+                onShowAsWriter = { showInLibrary(ComicBookCollectionQueryFilter(writerIds = setOf(id))) },
+                onShowAsArtist = { showInLibrary(ComicBookCollectionQueryFilter(artistIds = setOf(id))) },
             )
         }
         composable<StoryArcRoute> { entry ->
@@ -235,29 +235,28 @@ private fun SignedInApp(
             val vm = viewModel(key = "arc-${id.value}") { StoryArcViewModel(id, graph.lookupStoryArcInCatalog) }
             StoryArcScreen(
                 viewModel = vm,
-                onGoHome = goHome,
-                onShowInLibrary = {
-                    comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(storyArcIds = setOf(id)))
-                    goHome()
-                },
+                onBack = navigator::back,
+                onGoHome = navigator::goHome,
+                onShowInLibrary = { showInLibrary(ComicBookCollectionQueryFilter(storyArcIds = setOf(id))) },
             )
         }
         composable<ReleasesRoute> {
             val vm = viewModel { ComicBookReleaseWeekViewModel(graph.lookupWeeklyPullList, graph.collectionRepository, graph.clock) }
-            ReleasesScreen(vm, onGoHome = goHome, coverSize = coverSize, onCoverSizeChange = graph::setCoverSize)
+            ReleasesScreen(vm, onBack = navigator::back, onGoHome = navigator::goHome, coverSize = coverSize, onCoverSizeChange = graph::setCoverSize)
         }
         composable<PullListRoute> {
             val builderVm = viewModel { PullListBuilderViewModel(graph.catalogSearchRepository, graph.pullList, graph.collectionRepository) }
             PullListScreen(
                 viewModel = pullListVm,
                 builderViewModel = builderVm,
-                onGoHome = goHome,
+                onBack = navigator::back,
+                onGoHome = navigator::goHome,
                 coverSize = coverSize,
                 onCoverSizeChange = graph::setCoverSize,
             )
         }
         composable<HelpRoute> {
-            HelpScreen(onGoBack = { nav.popBackStack() })
+            HelpScreen(onBack = navigator::back, onGoHome = navigator::goHome)
         }
         composable<ScanRoute> { entry ->
             val scanner = platform.scanner ?: return@composable
@@ -273,7 +272,7 @@ private fun SignedInApp(
                     initialContainerId,
                 )
             }
-            ScanScreen(vm, scanner, onClose = { nav.popBackStack() })
+            ScanScreen(vm, scanner, onClose = navigator::back)
         }
     }
 
@@ -299,16 +298,15 @@ private fun SignedInApp(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HelpScreen(onGoBack: () -> Unit) {
+private fun HelpScreen(
+    onBack: () -> Unit,
+    onGoHome: () -> Unit,
+) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Help") },
-                navigationIcon = {
-                    IconButton(onClick = onGoBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
+                navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
             )
         },
     ) { padding ->

@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
@@ -74,6 +73,7 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.Facet
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
+import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.CoverSize
@@ -97,6 +97,7 @@ internal fun ComicBookCollectionScreen(
     viewModel: ComicBookCollectionViewModel,
     activeContainer: Container?,
     onBack: () -> Unit,
+    onGoHome: () -> Unit,
     onOpenComic: (ComicBookId) -> Unit,
     onScan: (() -> Unit)?,
     onAddManually: () -> Unit,
@@ -143,11 +144,7 @@ internal fun ComicBookCollectionScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
+                    navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
                     actions = {
                         if (activeContainer != null) {
                             IconButton(onClick = { boxView = !boxView }) {
