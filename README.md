@@ -5,29 +5,31 @@
 [![Version](https://img.shields.io/github/v/release/guturner/longbox)](https://github.com/guturner/longbox/releases/latest)
 [![Coverage](https://codecov.io/gh/guturner/longbox/graph/badge.svg)](https://codecov.io/gh/guturner/longbox)
 
----
-
 # **Longbox**
+**See your comic book collection on any device, anytime, anywhere!**
 
-**Your comic book collection on any screen, anywhere!**
+Longbox keeps your collection in sync across Android, Windows, and the Web. Generate and print QR codes to attach to your boxes in the real world, scan them with the app, and then scan comic book barcodes to fill your digital collection.
 
-Scan comic barcodes with your phone, keep your collection in sync on Android, Windows and the web, and check "do I already own this?" in a shop with no signal.
+![Longbox Devices](docs/img/gif_longbox_devices.gif)
 
-- **Clients:** one Kotlin Multiplatform codebase. Android (Compose + CameraX + ZXing), Windows (Compose Desktop, MSI) and Web (Compose/Wasm, served by the server).
-- **Server:** Kotlin + Ktor + Postgres, self-hosted in Docker on a Synology DS923+.
-- **Data:** [Metron](https://metron.cloud) — free, has UPC lookup, release dates, variants, events and creator bios. CC BY-SA 4.0.
-- **Offline-first:** a cached library plus a durable on-device outbox. Scans made away from home sync when you're back.
+**Your data, your server.**
+
+- **It's your database.** Everything lives in Postgres on a machine you control. No Longbox account, no third-party analytics.
+- **Only you get in.** Sign-in is through Google, but the server accepts only the accounts on your `ALLOWED_GOOGLE_EMAILS` list.
+- **Backed up nightly.** The Synology setup takes a nightly `pg_dump`, a standard file any Postgres can restore.
+- **No lock-in.** The comic book catalog comes from Metron under CC BY-SA 4.0, and the code is open-source.
+- **Works offline.** Phones keep a cache and an outbox, so you're never stuck waiting on the server.
 
 ## What it does
 
 | Flow | How |
 |---|---|
 | Scan boxes / weekly pull | **Scan** → *Add to library*. Each barcode is validated on the device, queued, and looked up in the background at Metron's rate limit. |
-| Library | Cover A thumbnails, ordered by title then issue number (handles `0`, `½`, `1.MU`, `Annual 1`…). Filter by title, writer, artist, event and publisher. Sort by title or scan date. Multi-select (long-press) to move or remove in bulk. Three views: grid, timeline and cover (immersive card-flip). |
+| Library | Cover A thumbnails, grouped by series then issue number (handles `0`, `½`, `1.MU`, `Annual 1`…). Filter by series, writer, artist, story arc, publisher and container. Sort by series, newest release, or recently added. Long-press to multi-select, then move or remove in bulk. Grid view everywhere; open a container to flip through it like a real box. |
 | Comic detail | All main covers, release (store) date and cover date, summary, event tags, creators (tap for a bio), and your copies including variants. Track a series on your pull list from here. |
-| Containers | Organise your library into named boxes, binders or stacks. Containers live on a 3-column grid; each row is colour-coded. Long-press to drag a container to any slot; dropping onto an occupied slot swaps. Each container can have a logo label (Marvel, DC, Batman, etc.); the logo appears as a badge on the grid pill and can be embedded in a generated QR code. Scan the QR code to jump straight to that container. |
+| Containers | Organise your library into named stacks, short boxes (up to 100), and long boxes (up to 250). Containers live on a 3-column grid; each row is colour-coded. Long-press to drag a container to any slot; dropping onto an occupied slot swaps. Each container can have a logo label (Marvel, DC, Batman, etc.); the logo appears as a badge on the grid pill and can be embedded in a generated QR code. Scan the QR code to jump straight to that container. |
 | In a shop | **Do I own this?** scan → owned / own a different cover or printing / not owned. **I bought it** queues the add until you're home. |
-| New releases | Per-publisher filter chips; DC Comics, Marvel, Dynamite Entertainment and Titan Comics on by default. Toggle chips to narrow or expand. Edit `FOLLOWED_PUBLISHERS` in `ReleaseUseCases.kt` to change the defaults. |
+| New releases | Per-publisher filter chips; DC Comics, Marvel, Dynamite Entertainment and Titan Comics on by default. Toggle chips to narrow or expand. Edit `DEFAULT_PULL_LIST_PUBLISHERS` in `ReleaseUseCases.kt` to change the defaults. |
 | Pull list | Track publishers and series you want to buy each week. Add a publisher from the pull list screen or add a series from any comic's detail page. Stored locally on-device. |
 
 ## Project layout
