@@ -202,7 +202,8 @@ class TokenServiceTest {
         val stolen = signIn().tokens.refreshToken
         val legitimate = assertNotNull(service.refresh(stolen))
 
-        // When: someone presents the already-used refresh token
+        // When: someone presents the already-used refresh token after the grace period
+        now = now.plusSeconds(31)
         val replay = service.refresh(stolen)
 
         // Then: refused, and every token in the family is killed — including the legitimate new pair
@@ -219,10 +220,56 @@ class TokenServiceTest {
         service.refresh(stolen)
 
         // When
+        now = now.plusSeconds(31)
         service.refresh(stolen)
 
         // Then
         assertEquals(otherDevice.user.id, service.authenticate(otherDevice.tokens.accessToken))
+    }
+
+    @Test
+    fun testRequestsAlreadyInFlightCanStillRefresh() = runTest {
+        // Given: one browser tab refreshed the shared cookie
+        val session = signIn()
+        val first = assertNotNull(service.refresh(session.tokens.refreshToken))
+
+        // When: another tab's request, sent with the same cookie, arrives a moment later
+        now = now.plusSeconds(30)
+        val second = assertNotNull(service.refresh(session.tokens.refreshToken))
+
+        // Then: both stay signed in, in the same session
+        assertEquals(session.user.id, service.authenticate(first.accessToken))
+        assertEquals(session.user.id, service.authenticate(second.accessToken))
+        assertNotNull(service.refresh(first.refreshToken))
+        assertNotNull(service.refresh(second.refreshToken))
+    }
+
+    @Test
+    fun testReuseIsNotAllowedOnceTheSessionIsRevoked() = runTest {
+        // Given
+        val session = signIn()
+        service.refresh(session.tokens.refreshToken)
+        service.signOut(session.tokens.accessToken)
+
+        // When: within the grace period, but after signing out
+        now = now.plusSeconds(5)
+
+        // Then
+        assertNull(service.refresh(session.tokens.refreshToken))
+    }
+
+    @Test
+    fun testTheGracePeriodCanBeChanged() = runTest {
+        // Given
+        val strict = TokenService(store, google, config.copy(refreshReuseGraceSeconds = 0), now = { now })
+        val tokens = assertIs<SignInResult.Success>(strict.signInWithGoogle(GUY_ID_TOKEN)).tokens
+        strict.refresh(tokens.refreshToken)
+
+        // When
+        now = now.plusSeconds(1)
+
+        // Then
+        assertNull(strict.refresh(tokens.refreshToken))
     }
 
     @Test

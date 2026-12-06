@@ -21,6 +21,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import kotlinx.serialization.json.Json
+import java.time.Instant
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation as ServerContentNegotiation
 
@@ -44,7 +45,10 @@ class TestSessions {
         identities[STRANGER_GOOGLE_TOKEN] = VerifiedGoogleUser("google-sub-stranger", "stranger@example.com", "Stranger")
     }
     private val authConfig = AuthConfig(googleClientIds = listOf("android-client"), allowedEmails = listOf("guy@example.com", "friend@example.com"))
-    val tokens = TokenService(authStore, google, authConfig)
+
+    /** The server's clock; move it on to let time pass. */
+    var now: Instant = Instant.now()
+    val tokens = TokenService(authStore, google, authConfig, now = { now })
 
     suspend fun signIn(googleToken: String = OWNER_GOOGLE_TOKEN): SignInResult.Success = tokens.signInWithGoogle(googleToken) as SignInResult.Success
 

@@ -77,4 +77,10 @@ data class AuthConfig(
     val allowedEmails: List<String>,
     val accessTokenTtlSeconds: Long = 15 * 60,
     val refreshTokenTtlSeconds: Long = 60L * 60 * 24 * 60,
+    /**
+     * How long after its first use a refresh token may be presented again without counting as a replay
+     * (FIX-66): long enough for requests one client already had in flight, short enough to leave a thief
+     * little room.
+     */
+    val refreshReuseGraceSeconds: Long = 30,
 )
