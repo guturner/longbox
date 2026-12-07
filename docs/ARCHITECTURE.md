@@ -77,7 +77,7 @@ The NAS is only reachable at home (or over a VPN). Each client follows Android's
 - **Conflicts:** none in practice. Adds are append-only and deletes target server ids, and the server stays the source of truth.
 - **Why no Kafka or SQS:** the queue has to be reachable when *nothing else is*. A broker on the NAS is offline when you are, and SQS needs an internet connection the shop basement may not have. The server-side lookup queue lives in Postgres (`FOR UPDATE SKIP LOCKED`), so the stack stays two containers.
 
-### "Do I own this?" in a shop
+### "Already In Collection?" in a shop
 
 `CheckOwnershipUseCase` runs only against the cached library plus the outbox. Because the barcode encodes series (UPC) and issue/cover/printing (supplement), it can tell three cases apart: *you own this exact copy*, *you own this issue but a different cover/printing*, and *not owned*. Tapping **I bought it** queues an add that syncs when you get home.
 

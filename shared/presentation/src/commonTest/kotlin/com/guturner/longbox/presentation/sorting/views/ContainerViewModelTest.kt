@@ -362,4 +362,56 @@ class ContainerViewModelTest {
         // Then
         assertNull(vm.state.value.message)
     }
+
+    @Test
+    fun testSearchFindsTheContainersWithMatches() = runTest {
+        // Given: a DC comic in one box, an Image comic in another (FEAT-35)
+        val dcBox = ContainerId("dc")
+        val imageBox = ContainerId("image")
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("1"), Fixtures.comicBook(1, Fixtures.dcComicBookPublisher), containerId = dcBox),
+            Fixtures.comicBookCollectionEntry(
+                ComicBookCollectionEntryId("2"),
+                Fixtures.comicBook(2, Fixtures.imageComicsComicBookPublisher),
+                containerId = imageBox,
+            ),
+        )
+        val vm = viewModel()
+
+        // When
+        vm.setSearch("publisher IS DC Comics")
+
+        // Then: the DC box stays bright, the Image box dims
+        val search = vm.state.value.search
+        assertEquals(1, search.result?.matchCount)
+        assertTrue(search.highlights(dcBox))
+        assertFalse(search.highlights(imageBox))
+        assertEquals(1, search.matchesIn(dcBox))
+    }
+
+    @Test
+    fun testNoSearchHighlightsEverything() = runTest {
+        // Given
+        val vm = viewModel()
+
+        // When
+        vm.setSearch("")
+
+        // Then
+        assertNull(vm.state.value.search.result)
+        assertTrue(vm.state.value.search.highlights(ContainerId("any")))
+    }
+
+    @Test
+    fun testAScanFillsTheSearchWithItsBarcode() = runTest {
+        // Given
+        val vm = viewModel()
+
+        // When
+        vm.searchForBarcode("759606095582", "00111")
+
+        // Then
+        assertEquals("barcode = 75960609558200111", vm.state.value.search.text)
+        assertEquals("barcode = 75960609558200111", vm.currentSearchText)
+    }
 }

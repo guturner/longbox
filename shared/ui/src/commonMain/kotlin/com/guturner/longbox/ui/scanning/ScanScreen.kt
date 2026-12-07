@@ -41,7 +41,7 @@ import com.guturner.longbox.presentation.scanning.states.OwnershipCard
 import com.guturner.longbox.presentation.scanning.views.ScanViewModel
 import com.guturner.longbox.ui.ScannerContent
 
-/** Camera scanning with ADD (boxes, weekly pull) and CHECK ("do I own this?" in a shop) modes. */
+/** Camera scanning with ADD ("Add to Collection") and CHECK ("Already In Collection?", in a shop) modes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScanScreen(
@@ -59,7 +59,7 @@ fun ScanScreen(
             ModeToggle(state.mode, viewModel::setMode)
             when (state.mode) {
                 ScanMode.CHECK -> state.ownership?.let { OwnershipResult(it, onAdd = viewModel::addCheckedComic) }
-                    ?: Text("Point at a barcode to check your library. Works offline.")
+                    ?: Text("Point at a barcode to check your collection. Works offline.")
 
                 ScanMode.ADD -> {
                     ContainerPicker(
@@ -128,8 +128,8 @@ private fun ModeToggle(
     onMode: (ScanMode) -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = mode == ScanMode.ADD, onClick = { onMode(ScanMode.ADD) }, label = { Text("Add to library") })
-        FilterChip(selected = mode == ScanMode.CHECK, onClick = { onMode(ScanMode.CHECK) }, label = { Text("Do I own this?") })
+        FilterChip(selected = mode == ScanMode.ADD, onClick = { onMode(ScanMode.ADD) }, label = { Text("Add to Collection") })
+        FilterChip(selected = mode == ScanMode.CHECK, onClick = { onMode(ScanMode.CHECK) }, label = { Text("Already In Collection?") })
     }
 }
 
@@ -148,7 +148,7 @@ fun OwnershipResult(
             Text(card.title, style = MaterialTheme.typography.titleLarge)
             Text(card.detail, style = MaterialTheme.typography.bodyMedium)
             if (card.barcode != null) {
-                Button(onClick = onAdd) { Text("I bought it: add to library") }
+                Button(onClick = onAdd) { Text("I bought it: add to collection") }
             }
         }
     }
@@ -204,7 +204,7 @@ fun ManualEntryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Enter barcode") },
+        title = { Text("Manual UPC Lookup") },
         confirmButton = {
             Button(onClick = { viewModel.onDetected(upc.trim(), addOn.trim().ifEmpty { null }) }) {
                 Text(if (state.mode == ScanMode.ADD) "Add" else "Check")

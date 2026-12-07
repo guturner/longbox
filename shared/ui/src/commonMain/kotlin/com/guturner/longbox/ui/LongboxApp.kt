@@ -98,6 +98,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable internal data object HelpRoute
 
+/** The camera, to search the shelves by barcode (FEAT-35). */
+@Serializable internal data object SearchScanRoute
+
 /** Root of every client. Platform shells only supply [graph] and [platform].
  * [pendingContainerId] is the UUID string from a deep link (longbox://containers/{uuid}), if any.
  * [onContainerNavConsumed] is called once navigation has been triggered, so the host can clear it.
@@ -245,6 +248,7 @@ private fun SignedInApp(
                 onSignOut = onSignOut,
                 themeMode = themeMode,
                 onThemeModeChange = onThemeModeChange,
+                onScanSearch = platform.scanner?.let { { nav.navigate(SearchScanRoute) } },
             )
         }
         composable<LibraryRoute> {
@@ -351,6 +355,18 @@ private fun SignedInApp(
         composable<HelpRoute> {
             HelpScreen(onBack = navigator::back, onGoHome = navigator::goHome)
         }
+        composable<SearchScanRoute> {
+            val scanner = platform.scanner ?: return@composable
+            // The first barcode read fills the shelves' search with "barcode = …" and goes back to them.
+            scanner.Content(
+                onDetected = { mainCode, addOn ->
+                    containersVm.searchForBarcode(mainCode, addOn)
+                    navigator.back()
+                    true
+                },
+                onClose = navigator::back,
+            )
+        }
         composable<ScanRoute> { entry ->
             val scanner = platform.scanner ?: return@composable
             val route = entry.toRoute<ScanRoute>()
@@ -406,7 +422,8 @@ private fun HelpScreen(
             item {
                 HelpSection(
                     "Getting started",
-                    "Tap Scan to add comics by scanning barcodes. Comics go into your active container (stack or box).",
+                    "Open a container and tap the barcode button to add comics by scanning them. They go into that container. " +
+                        "No camera? Menu → Manual UPC Lookup, inside a container.",
                 )
             }
             item {
@@ -433,6 +450,16 @@ private fun HelpScreen(
                         "Zoomed in, a shelf can hold more than fits across: swipe sideways, or on a computer press the " +
                         "← and → arrow keys, to see the rest, one container at a time.\n\n" +
                         "Long-press a container and drag it to move it. Zoom out to reach a shelf's last slots.",
+                )
+            }
+            item {
+                HelpSection(
+                    "Search",
+                    "The search bar above the shelves searches your whole collection. Type words to match anywhere, or clauses joined by AND: " +
+                        "publisher IS DC Comics AND issue BETWEEN 30 AND 50, writer CONTAINS king, year >= 2020, arc IS Absolute Power. " +
+                        "Fields: publisher, series, issue, writer, artist, creator, arc, year, container, barcode. " +
+                        "Suggestions complete what you're typing. Containers with matches stay in colour with a count; the rest fade.\n\n" +
+                        "The barcode button beside the search bar scans a comic and searches for it.",
                 )
             }
             item {

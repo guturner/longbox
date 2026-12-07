@@ -1,0 +1,199 @@
+package com.guturner.longbox.presentation.sorting.search
+
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.crediting.constants.ComicBookCreatorRole
+import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorCredit
+import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorRef
+import com.guturner.longbox.presentation.Fixtures
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** FEAT-35: collection-wide search on the shelves. */
+class CollectionSearchTest {
+
+    private val dcBox = ContainerId("dc-box")
+    private val imageBox = ContainerId("image-box")
+
+    private fun entry(
+        id: String,
+        publisher: Int,
+        series: String,
+        issue: String,
+        container: ContainerId? = null,
+        writer: String? = null,
+        arc: String? = null,
+        year: Int? = null,
+        barcode: String = "7596060955820011$id".take(17),
+    ): ComicBookCollectionEntry {
+        val pub = when (publisher) {
+            1 -> Fixtures.dcComicBookPublisher
+            else -> Fixtures.imageComicsComicBookPublisher
+        }
+        val base = Fixtures.comicBook(id.hashCode().toLong(), pub)
+        val comic = base.copy(
+            series = base.series.copy(name = series),
+            issueNumber = ComicBookIssueNumber(issue),
+            credits = listOfNotNull(writer?.let { ComicBookCreatorCredit(ComicBookCreatorRef(ComicBookCreatorId(1), it), setOf(ComicBookCreatorRole.WRITER)) }),
+            storyArcs = listOfNotNull(arc?.let { StoryArcRef(StoryArcId(1), it) }),
+            storeDate = year?.let { CalendarDate(it, 1, 1) },
+        )
+        return Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId(id), comic, containerId = container, scannedBarcode = barcode)
+            .copy(containerName = container?.value)
+    }
+
+    private val batman30 = entry("1", 1, "Batman", "30", dcBox, writer = "Tom King", arc = "City of Bane", year = 2017)
+    private val batman45 = entry("2", 1, "Batman", "45", dcBox, writer = "Tom King", year = 2018)
+    private val batman60 = entry("3", 1, "Batman", "60", null, writer = "Tom King", year = 2019)
+    private val saga12 = entry("4", 2, "Saga", "12", imageBox, writer = "Brian K. Vaughan", year = 2013)
+    private val batmanRobin = entry("5", 1, "Batman and Robin", "1", dcBox, year = 2009)
+    private val all = listOf(batman30, batman45, batman60, saga12, batmanRobin)
+
+    private fun hits(text: String) = all.filter { CollectionSearch.matches(it, CollectionSearch.parse(text)) }
+
+    @Test
+    fun testTheIssuesExampleQuery() {
+        // When
+        val query = CollectionSearch.parse("publisher IS DC Comics AND IssueNumber BETWEEN 30 AND 50")
+
+        // Then
+        assertEquals(
+            listOf(
+                SearchClause.Compare(SearchField.PUBLISHER, SearchOperator.IS, "DC Comics"),
+                SearchClause.Compare(SearchField.ISSUE, SearchOperator.BETWEEN, "30", "50"),
+            ),
+            query.clauses,
+        )
+        assertEquals(listOf(batman30, batman45), hits("publisher IS DC Comics AND IssueNumber BETWEEN 30 AND 50"))
+    }
+
+    @Test
+    fun testKeywordsAreCaseInsensitive() {
+        // Then
+        assertEquals(listOf(batman30, batman45), hits("publisher is dc comics and issue between 30 and 50"))
+    }
+
+    @Test
+    fun testAnAndInsideAValueStaysInTheValue() {
+        // Then: "and" not followed by a field is part of the series name
+        assertEquals(listOf(batmanRobin), hits("series IS Batman and Robin"))
+        assertEquals(listOf(batmanRobin), hits("series IS \"Batman and Robin\""))
+    }
+
+    @Test
+    fun testContainsAndComparisons() {
+        // Then
+        assertEquals(listOf(batman30, batman45, batman60), hits("writer CONTAINS king"))
+        assertEquals(listOf(batman45, batman60), hits("year >= 2018"))
+        assertEquals(listOf(batman60), hits("year>2018 AND series is batman"))
+        assertEquals(listOf(saga12), hits("publisher IS NOT DC Comics"))
+    }
+
+    @Test
+    fun testPlainWordsMatchAnywhere() {
+        // Then
+        assertEquals(listOf(batman30), hits("bane"))
+        assertEquals(listOf(saga12), hits("vaughan saga"))
+    }
+
+    @Test
+    fun testABarcodeFindsItsComic() {
+        // Then: all 17 digits find the one issue; the 12-digit UPC alone finds every issue printed with it
+        assertEquals(listOf(batman45), hits("barcode = ${batman45.scannedBarcode}"))
+        assertEquals(all, hits("barcode = ${batman45.scannedBarcode.take(12)}"))
+    }
+
+    @Test
+    fun testAClauseStillBeingTypedIsLeftOut() {
+        // When
+        val query = CollectionSearch.parse("publisher IS DC Comics AND writer")
+
+        // Then: the shelves keep showing the complete part
+        assertEquals(listOf(SearchClause.Compare(SearchField.PUBLISHER, SearchOperator.IS, "DC Comics")), query.clauses)
+        assertNull(query.problem)
+    }
+
+    @Test
+    fun testAMissingOperatorIsExplained() {
+        // Then
+        assertNotNull(CollectionSearch.parse("publisher dc").problem)
+        assertNotNull(CollectionSearch.parse("year IS soon").problem)
+        assertNotNull(CollectionSearch.parse("publisher BETWEEN a AND b").problem)
+    }
+
+    @Test
+    fun testTheSearchSaysWhichContainersHaveMatches() {
+        // When
+        val result = CollectionSearch.search(all, CollectionSearch.parse("series is batman"))!!
+
+        // Then
+        assertEquals(3, result.matchCount)
+        assertEquals(setOf(dcBox), result.containerIds)
+        assertEquals(1, result.unsortedCount)
+        assertEquals(2, result.matchesByContainer[dcBox])
+    }
+
+    @Test
+    fun testNothingToSearchForDimsNothing() {
+        // Then
+        assertNull(CollectionSearch.search(all, CollectionSearch.parse("")))
+        assertNull(CollectionSearch.search(all, CollectionSearch.parse("publisher")))
+    }
+
+    private fun suggest(text: String) = CollectionSearch.suggest(text, all).map { it.text }
+
+    @Test
+    fun testSuggestsFieldsFirst() {
+        // Then
+        assertTrue("publisher " in suggest(""))
+        assertEquals(listOf("publisher "), suggest("pub"))
+    }
+
+    @Test
+    fun testSuggestsOperatorsForTheField() {
+        // Then
+        assertEquals(listOf("publisher IS ", "publisher CONTAINS ", "publisher IS NOT "), suggest("publisher "))
+        assertEquals(listOf("issue IS ", "issue IS NOT "), suggest("issue i"))
+        assertTrue("issue BETWEEN " in suggest("issue "))
+    }
+
+    @Test
+    fun testSuggestsTheCollectionsOwnValuesMostCommonFirst() {
+        // Then
+        assertEquals(listOf("publisher IS DC Comics ", "publisher IS Image Comics "), suggest("publisher IS "))
+        assertEquals(listOf("series IS Batman ", "series IS \"Batman and Robin\" "), suggest("series IS bat"))
+    }
+
+    @Test
+    fun testSuggestsAndAfterAFinishedClauseThenTheNextField() {
+        // Then
+        assertEquals("publisher IS DC Comics AND ", suggest("publisher IS DC Comics ").first())
+        assertTrue("publisher IS DC Comics AND issue " in suggest("publisher IS DC Comics AND "))
+        // A field name half typed after AND
+        assertEquals(listOf("publisher IS DC Comics AND issue "), suggest("publisher IS DC Comics AND iss"))
+    }
+
+    @Test
+    fun testSuggestsTheAndBetweenBounds() {
+        // Then
+        assertEquals(listOf("issue BETWEEN 30 AND "), suggest("issue BETWEEN 30 "))
+        assertEquals(emptyList(), suggest("issue BETWEEN 30 AND "))
+        assertEquals(listOf("issue BETWEEN 30 AND 50 AND "), suggest("issue BETWEEN 30 AND 50 "))
+    }
+
+    @Test
+    fun testFreeTextIsNotMistakenForAField() {
+        // Then
+        assertFalse(suggest("batman").any { it.startsWith("publisher") })
+    }
+}

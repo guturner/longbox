@@ -76,6 +76,7 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.components.BackAndHomeButtons
+import com.guturner.longbox.ui.components.BarcodeIcon
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.CoverSize
@@ -102,15 +103,19 @@ internal fun ComicBookCollectionMenu(
     onAddManually: () -> Unit,
     onBrowseArcs: () -> Unit,
     onRemoveAllUnresolved: () -> Unit,
+    /** The library passes true only inside a container (FEAT-35), where a looked-up comic is added. */
+    showManualLookup: Boolean = true,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = { Text("Manual UPC Lookup") },
-            onClick = {
-                onDismiss()
-                onAddManually()
-            },
-        )
+        if (showManualLookup) {
+            DropdownMenuItem(
+                text = { Text("Manual UPC Lookup") },
+                onClick = {
+                    onDismiss()
+                    onAddManually()
+                },
+            )
+        }
         if (showStoryArcs) {
             DropdownMenuItem(
                 text = { Text("Story Arcs") },
@@ -252,6 +257,7 @@ internal fun ComicBookCollectionScreen(
                         }
                         ComicBookCollectionMenu(
                             expanded = menuOpen,
+                            showManualLookup = activeContainer != null,
                             showStoryArcs = activeContainer == null,
                             hasUnresolved = state.comicBookCollectionEntries.any { it.comicBook == null },
                             onDismiss = { menuOpen = false },
@@ -273,7 +279,10 @@ internal fun ComicBookCollectionScreen(
                     onClick = { showMultiMoveSheet = true },
                 ) { Text("Move ${state.selectedEntries.size}") }
 
-                onScan != null -> LargeFloatingActionButton(onClick = onScan) { Text("Scan") }
+                // The barcode, large, in the same purple button that said "Scan" (FEAT-35).
+                onScan != null -> LargeFloatingActionButton(onClick = onScan) {
+                    Icon(BarcodeIcon, contentDescription = "Scan", modifier = Modifier.size(48.dp))
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
