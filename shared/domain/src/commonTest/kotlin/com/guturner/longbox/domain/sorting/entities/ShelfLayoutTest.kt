@@ -160,7 +160,7 @@ class ShelfLayoutTest {
     fun testCapacityOfEachKind() {
         // Then
         assertNull(ContainerKind.STACK.capacity)
-        assertEquals(100, ContainerKind.SHORT_BOX.capacity)
-        assertEquals(250, ContainerKind.LONG_BOX.capacity)
+        assertEquals(150, ContainerKind.SHORT_BOX.capacity)
+        assertEquals(300, ContainerKind.LONG_BOX.capacity)
     }
 }

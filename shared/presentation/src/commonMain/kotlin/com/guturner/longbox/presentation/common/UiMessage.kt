@@ -1,6 +1,7 @@
 package com.guturner.longbox.presentation.common
 
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.sorting.results.ContainerRoom
 
 /** User-facing messages. Kept as plain text so every platform can render it the same way. */
 data class UiMessage(
@@ -24,3 +25,12 @@ fun ApplicationError.toUiMessage(): UiMessage = when (this) {
 
     is ApplicationError.Unexpected -> UiMessage("Something went wrong. Please try again.")
 }
+
+/** Why comics can't go in a box: it's full, or they'd overfill it (FIX-72). */
+fun ContainerRoom.Full.toUiMessage(): UiMessage = UiMessage(
+    if (room == 0) {
+        "${container.name} is full (${container.kind.capacity} comics). Pick another container."
+    } else {
+        "${container.name} only has room for $room more ${if (room == 1) "comic" else "comics"}, not $incoming."
+    },
+)

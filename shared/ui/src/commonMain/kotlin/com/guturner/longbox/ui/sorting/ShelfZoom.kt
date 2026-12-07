@@ -2,7 +2,11 @@ package com.guturner.longbox.ui.sorting
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -10,8 +14,13 @@ import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.guturner.longbox.domain.sorting.constants.ContainerFillLevel
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
+import com.guturner.longbox.ui.FillingUpOnDark
+import com.guturner.longbox.ui.FillingUpOnLight
+import com.guturner.longbox.ui.NearlyFullOnDark
+import com.guturner.longbox.ui.NearlyFullOnLight
 
 /**
  * How close the shelves are (FEAT-34): how many containers fit across the screen, and so how much
@@ -101,7 +110,7 @@ data class PillDetail(
     val vertical: Boolean,
     val nameSize: NameSize,
     val showKind: Boolean,
-    /** A fill bar with "72/100 · 72%"; otherwise just the count. */
+    /** A fill bar with "108/150 · 72%"; otherwise just the count. */
     val showFill: Boolean,
     /** The ⋮ menu (rename, label, remove); too small to tap when zoomed far out. */
     val showMenu: Boolean,
@@ -119,13 +128,31 @@ enum class NameSize {
 /** How full [container] is, from 0 to 1, or null for a stack, which has no limit. */
 internal fun fillFraction(container: Container): Float? = container.kind.capacity?.let { (container.entryCount.toFloat() / it).coerceIn(0f, 1f) }
 
-/** The count with the fill level: "72/100 · 72%", or "18 comics" for a stack. */
+/** The count with the fill level: "108/150 · 72%", or "18 comics" for a stack. */
 internal fun fillText(container: Container): String {
     val capacity = container.kind.capacity ?: return if (container.entryCount == 1) "1 comic" else "${container.entryCount} comics"
     return "${container.entryCount}/$capacity · ${container.entryCount * 100 / capacity}%"
 }
 
-/** The count where there's little room: "72/100", or "18" for a stack. */
+/**
+ * The fill label's colour at [level]: amber from 80% full, red from 95% (FIX-72); null keeps the
+ * label's usual colour. [onDark] picks the shade that reads on a dark background.
+ */
+internal fun fillLabelColor(
+    level: ContainerFillLevel,
+    onDark: Boolean,
+): Color? = when (level) {
+    ContainerFillLevel.ROOMY -> null
+    ContainerFillLevel.FILLING_UP -> if (onDark) FillingUpOnDark else FillingUpOnLight
+    ContainerFillLevel.NEARLY_FULL -> if (onDark) NearlyFullOnDark else NearlyFullOnLight
+}
+
+/** [fillLabelColor] for a label on the theme's surface (sheets and dialogs), light or dark. */
+@Composable
+internal fun fillLabelColorOnSurface(container: Container): Color? =
+    fillLabelColor(container.fillLevel, onDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+
+/** The count where there's little room: "108/150", or "18" for a stack. */
 internal fun compactCount(container: Container): String = container.kind.capacity?.let { "${container.entryCount}/$it" } ?: "${container.entryCount}"
 
 /**

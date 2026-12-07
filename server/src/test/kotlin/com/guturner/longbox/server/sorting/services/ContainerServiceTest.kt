@@ -526,6 +526,76 @@ class ContainerServiceTest {
     }
 
     @Test
+    fun testMoveEntryIntoAFullBoxIsRefused() = runTest {
+        // Given: 150 of 150
+        val box = store.givenContainer(userId, "Short Box 1", ContainerKind.SHORT_BOX)
+        store.givenEntriesIn(box, 150)
+        val entryId = UUID.randomUUID()
+
+        // When
+        val result = service.moveComicBookCollectionEntry(userId, entryId.toString(), box.id.value)
+
+        // Then: refused with a reason the client can show, and nothing moved
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Short Box 1 is full (150 comics). Pick another container.")), result)
+        assertNull(store.entries[entryId])
+        assertTrue(entryEvents.recorded.isEmpty())
+    }
+
+    @Test
+    fun testMoveEntryIntoTheLastSlotOfABox() = runTest {
+        // Given: 299 of 300
+        val box = store.givenContainer(userId, "Long Box 1", ContainerKind.LONG_BOX)
+        store.givenEntriesIn(box, 299)
+
+        // When
+        val result = service.moveComicBookCollectionEntry(userId, UUID.randomUUID().toString(), box.id.value)
+
+        // Then
+        assertEquals(box.id, assertIs<Result.Success<ComicBookCollectionEntry>>(result).value.containerId)
+    }
+
+    @Test
+    fun testMoveEntryAlreadyInAFullBoxIsAllowed() = runTest {
+        // Given: the comic is one of the 150 in the box
+        val box = store.givenContainer(userId, "Short Box 1", ContainerKind.SHORT_BOX)
+        store.givenEntriesIn(box, 150)
+        val inBox = store.entries.keys.first()
+
+        // When
+        val result = service.moveComicBookCollectionEntry(userId, inBox.toString(), box.id.value)
+
+        // Then: it doesn't count against itself
+        assertIs<Result.Success<ComicBookCollectionEntry>>(result)
+    }
+
+    @Test
+    fun testMoveEntryIntoAStackHasNoLimit() = runTest {
+        // Given
+        val stack = store.givenContainer(userId, "To Read", ContainerKind.STACK)
+        store.givenEntriesIn(stack, 400)
+
+        // When
+        val result = service.moveComicBookCollectionEntry(userId, UUID.randomUUID().toString(), stack.id.value)
+
+        // Then
+        assertIs<Result.Success<ComicBookCollectionEntry>>(result)
+    }
+
+    @Test
+    fun testMoveAnotherUsersEntryReturnsNotFound() = runTest {
+        // Given: the box is the user's, but the comic isn't
+        store.createMissingEntries = false
+        val box = store.givenContainer(userId, "Long Box 1", ContainerKind.LONG_BOX)
+
+        // When
+        val result = service.moveComicBookCollectionEntry(userId, UUID.randomUUID().toString(), box.id.value)
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
+        assertTrue(entryEvents.recorded.isEmpty())
+    }
+
+    @Test
     fun testMoveEntryIntoStackKeepsItInStack() = runTest {
         // Given
         val stack = store.givenContainer(userId, "To Read", ContainerKind.STACK)

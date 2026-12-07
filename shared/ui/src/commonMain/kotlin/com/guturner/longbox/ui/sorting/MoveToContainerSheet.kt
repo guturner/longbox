@@ -158,10 +158,10 @@ private fun ContainerPickerRow(
                     else -> "${container.entryCount}"
                 },
                 style = MaterialTheme.typography.labelMedium,
-                color = if (isFull) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                color = when {
+                    isFull -> MaterialTheme.colorScheme.error
+                    isCurrent -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> fillLabelColorOnSurface(container) ?: MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
         }

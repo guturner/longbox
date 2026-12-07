@@ -11,6 +11,7 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
+import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
 import com.guturner.longbox.server.sorting.events.ContainerEvent
 import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
@@ -171,7 +172,15 @@ class ContainerService(
         val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
         val container = store.find(userId, cId) ?: return Result.Failure(ApplicationError.NotFound)
-        val entry = store.moveEntry(userId, eId, cId) ?: return Result.Failure(ApplicationError.NotFound)
+        val entry = when (val moved = store.moveEntry(userId, eId, cId)) {
+            is EntryMoveResult.Moved -> moved.entry
+
+            // Checked again here, not just on the device: another device may have filled it (FIX-72).
+            is EntryMoveResult.ContainerFull ->
+                return Result.Failure(ApplicationError.InvalidInput("${moved.containerName} is full (${moved.capacity} comics). Pick another container."))
+
+            EntryMoveResult.NotFound -> return Result.Failure(ApplicationError.NotFound)
+        }
         entryEvents.publish(
             ComicBookCollectionEntryEvent.MovedToContainer(
                 entryId = eId,

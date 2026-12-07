@@ -5,6 +5,10 @@ import androidx.compose.ui.geometry.Rect
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.ui.FillingUpOnDark
+import com.guturner.longbox.ui.FillingUpOnLight
+import com.guturner.longbox.ui.NearlyFullOnDark
+import com.guturner.longbox.ui.NearlyFullOnLight
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -49,8 +53,8 @@ class ShelfZoomTest {
     @Test
     fun testFillTextForABox() {
         // Then
-        assertEquals("72/100 · 72%", fillText(container(ContainerKind.SHORT_BOX, 72)))
-        assertEquals("50/250 · 20%", fillText(container(ContainerKind.LONG_BOX, 50)))
+        assertEquals("108/150 · 72%", fillText(container(ContainerKind.SHORT_BOX, 108)))
+        assertEquals("60/300 · 20%", fillText(container(ContainerKind.LONG_BOX, 60)))
     }
 
     @Test
@@ -63,16 +67,37 @@ class ShelfZoomTest {
     @Test
     fun testCompactCount() {
         // Then
-        assertEquals("72/100", compactCount(container(ContainerKind.SHORT_BOX, 72)))
+        assertEquals("108/150", compactCount(container(ContainerKind.SHORT_BOX, 108)))
         assertEquals("18", compactCount(container(ContainerKind.STACK, 18)))
     }
 
     @Test
     fun testFillFraction() {
         // Then
-        assertEquals(0.5f, fillFraction(container(ContainerKind.SHORT_BOX, 50)))
-        assertEquals(1f, fillFraction(container(ContainerKind.SHORT_BOX, 130)))
+        assertEquals(0.5f, fillFraction(container(ContainerKind.SHORT_BOX, 75)))
+        assertEquals(1f, fillFraction(container(ContainerKind.SHORT_BOX, 160)))
         assertNull(fillFraction(container(ContainerKind.STACK, 18)))
+    }
+
+    @Test
+    fun testFillLabelKeepsItsColourWhileThereIsRoom() {
+        // Then: 119/150 is 79%
+        assertNull(fillLabelColor(container(ContainerKind.SHORT_BOX, 119).fillLevel, onDark = true))
+        assertNull(fillLabelColor(container(ContainerKind.STACK, 5_000).fillLevel, onDark = false))
+    }
+
+    @Test
+    fun testFillLabelTurnsAmberFromEightyPercent() {
+        // Then: 120/150 is 80%
+        assertEquals(FillingUpOnDark, fillLabelColor(container(ContainerKind.SHORT_BOX, 120).fillLevel, onDark = true))
+        assertEquals(FillingUpOnLight, fillLabelColor(container(ContainerKind.LONG_BOX, 284).fillLevel, onDark = false))
+    }
+
+    @Test
+    fun testFillLabelTurnsRedFromNinetyFivePercent() {
+        // Then: 285/300 is 95%
+        assertEquals(NearlyFullOnDark, fillLabelColor(container(ContainerKind.LONG_BOX, 285).fillLevel, onDark = true))
+        assertEquals(NearlyFullOnLight, fillLabelColor(container(ContainerKind.SHORT_BOX, 150).fillLevel, onDark = false))
     }
 
     @Test

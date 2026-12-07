@@ -2,6 +2,7 @@ package com.guturner.longbox.domain.sorting.entities
 
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.sorting.constants.ContainerFillLevel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 
 data class Container(
@@ -15,4 +16,7 @@ data class Container(
     val sortOrder: Int = 0,
     /** How the comics in this container are ordered, shared by every device on the account; empty for the default order. */
     val entrySort: ComicBookCollectionSortSpec = ComicBookCollectionSortSpec(),
-)
+) {
+    /** How close to full it is, for the fill label's colour. */
+    val fillLevel: ContainerFillLevel get() = ContainerFillLevel.of(entryCount, kind.capacity)
+}

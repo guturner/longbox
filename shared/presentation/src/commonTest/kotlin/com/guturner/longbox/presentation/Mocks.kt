@@ -210,6 +210,9 @@ class MockContainerRepository : ContainerRepository {
     var refreshContainersCount = 0
     var refreshContainersGate: CompletableDeferred<Unit>? = null
     var failingMoves = emptySet<ComicBookCollectionEntryId>()
+
+    /** What a move in [failingMoves] fails with. */
+    var failingMoveError: ApplicationError = ApplicationError.Unexpected("move failed")
     var createContainerError: ApplicationError? = null
     var renameError: ApplicationError? = null
     var labelError: ApplicationError? = null
@@ -273,7 +276,7 @@ class MockContainerRepository : ContainerRepository {
         moveGate?.await()
         moves += comicBookCollectionEntryId to containerId
         return if (comicBookCollectionEntryId in failingMoves) {
-            Result.Failure(ApplicationError.Unexpected("move failed"))
+            Result.Failure(failingMoveError)
         } else {
             val moved = Fixtures.comicBookCollectionEntry(
                 comicBookCollectionEntryId,

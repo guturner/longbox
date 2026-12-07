@@ -29,6 +29,7 @@ import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.session.repositories.SessionRepository
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.sorting.ShelfZoom
@@ -114,6 +115,7 @@ class AppGraph(
     val removeComicBookFromCollection = RemoveComicBookFromCollectionUseCase(collectionRepository)
     val queueComicBookScan = QueueComicBookScanUseCase(offlineFirst)
     val checkComicBookOwnership = CheckComicBookOwnershipUseCase(collectionRepository)
+    val checkContainerRoom = CheckContainerRoomUseCase(collectionRepository, containerRepository)
     val lookupComicBookInCatalog = LookupComicBookInCatalogUseCase(comicBookCatalogRepository)
     val lookupComicBookCreatorInCatalog = LookupComicBookCreatorInCatalogUseCase(comicBookCatalogRepository)
     val lookupStoryArcInCatalog = LookupStoryArcInCatalogUseCase(comicBookCatalogRepository)

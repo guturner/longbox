@@ -11,8 +11,11 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.TestDatabase
+import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
 import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.common.prepare
+import com.guturner.longbox.server.common.update
 import com.guturner.longbox.server.givenCatalogIssue
 import com.guturner.longbox.server.givenUser
 import kotlinx.coroutines.runBlocking
@@ -23,6 +26,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -51,6 +55,18 @@ class JdbcContainerStoreTest {
     }
 
     private val Container.uuid: UUID get() = UUID.fromString(id.value)
+
+    private fun EntryMoveResult.movedEntry() = assertIs<EntryMoveResult.Moved>(this).entry
+
+    /** Files [count] new comics in [box] directly, past its limit if asked, as before limits were enforced. */
+    private suspend fun givenEntriesIn(
+        box: Container,
+        count: Int,
+    ): List<UUID> = (1..count).map { n ->
+        val id = entries.insertPending(owner, "%012d".format(n + box.sortOrder * 10_000L), addedAt.plusSeconds(n.toLong()), clientMutationId = null).first
+        db.transaction { prepare("update collection_entry set container_id = ? where id = ?", box.uuid, id).update() }
+        id
+    }
 
     private suspend fun givenContainer(
         name: String,
@@ -322,13 +338,13 @@ class JdbcContainerStoreTest {
         val entryId = givenResolvedEntry()
 
         // When
-        val moved = store.moveEntry(owner, entryId, box.uuid)
+        val moved = store.moveEntry(owner, entryId, box.uuid).movedEntry()
 
         // Then
-        assertEquals(ComicBookCollectionEntryLifecycleState.IN_BOX, moved?.state)
-        assertEquals(box.id, moved?.containerId)
-        assertEquals("Long Box 1", moved?.containerName)
-        assertEquals("Batman #1", moved?.comicBook?.displayTitle)
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_BOX, moved.state)
+        assertEquals(box.id, moved.containerId)
+        assertEquals("Long Box 1", moved.containerName)
+        assertEquals("Batman #1", moved.comicBook?.displayTitle)
     }
 
     @Test
@@ -340,11 +356,11 @@ class JdbcContainerStoreTest {
         store.moveEntry(owner, entryId, box.uuid)
 
         // When
-        val moved = store.moveEntry(owner, entryId, stack.uuid)
+        val moved = store.moveEntry(owner, entryId, stack.uuid).movedEntry()
 
         // Then
-        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, moved?.state)
-        assertEquals(stack.id, moved?.containerId)
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, moved.state)
+        assertEquals(stack.id, moved.containerId)
     }
 
     @Test
@@ -354,11 +370,11 @@ class JdbcContainerStoreTest {
         val entryId = givenPendingEntry()
 
         // When
-        val moved = store.moveEntry(owner, entryId, box.uuid)
+        val moved = store.moveEntry(owner, entryId, box.uuid).movedEntry()
 
         // Then
-        assertEquals(ComicBookCollectionEntryLifecycleState.PENDING, moved?.state)
-        assertEquals(box.id, moved?.containerId)
+        assertEquals(ComicBookCollectionEntryLifecycleState.PENDING, moved.state)
+        assertEquals(box.id, moved.containerId)
         val claimed = entries.claimNextDue(Instant.now().plusSeconds(60), maxNotFoundRetries = 3)
         assertEquals(entryId, claimed?.entryId, "the scan worker still picks it up")
     }
@@ -371,10 +387,10 @@ class JdbcContainerStoreTest {
         entries.markNotFound(entryId, retryAt = Instant.now())
 
         // When
-        val moved = store.moveEntry(owner, entryId, box.uuid)
+        val moved = store.moveEntry(owner, entryId, box.uuid).movedEntry()
 
         // Then
-        assertEquals(ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED, moved?.state)
+        assertEquals(ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED, moved.state)
     }
 
     @Test
@@ -387,7 +403,7 @@ class JdbcContainerStoreTest {
         val moved = store.moveEntry(owner, entryId, theirs.uuid)
 
         // Then
-        assertNull(moved)
+        assertEquals(EntryMoveResult.NotFound, moved)
         assertNull(entries.find(owner, entryId)?.containerId)
     }
 
@@ -401,7 +417,7 @@ class JdbcContainerStoreTest {
         val moved = store.moveEntry(stranger, entryId, theirBox.uuid)
 
         // Then
-        assertNull(moved)
+        assertEquals(EntryMoveResult.NotFound, moved)
         assertNull(entries.find(owner, entryId)?.containerId)
     }
 
@@ -449,6 +465,134 @@ class JdbcContainerStoreTest {
         // Then
         assertNull(removed)
         assertEquals(box.id, entries.find(owner, entryId)?.containerId)
+    }
+
+    @Test
+    fun testMoveEntryIntoAFullBoxIsRefused() = runTest {
+        // Given: 150 of 150
+        val box = givenContainer("Short Box 1", ContainerKind.SHORT_BOX)
+        givenEntriesIn(box, 150)
+        val entryId = givenResolvedEntry()
+
+        // When
+        val moved = store.moveEntry(owner, entryId, box.uuid)
+
+        // Then
+        assertEquals(EntryMoveResult.ContainerFull("Short Box 1", 150), moved)
+        assertNull(entries.find(owner, entryId)?.containerId)
+        assertEquals(150, store.find(owner, box.uuid)?.entryCount)
+    }
+
+    @Test
+    fun testMoveEntryIntoTheLastSlotFillsTheBox() = runTest {
+        // Given: 149 of 150
+        val box = givenContainer("Short Box 1", ContainerKind.SHORT_BOX)
+        givenEntriesIn(box, 149)
+
+        // When
+        val moved = store.moveEntry(owner, givenResolvedEntry(), box.uuid).movedEntry()
+
+        // Then
+        assertEquals(box.id, moved.containerId)
+        assertEquals(150, store.find(owner, box.uuid)?.entryCount)
+    }
+
+    @Test
+    fun testMoveEntryAlreadyInAFullBoxDoesntCountAgainstItself() = runTest {
+        // Given
+        val box = givenContainer("Short Box 1", ContainerKind.SHORT_BOX)
+        val inBox = givenEntriesIn(box, 150)
+
+        // When
+        val moved = store.moveEntry(owner, inBox.first(), box.uuid)
+
+        // Then
+        assertIs<EntryMoveResult.Moved>(moved)
+    }
+
+    @Test
+    fun testMoveEntryIntoAStackHasNoLimit() = runTest {
+        // Given
+        val stack = givenContainer("To Read", ContainerKind.STACK)
+        givenEntriesIn(stack, 310)
+
+        // When
+        val moved = store.moveEntry(owner, givenResolvedEntry(), stack.uuid)
+
+        // Then
+        assertEquals(stack.id, moved.movedEntry().containerId)
+    }
+
+    @Test
+    fun testMoveEntryToOverflowMakesAnOverflowLongBox() = runTest {
+        // Given
+        givenContainer("Short Box 1", ContainerKind.SHORT_BOX)
+        val entryId = givenPendingEntry()
+
+        // When
+        val moved = store.moveEntryToOverflow(owner, entryId)
+
+        // Then: a new long box in the first free slot, and the scan still awaits its lookup
+        val overflow = store.list(owner).single { it.name == OVERFLOW_NAME }
+        assertEquals(ContainerKind.LONG_BOX, overflow.kind)
+        assertEquals(2, overflow.sortOrder)
+        assertEquals(overflow.id, moved?.containerId)
+        assertEquals(ComicBookCollectionEntryLifecycleState.PENDING, moved?.state)
+    }
+
+    @Test
+    fun testMoveEntryToOverflowReusesOneWithRoom() = runTest {
+        // Given
+        store.moveEntryToOverflow(owner, givenResolvedEntry(BARCODE))
+
+        // When
+        store.moveEntryToOverflow(owner, givenResolvedEntry(OTHER_BARCODE))
+
+        // Then
+        val overflow = store.list(owner).single { it.name == OVERFLOW_NAME }
+        assertEquals(2, overflow.entryCount)
+    }
+
+    @Test
+    fun testMoveEntryToOverflowStartsAnotherWhenItsFull() = runTest {
+        // Given: "Overflow" is full
+        val first = givenContainer(OVERFLOW_NAME)
+        givenEntriesIn(first, 300)
+
+        // When
+        val moved = store.moveEntryToOverflow(owner, givenResolvedEntry())
+
+        // Then
+        assertEquals("$OVERFLOW_NAME 2", moved?.containerName)
+        assertEquals(300, store.find(owner, first.uuid)?.entryCount)
+    }
+
+    @Test
+    fun testMoveEntryToOverflowIgnoresOtherBoxesAndShortBoxes() = runTest {
+        // Given: a short box called Overflow, and a long box with room under another name
+        givenContainer(OVERFLOW_NAME, ContainerKind.SHORT_BOX)
+        givenContainer("Overflowing With Batman")
+
+        // When
+        val moved = store.moveEntryToOverflow(owner, givenResolvedEntry())
+
+        // Then: a long box named Overflow is made for it
+        val overflow = store.list(owner).single { it.name == OVERFLOW_NAME && it.kind == ContainerKind.LONG_BOX }
+        assertEquals(overflow.id, moved?.containerId)
+    }
+
+    @Test
+    fun testMoveAnotherUsersEntryToOverflowIsRefused() = runTest {
+        // Given
+        val entryId = givenResolvedEntry()
+
+        // When
+        val moved = store.moveEntryToOverflow(stranger, entryId)
+
+        // Then: no box is made for the stranger
+        assertNull(moved)
+        assertTrue(store.list(stranger).isEmpty())
+        assertNull(entries.find(owner, entryId)?.containerId)
     }
 
     private companion object {

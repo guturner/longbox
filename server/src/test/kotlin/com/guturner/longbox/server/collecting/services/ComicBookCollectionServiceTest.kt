@@ -6,6 +6,7 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookBarcodeError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.server.MockComicBookBarcodeRepository
 import com.guturner.longbox.server.MockComicBookCollectionStore
 import com.guturner.longbox.server.MockContainerStore
@@ -390,6 +391,38 @@ class ComicBookCollectionServiceTest {
         // Then: moved for this user, so the store's ownership check applies
         val entryId = UUID.fromString(assertIs<Result.Success<ComicBookCollectionEntry>>(result).value.id.value)
         assertEquals(listOf(Triple(userId, entryId, containerId)), containerStore.moves)
+    }
+
+    @Test
+    fun testScanIntoABoxWithRoomIsFiledThere() = runTest {
+        // Given
+        val service = buildService(containerStore)
+        val box = containerStore.givenContainer(userId, "Short Box 1", ContainerKind.SHORT_BOX)
+        containerStore.givenEntriesIn(box, 149)
+
+        // When
+        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = box.id.value)
+
+        // Then
+        val entryId = UUID.fromString(assertIs<Result.Success<ComicBookCollectionEntry>>(result).value.id.value)
+        assertEquals(box.id, containerStore.entries[entryId]?.containerId)
+        assertTrue(containerStore.overflows.isEmpty())
+    }
+
+    @Test
+    fun testScanIntoAFullBoxGoesToOverflow() = runTest {
+        // Given: the box filled up on another device while this scan waited in the outbox
+        val service = buildService(containerStore)
+        val box = containerStore.givenContainer(userId, "Short Box 1", ContainerKind.SHORT_BOX)
+        containerStore.givenEntriesIn(box, 150)
+
+        // When
+        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = box.id.value)
+
+        // Then: the scan is kept, filed in the Overflow box rather than lost or overfilling the box
+        val entryId = UUID.fromString(assertIs<Result.Success<ComicBookCollectionEntry>>(result).value.id.value)
+        assertEquals(listOf(userId to entryId), containerStore.overflows)
+        assertEquals("Overflow", containerStore.entries[entryId]?.containerName)
     }
 
     @Test

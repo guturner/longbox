@@ -244,15 +244,17 @@ class OfflineFirstComicBookCollectionRepository(
 
             if (fresh is Result.Success) {
                 // For QueueComicBookScan changes that targeted a container, only drop from the outbox once
-                // the server entry confirms the container assignment came through. If the entry
-                // arrived without containerId, keep the change queued so it shows as a local entry
-                // in the container-filtered comic book collection until confirmed.
+                // the server entry confirms it was filed. If the entry arrived without containerId, keep
+                // the change queued so it shows as a local entry in the container-filtered comic book
+                // collection until confirmed. A box that filled up meanwhile can't take it, so the
+                // server files it in Overflow instead (FIX-72); that counts as filed, or it would be
+                // re-sent forever.
                 val scannedCodeToContainerId = fresh.value.entries.associate { it.scannedBarcode to it.containerId }
                 val confirmed = done.filterTo(mutableSetOf()) { id ->
                     val change = pendingChangeOutbox.value.changes.find { it.id == id }
                     if (change is PendingChange.QueueComicBookScan && change.targetContainerId != null) {
                         val code = change.barcode + (change.addOn ?: "")
-                        scannedCodeToContainerId[code] == change.targetContainerId
+                        scannedCodeToContainerId[code] != null
                     } else {
                         true
                     }
