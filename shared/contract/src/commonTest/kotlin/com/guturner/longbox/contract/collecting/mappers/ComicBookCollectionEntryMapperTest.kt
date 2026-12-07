@@ -20,10 +20,13 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.crediting.constants.ComicBookCreatorRole
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorCredit
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorRef
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
+import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -223,6 +226,10 @@ class ComicBookCollectionEntryMapperTest {
             copyCount = 2,
             containerId = ContainerId("200"),
             containerName = "Stack 1",
+            userStoryArcs = listOf(
+                UserStoryArcRef(UserStoryArcId("a1"), "Knightfall", UserStoryArcColor.RED, StoryArcId(42)),
+                UserStoryArcRef(UserStoryArcId("a2"), "Reading order"),
+            ),
         )
 
         // When: server → wire → client
@@ -230,7 +237,7 @@ class ComicBookCollectionEntryMapperTest {
             ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(entry),
         )
 
-        // Then: nothing is lost on the wire, including the nested comic's dates, credits and story arcs
+        // Then: nothing is lost on the wire, including the nested comic's dates, credits and story arcs, and the user's own arcs
         assertEquals(entry, roundTripped)
     }
 

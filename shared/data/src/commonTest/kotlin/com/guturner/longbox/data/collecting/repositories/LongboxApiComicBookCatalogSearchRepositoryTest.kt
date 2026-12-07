@@ -4,9 +4,11 @@ import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -44,6 +46,7 @@ class LongboxApiComicBookCatalogSearchRepositoryTest {
         failure?.let { return respond("", it) }
         return when (request.url.encodedPath) {
             "$API_V1/catalog/publishers" -> ok("""{"publishers":[{"id":7,"name":"Image"}]}""")
+            "$API_V1/catalog/arcs" -> ok("""{"arcs":[{"id":42,"name":"Knightfall"}]}""")
             "$API_V1/catalog/series" -> ok("""{"series":[{"id":500,"displayName":"Saga (2012)","publisher":{"id":7,"name":"Image"},"yearBegan":2012}]}""")
             "$API_V1/releases" -> ok("""{"from":"2024-10-02","to":"2024-10-08","comics":[]}""")
             else -> respond("", HttpStatusCode.NotFound)
@@ -61,6 +64,16 @@ class LongboxApiComicBookCatalogSearchRepositoryTest {
         // Then
         assertEquals(Result.Success(listOf(image)), result)
         assertEquals("ima", requests.single().url.parameters["q"])
+    }
+
+    @Test
+    fun testSearchStoryArcsSendsTheQuery() = runTest {
+        // When
+        val result = search.searchStoryArcs("knight")
+
+        // Then
+        assertEquals(Result.Success(listOf(StoryArcRef(StoryArcId(42), "Knightfall"))), result)
+        assertEquals("knight", requests.single().url.parameters["q"])
     }
 
     @Test

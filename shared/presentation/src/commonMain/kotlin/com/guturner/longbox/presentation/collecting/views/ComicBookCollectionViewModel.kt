@@ -12,13 +12,13 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.results.ContainerRoom
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
@@ -132,7 +132,7 @@ class ComicBookCollectionViewModel(
     fun togglePublisher(id: PublisherId) = updateFilter { it.copy(publisherIds = it.publisherIds.toggle(id)) }
     fun toggleWriter(id: ComicBookCreatorId) = updateFilter { it.copy(writerIds = it.writerIds.toggle(id)) }
     fun toggleArtist(id: ComicBookCreatorId) = updateFilter { it.copy(artistIds = it.artistIds.toggle(id)) }
-    fun toggleStoryArc(id: StoryArcId) = updateFilter { it.copy(storyArcIds = it.storyArcIds.toggle(id)) }
+    fun toggleStoryArc(key: StoryArcKey) = updateFilter { it.copy(storyArcs = it.storyArcs.toggle(key)) }
     fun toggleContainer(id: ContainerId) = updateFilter { it.copy(containerIds = it.containerIds.toggle(id)) }
     fun clearFilters() = updateFilter { ComicBookCollectionQueryFilter() }
     fun setSort(sort: ComicBookCollectionSort) = query.update { it.copy(sort = sort) }

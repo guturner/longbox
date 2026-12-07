@@ -1,0 +1,123 @@
+package com.guturner.longbox.presentation.tagging.views
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
+import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
+import com.guturner.longbox.domain.collecting.usecases.ToggleUserStoryArcUseCase
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.common.UserStoryArcId
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
+import com.guturner.longbox.domain.sorting.entities.StoryArcKey
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
+import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
+import com.guturner.longbox.presentation.common.UiMessage
+import com.guturner.longbox.presentation.common.toUiMessage
+import com.guturner.longbox.presentation.tagging.states.UserStoryArcRow
+import com.guturner.longbox.presentation.tagging.states.UserStoryArcsState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * The user's arcs list (FEAT-33): what's on it and how many comics each holds, and attaching arcs
+ * to one comic or a whole selection. Attaching needs the server; once it's done the collection
+ * refreshes, so the comics' badges and the arc filter catch up.
+ */
+class UserStoryArcsViewModel(
+    private val userStoryArcRepository: UserStoryArcRepository,
+    comicBookCollectionRepository: ComicBookCollectionRepository,
+    private val saveUserStoryArcUseCase: SaveUserStoryArcUseCase,
+    private val toggleUserStoryArcUseCase: ToggleUserStoryArcUseCase,
+    private val refreshComicBookCollectionUseCase: RefreshComicBookCollectionUseCase,
+) : ViewModel() {
+
+    private data class Transient(
+        val isLoading: Boolean = false,
+        val message: UiMessage? = null,
+        val busyArcIds: Set<UserStoryArcId> = emptySet(),
+    )
+
+    private val transient = MutableStateFlow(Transient())
+
+    val state: StateFlow<UserStoryArcsState> = combine(
+        userStoryArcRepository.observeArcs(),
+        comicBookCollectionRepository.observeComicBookCollectionEntries(),
+        transient,
+    ) { arcs, entries, t ->
+        UserStoryArcsState(
+            rows = arcs.map { arc ->
+                val inArc = ComicBookCollectionQueryFilter(storyArcs = setOf(StoryArcKey.of(arc)))
+                UserStoryArcRow(arc, entries.count(inArc::matches))
+            },
+            isLoading = t.isLoading,
+            message = t.message,
+            busyArcIds = t.busyArcIds,
+            attachedArcIds = entries.filter { it.userStoryArcs.isNotEmpty() }.associate { entry -> entry.id to entry.userStoryArcs.map { it.id }.toSet() },
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserStoryArcsState(isLoading = true))
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            transient.update { it.copy(isLoading = true) }
+            val result = userStoryArcRepository.refreshArcs()
+            transient.update { it.copy(isLoading = false, message = (result as? Result.Failure)?.error?.toUiMessage() ?: it.message) }
+        }
+    }
+
+    /** Attaches the arc to all of [entryIds], or detaches it when they all have it already. */
+    fun toggle(
+        arcId: UserStoryArcId,
+        entryIds: Collection<ComicBookCollectionEntryId>,
+    ) {
+        if (entryIds.isEmpty()) return
+        viewModelScope.launch {
+            transient.update { it.copy(busyArcIds = it.busyArcIds + arcId) }
+            val result = toggleUserStoryArcUseCase(arcId, entryIds)
+            if (result is Result.Success) refreshComicBookCollectionUseCase()
+            transient.update { t ->
+                t.copy(busyArcIds = t.busyArcIds - arcId, message = (result as? Result.Failure)?.error?.toUiMessage() ?: t.message)
+            }
+        }
+    }
+
+    /** Adds a new arc of the user's own from the attach sheet, attached straight away to [entryIds]. */
+    fun createAndAttach(
+        draft: UserStoryArcDraft,
+        entryIds: Collection<ComicBookCollectionEntryId>,
+    ) {
+        viewModelScope.launch {
+            when (val created = saveUserStoryArcUseCase(draft)) {
+                is Result.Success -> toggle(created.value.id, entryIds)
+                is Result.Failure -> transient.update { it.copy(message = created.error.toUiMessage()) }
+            }
+        }
+    }
+
+    /** Takes the arc off the list and off every comic it was attached to. */
+    fun delete(arc: UserStoryArc) {
+        viewModelScope.launch {
+            when (val result = userStoryArcRepository.deleteArc(arc.id)) {
+                is Result.Success -> {
+                    refreshComicBookCollectionUseCase()
+                    transient.update { it.copy(message = UiMessage("Removed ${arc.name} from your arcs.", isError = false)) }
+                }
+
+                is Result.Failure -> transient.update { it.copy(message = result.error.toUiMessage()) }
+            }
+        }
+    }
+
+    fun dismissMessage() = transient.update { it.copy(message = null) }
+}

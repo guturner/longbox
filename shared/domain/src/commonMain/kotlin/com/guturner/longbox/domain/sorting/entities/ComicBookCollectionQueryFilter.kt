@@ -5,8 +5,6 @@ import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
-import com.guturner.longbox.domain.common.StoryArcId
-import kotlin.collections.contains
 
 /**
  * Comic Book Collection filters combine with AND across dimensions and OR within one dimension
@@ -18,13 +16,14 @@ data class ComicBookCollectionQueryFilter(
     val publisherIds: Set<PublisherId> = emptySet(),
     val writerIds: Set<ComicBookCreatorId> = emptySet(),
     val artistIds: Set<ComicBookCreatorId> = emptySet(),
-    val storyArcIds: Set<StoryArcId> = emptySet(),
+    /** Metron's arcs and the user's own (FEAT-33): a comic matches if it's in any of them. */
+    val storyArcs: Set<StoryArcKey> = emptySet(),
     val containerIds: Set<ContainerId> = emptySet(),
 ) {
 
     val isEmpty: Boolean
         get() = text.isBlank() && seriesIds.isEmpty() && publisherIds.isEmpty() &&
-            writerIds.isEmpty() && artistIds.isEmpty() && storyArcIds.isEmpty() &&
+            writerIds.isEmpty() && artistIds.isEmpty() && storyArcs.isEmpty() &&
             containerIds.isEmpty()
 
     fun matches(comicBookCollectionEntry: ComicBookCollectionEntry): Boolean {
@@ -43,13 +42,18 @@ data class ComicBookCollectionQueryFilter(
         if (publisherIds.isNotEmpty() && comicBook.publisher.id !in publisherIds) return false
         if (writerIds.isNotEmpty() && comicBook.writers.none { it.id in writerIds }) return false
         if (artistIds.isNotEmpty() && comicBook.artists.none { it.id in artistIds }) return false
-        if (storyArcIds.isNotEmpty() && comicBook.storyArcs.none { it.id in storyArcIds }) return false
+        if (storyArcs.isNotEmpty() && comicBookCollectionEntry.storyArcKeys().none { it in storyArcs }) return false
 
         val needle = text.trim().lowercase()
         if (needle.isEmpty()) return true
         return sequenceOf(comicBook.displayTitle, comicBook.title.orEmpty(), comicBook.series.name)
             .plus(comicBook.credits.map { it.comicBookCreator.name })
             .plus(comicBook.storyArcs.map { it.name })
+            .plus(comicBookCollectionEntry.userStoryArcs.map { it.name })
             .any { it.lowercase().contains(needle) }
     }
 }
+
+/** Every arc the comic is in: Metron's, and the ones the user attached by hand (FEAT-33). */
+fun ComicBookCollectionEntry.storyArcKeys(): Set<StoryArcKey> =
+    comicBook?.storyArcs.orEmpty().map { StoryArcKey.Catalog(it.id) }.toSet() + userStoryArcs.map { StoryArcKey.of(it) }

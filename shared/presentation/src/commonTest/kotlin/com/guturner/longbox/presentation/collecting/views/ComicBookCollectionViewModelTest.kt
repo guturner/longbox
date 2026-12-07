@@ -17,6 +17,7 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilt
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
@@ -310,13 +311,13 @@ class ComicBookCollectionViewModelTest {
         // When
         viewModel.toggleWriter(ComicBookCreatorId(10))
         viewModel.toggleArtist(ComicBookCreatorId(20))
-        viewModel.toggleStoryArc(StoryArcId(30))
+        viewModel.toggleStoryArc(StoryArcKey.Catalog(StoryArcId(30)))
 
         // Then: each toggle lands in its own dimension and nowhere else
         val filter = viewModel.state.value.query.filter
         assertEquals(setOf(ComicBookCreatorId(10)), filter.writerIds)
         assertEquals(setOf(ComicBookCreatorId(20)), filter.artistIds)
-        assertEquals(setOf(StoryArcId(30)), filter.storyArcIds)
+        assertEquals(setOf<StoryArcKey>(StoryArcKey.Catalog(StoryArcId(30))), filter.storyArcs)
         assertTrue(filter.seriesIds.isEmpty() && filter.publisherIds.isEmpty() && filter.containerIds.isEmpty())
     }
 

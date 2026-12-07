@@ -106,6 +106,8 @@ object MetronMapper {
         deathDate = dto.death?.let(CalendarDate::parse),
     )
 
+    fun asStoryArcRef(dto: MetronGeneric) = StoryArcRef(StoryArcId(dto.id), dto.name)
+
     fun asStoryArc(dto: MetronArc) = StoryArc(
         id = StoryArcId(dto.id),
         name = dto.name,

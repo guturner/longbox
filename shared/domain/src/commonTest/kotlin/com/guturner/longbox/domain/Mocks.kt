@@ -4,9 +4,11 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
+import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
@@ -15,6 +17,9 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -94,4 +99,47 @@ class MockContainerRepository(initial: List<Container> = emptyList()) : Containe
         error("not used")
     override fun observeContainerSlotMap(): Flow<List<String?>> = error("not used")
     override suspend fun updateContainerSlotMap(map: List<String?>) = error("not used")
+}
+
+/** The user's arcs list in memory; records what was saved, attached and detached. */
+class MockUserStoryArcRepository(initial: List<UserStoryArc> = emptyList()) : UserStoryArcRepository {
+    val arcs = MutableStateFlow(initial)
+    val created = mutableListOf<UserStoryArcDraft>()
+    val updated = mutableListOf<Pair<UserStoryArcId, UserStoryArcDraft>>()
+    val attached = mutableListOf<Pair<UserStoryArcId, List<ComicBookCollectionEntryId>>>()
+    val detached = mutableListOf<Pair<UserStoryArcId, ComicBookCollectionEntryId>>()
+
+    /** Detaching these comics fails, as when the server can't be reached. */
+    var failingDetaches = emptySet<ComicBookCollectionEntryId>()
+
+    override fun observeArcs(): Flow<List<UserStoryArc>> = arcs
+    override suspend fun refreshArcs(): Result<Unit> = Result.Success(Unit)
+    override suspend fun createArc(draft: UserStoryArcDraft): Result<UserStoryArc> {
+        created += draft
+        val arc = UserStoryArc(UserStoryArcId("arc-${created.size}"), draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId)
+        arcs.value += arc
+        return Result.Success(arc)
+    }
+    override suspend fun updateArc(
+        id: UserStoryArcId,
+        draft: UserStoryArcDraft,
+    ): Result<UserStoryArc> {
+        updated += id to draft
+        return Result.Success(UserStoryArc(id, draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId))
+    }
+    override suspend fun deleteArc(id: UserStoryArcId): Result<Unit> = error("not used")
+    override suspend fun attachArc(
+        id: UserStoryArcId,
+        entryIds: List<ComicBookCollectionEntryId>,
+    ): Result<Unit> {
+        attached += id to entryIds
+        return Result.Success(Unit)
+    }
+    override suspend fun detachArc(
+        id: UserStoryArcId,
+        entryId: ComicBookCollectionEntryId,
+    ): Result<Unit> {
+        detached += id to entryId
+        return if (entryId in failingDetaches) Result.Failure(ApplicationError.Offline) else Result.Success(Unit)
+    }
 }

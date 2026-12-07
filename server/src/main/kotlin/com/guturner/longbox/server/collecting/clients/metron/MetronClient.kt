@@ -67,6 +67,9 @@ class MetronClient(
     /** Publishers whose name contains [name]; the first page is plenty for a type-ahead. */
     suspend fun publishers(name: String): Result<List<MetronGeneric>> = getList("publisher/", mapOf("name" to name), maxPages = 1)
 
+    /** Story arcs and events whose name contains [name]; the first page is plenty for a type-ahead (FEAT-33). */
+    suspend fun arcs(name: String): Result<List<MetronGeneric>> = getList("arc/", mapOf("name" to name), maxPages = 1)
+
     /** Series whose name contains [name], optionally limited to one publisher. A blank [name] isn't sent. */
     suspend fun series(
         name: String,

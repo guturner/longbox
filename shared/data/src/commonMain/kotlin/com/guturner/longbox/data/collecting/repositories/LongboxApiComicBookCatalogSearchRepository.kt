@@ -2,10 +2,12 @@ package com.guturner.longbox.data.collecting.repositories
 
 import com.guturner.longbox.contract.collecting.dtos.PublisherSearchResponse
 import com.guturner.longbox.contract.collecting.dtos.SeriesSearchResponse
+import com.guturner.longbox.contract.collecting.dtos.StoryArcSearchResponse
 import com.guturner.longbox.contract.collecting.mappers.CatalogSearchMapper
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
@@ -29,4 +31,9 @@ class LongboxApiComicBookCatalogSearchRepository(private val apiClient: LongboxA
         parameter("q", query)
         if (publisherId != null) parameter("publisherId", publisherId.value)
     }.map { response -> response.series.map(CatalogSearchMapper::asComicBookSeriesSummary) }
+
+    override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> = apiClient.get<StoryArcSearchResponse> {
+        url.takeFrom("$API_V1/catalog/arcs")
+        parameter("q", query)
+    }.map { response -> response.arcs.map(CatalogSearchMapper::asStoryArcRef) }
 }

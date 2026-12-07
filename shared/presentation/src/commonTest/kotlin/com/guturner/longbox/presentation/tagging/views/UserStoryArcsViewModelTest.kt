@@ -1,0 +1,219 @@
+package com.guturner.longbox.presentation.tagging.views
+
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
+import com.guturner.longbox.domain.collecting.usecases.ToggleUserStoryArcUseCase
+import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
+import com.guturner.longbox.presentation.Fixtures
+import com.guturner.longbox.presentation.MockComicBookCollectionRepository
+import com.guturner.longbox.presentation.MockUserStoryArcRepository
+import com.guturner.longbox.presentation.common.UiMessage
+import com.guturner.longbox.presentation.tagging.states.ArcAttachment
+import com.guturner.longbox.presentation.tagging.states.UserStoryArcRow
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** FEAT-33: the arcs list, and attaching arcs to comics. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class UserStoryArcsViewModelTest {
+
+    private val arcs = MockUserStoryArcRepository()
+    private val collection = MockComicBookCollectionRepository()
+    private lateinit var viewModel: UserStoryArcsViewModel
+    private val mainDispatcher = UnconfinedTestDispatcher()
+
+    /** Subscribes to the state the way the screen does: it's WhileSubscribed, so without one it never leaves its initial value. */
+    private lateinit var screen: Job
+
+    private val knightfall = UserStoryArc(UserStoryArcId("k"), "Knightfall", catalogId = StoryArcId(42))
+    private val readingOrder = UserStoryArc(UserStoryArcId("r"), "Reading order")
+
+    private val e1 = ComicBookCollectionEntryId("e1")
+    private val e2 = ComicBookCollectionEntryId("e2")
+
+    @BeforeTest
+    fun setup() {
+        Dispatchers.setMain(mainDispatcher)
+        arcs.arcs.value = listOf(knightfall, readingOrder)
+        val inKnightfall = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher).copy(storyArcs = listOf(StoryArcRef(StoryArcId(42), "Knightfall")))
+        collection.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(e1, inKnightfall).copy(userStoryArcs = listOf(readingOrder.ref)),
+            Fixtures.comicBookCollectionEntry(e2, Fixtures.comicBook(2, Fixtures.dcComicBookPublisher)).copy(userStoryArcs = listOf(knightfall.ref)),
+        )
+        viewModel = UserStoryArcsViewModel(
+            arcs,
+            collection,
+            SaveUserStoryArcUseCase(arcs),
+            ToggleUserStoryArcUseCase(arcs, collection),
+            RefreshComicBookCollectionUseCase(collection),
+        )
+        screen = CoroutineScope(mainDispatcher).launch { viewModel.state.collect {} }
+    }
+
+    @AfterTest
+    fun tearDown() {
+        screen.cancel()
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun testTheListCountsMetronsComicsAndOnesAttachedByHand() {
+        // Then: Knightfall has e1 by Metron and e2 by hand; the reading order has e1
+        assertEquals(listOf(UserStoryArcRow(knightfall, 2), UserStoryArcRow(readingOrder, 1)), viewModel.state.value.rows)
+        assertEquals(1, arcs.refreshCount)
+    }
+
+    @Test
+    fun testARefreshThatFailsSaysWhy() {
+        // Given
+        arcs.error = ApplicationError.Offline
+
+        // When
+        viewModel.refresh()
+
+        // Then
+        assertEquals(UiMessage("Can't reach the server. Is Tailscale connected?"), viewModel.state.value.message)
+        viewModel.dismissMessage()
+        assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun testTheSheetShowsWhichArcsTheComicsHave() {
+        // Then
+        val choices = viewModel.state.value.choicesFor(listOf(e1, e2)).associate { it.arc.name to it.attachment }
+        assertEquals(mapOf("Knightfall" to ArcAttachment.SOME, "Reading order" to ArcAttachment.SOME), choices)
+        assertEquals(ArcAttachment.ALL, viewModel.state.value.choicesFor(listOf(e1)).single { it.arc == readingOrder }.attachment)
+        assertEquals(ArcAttachment.NONE, viewModel.state.value.choicesFor(listOf(e1)).single { it.arc == knightfall }.attachment)
+        assertTrue(viewModel.state.value.choicesFor(emptyList()).all { it.attachment == ArcAttachment.NONE })
+    }
+
+    @Test
+    fun testBadgesShowEveryArcOnTheListAComicIsIn() {
+        // Given
+        val (inKnightfallByMetron, inKnightfallByHand) = collection.entries.value
+
+        // Then: e1 is in Knightfall by Metron and in the reading order by hand
+        assertEquals(listOf(knightfall, readingOrder), viewModel.state.value.arcsOn(inKnightfallByMetron))
+        assertEquals(listOf(knightfall), viewModel.state.value.arcsOn(inKnightfallByHand))
+        assertTrue(viewModel.state.value.arcsOn(Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e3"))).isEmpty())
+    }
+
+    @Test
+    fun testToggleAttachesThenRefreshesTheCollection() {
+        // Given
+        val before = collection.refreshCount
+
+        // When
+        viewModel.toggle(knightfall.id, listOf(e1))
+
+        // Then
+        assertEquals(listOf(knightfall.id to listOf(e1)), arcs.attached)
+        assertTrue(collection.refreshCount > before)
+        assertTrue(viewModel.state.value.busyArcIds.isEmpty())
+    }
+
+    @Test
+    fun testAnArcIsBusyWhileItsBeingAttached() {
+        // Given
+        val gate = CompletableDeferred<Unit>()
+        arcs.attachGate = gate
+
+        // When
+        viewModel.toggle(knightfall.id, listOf(e1))
+
+        // Then
+        assertEquals(setOf(knightfall.id), viewModel.state.value.busyArcIds)
+        gate.complete(Unit)
+        assertTrue(viewModel.state.value.busyArcIds.isEmpty())
+    }
+
+    @Test
+    fun testAToggleThatFailsSaysWhyAndSkipsTheRefresh() {
+        // Given
+        arcs.error = ApplicationError.Offline
+        val before = collection.refreshCount
+
+        // When
+        viewModel.toggle(knightfall.id, listOf(e1))
+
+        // Then
+        assertEquals(UiMessage("Can't reach the server. Is Tailscale connected?"), viewModel.state.value.message)
+        assertEquals(before, collection.refreshCount)
+    }
+
+    @Test
+    fun testToggleWithNoComicsDoesNothing() {
+        // When
+        viewModel.toggle(knightfall.id, emptyList())
+
+        // Then
+        assertTrue(arcs.attached.isEmpty() && arcs.detached.isEmpty())
+    }
+
+    @Test
+    fun testANewArcFromTheSheetIsAttachedStraightAway() {
+        // When
+        viewModel.createAndAttach(UserStoryArcDraft("Court of Owls"), listOf(e1, e2))
+
+        // Then
+        val created = arcs.arcs.value.single { it.name == "Court of Owls" }
+        assertEquals(listOf(created.id to listOf(e1, e2)), arcs.attached)
+    }
+
+    @Test
+    fun testANewArcThatCantBeSavedSaysWhy() {
+        // When
+        viewModel.createAndAttach(UserStoryArcDraft("reading ORDER"), listOf(e1))
+
+        // Then
+        assertEquals(UiMessage("You already have an arc called Reading order."), viewModel.state.value.message)
+        assertTrue(arcs.attached.isEmpty())
+    }
+
+    @Test
+    fun testDeleteTakesTheArcOffTheListAndRefreshes() {
+        // Given
+        val before = collection.refreshCount
+
+        // When
+        viewModel.delete(readingOrder)
+
+        // Then
+        assertEquals(listOf(readingOrder.id), arcs.deleted)
+        assertEquals(listOf(knightfall), viewModel.state.value.rows.map { it.arc })
+        assertTrue(collection.refreshCount > before)
+        assertEquals(UiMessage("Removed Reading order from your arcs.", isError = false), viewModel.state.value.message)
+    }
+
+    @Test
+    fun testADeleteThatFailsSaysWhy() {
+        // Given
+        arcs.error = ApplicationError.Offline
+
+        // When
+        viewModel.delete(readingOrder)
+
+        // Then
+        assertEquals(UiMessage("Can't reach the server. Is Tailscale connected?"), viewModel.state.value.message)
+        assertEquals(2, viewModel.state.value.rows.size)
+    }
+}

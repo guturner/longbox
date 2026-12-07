@@ -22,3 +22,6 @@ value class PublisherId(val value: Long)
 
 @JvmInline
 value class StoryArcId(val value: Long)
+
+@JvmInline
+value class UserStoryArcId(val value: String)

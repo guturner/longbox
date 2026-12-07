@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.collecting.clients.metron.entities
 
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
@@ -100,6 +101,8 @@ class CachedMetronCatalogTest {
             path == "/api/arc/$ARC_ID/" -> ok("""{"id":$ARC_ID,"name":"The Zoo","desc":"Batman's first arc."}""")
 
             path == "/api/publisher/" -> ok(PUBLISHERS_JSON)
+
+            path == "/api/arc/" -> ok(ARCS_JSON)
 
             path == "/api/series/" -> ok(SERIES_JSON)
 
@@ -373,6 +376,32 @@ class CachedMetronCatalogTest {
     }
 
     @Test
+    fun testSearchStoryArcsSortsByNameAndCaches() = runTest {
+        // Given
+        val catalog = catalog()
+
+        // When
+        val first = catalog.searchStoryArcs(" Knight ")
+        val second = catalog.searchStoryArcs("KNIGHT")
+
+        // Then
+        assertEquals(listOf(StoryArcRef(StoryArcId(42), "Knightfall"), StoryArcRef(StoryArcId(43), "Knightquest")), first.successValue())
+        assertEquals(first, second)
+        assertEquals(listOf("/api/arc/"), requests)
+        assertEquals("Knight", requestParameters.single()["name"])
+    }
+
+    @Test
+    fun testSearchStoryArcsIgnoresQueriesShorterThanTwoCharacters() = runTest {
+        // When
+        val result = catalog().searchStoryArcs("k")
+
+        // Then
+        assertEquals(emptyList<StoryArcRef>(), result.successValue())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
     fun testSearchPublishersIgnoresQueriesShorterThanTwoCharacters() = runTest {
         // When
         val result = catalog().searchPublishers(" i ")
@@ -476,6 +505,12 @@ class CachedMetronCatalogTest {
         val JSON_HEADERS = headersOf(HttpHeaders.ContentType, "application/json")
         val FROM = CalendarDate(2024, 10, 2)
         val TO = CalendarDate(2024, 10, 8)
+
+        val ARCS_JSON = """
+            {"count":2,"next":null,"results":[
+             {"id":43,"name":"Knightquest","modified":"2024-01-01T00:00:00Z"},
+             {"id":42,"name":"Knightfall","modified":"2024-01-01T00:00:00Z"}]}
+        """.trimIndent()
 
         val PUBLISHERS_JSON = """
             {"count":2,"next":null,"results":[

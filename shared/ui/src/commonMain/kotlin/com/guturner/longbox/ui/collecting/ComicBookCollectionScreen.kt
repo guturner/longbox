@@ -72,7 +72,9 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.Facet
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
+import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
@@ -83,6 +85,8 @@ import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.components.relativeTime
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
 import com.guturner.longbox.ui.sorting.fillLabelColorOnSurface
+import com.guturner.longbox.ui.tagging.StoryArcDots
+import com.guturner.longbox.ui.tagging.UserStoryArcSheet
 
 private enum class FacetKind(val label: String) {
     SERIES("Title"),
@@ -106,8 +110,13 @@ internal fun ComicBookCollectionScreen(
     onCoverSizeChange: (CoverSize) -> Unit,
     containers: List<Container> = emptyList(),
     nowMillis: () -> Long = { 0L },
+    /** The user's arcs list, for badges and attaching arcs to a selection (FEAT-33); null hides both. */
+    storyArcs: UserStoryArcsViewModel? = null,
+    onBrowseArcs: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val arcsState = storyArcs?.state?.collectAsStateWithLifecycle()?.value
+    var arcSheetEntries by remember { mutableStateOf<List<ComicBookCollectionEntryId>?>(null) }
     val snackbar = remember { SnackbarHostState() }
     var openFacet by remember { mutableStateOf<FacetKind?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -120,7 +129,7 @@ internal fun ComicBookCollectionScreen(
         FacetKind.SERIES to state.query.filter.seriesIds.size,
         FacetKind.WRITER to state.query.filter.writerIds.size,
         FacetKind.ARTIST to state.query.filter.artistIds.size,
-        FacetKind.EVENT to state.query.filter.storyArcIds.size,
+        FacetKind.EVENT to state.query.filter.storyArcs.size,
         FacetKind.PUBLISHER to state.query.filter.publisherIds.size,
     )
     val hasActiveFilters = !state.query.filter.isEmpty
@@ -209,7 +218,7 @@ internal fun ComicBookCollectionScreen(
                                 text = { Text("Browse by arc / event") },
                                 onClick = {
                                     menuOpen = false
-                                    openFacet = FacetKind.EVENT
+                                    onBrowseArcs()
                                 },
                             )
                             if (state.comicBookCollectionEntries.any { it.comicBook == null }) {
@@ -290,6 +299,7 @@ internal fun ComicBookCollectionScreen(
                     selectedComicBookCollectionEntryIds = state.selectedEntries,
                     onEnterSelection = { viewModel.enterSelectionMode(it) },
                     onToggleSelection = { viewModel.toggleSelection(it) },
+                    arcsOn = { entry -> arcsState?.arcsOn(entry).orEmpty() },
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -330,6 +340,7 @@ internal fun ComicBookCollectionScreen(
                             } else {
                                 null
                             },
+                            arcs = arcsState?.arcsOn(entry).orEmpty(),
                         )
                     }
                 }
@@ -343,11 +354,12 @@ internal fun ComicBookCollectionScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "${state.selectedEntries.size} selected — tap Move to continue",
+                        "${state.selectedEntries.size} selected",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
+                    if (storyArcs != null) TextButton(onClick = { arcSheetEntries = state.selectedEntries }) { Text("Tag") }
                     TextButton(onClick = viewModel::clearSelection) { Text("Cancel") }
                 }
             }
@@ -365,7 +377,7 @@ internal fun ComicBookCollectionScreen(
 
             FacetKind.ARTIST -> FacetPickerDialog(kind.label, facets.artists, state.query.filter.artistIds, viewModel::toggleArtist) { openFacet = null }
 
-            FacetKind.EVENT -> FacetPickerDialog(kind.label, facets.storyArcs, state.query.filter.storyArcIds, viewModel::toggleStoryArc) { openFacet = null }
+            FacetKind.EVENT -> FacetPickerDialog(kind.label, facets.storyArcs, state.query.filter.storyArcs, viewModel::toggleStoryArc) { openFacet = null }
 
             FacetKind.PUBLISHER ->
                 FacetPickerDialog(kind.label, facets.publishers, state.query.filter.publisherIds, viewModel::togglePublisher) { openFacet = null }
@@ -381,6 +393,22 @@ internal fun ComicBookCollectionScreen(
             onRemoveFromContainer = { id -> viewModel.removeFromContainer(id) },
             onCreateAndMove = { name, kind -> viewModel.createContainerAndMove(name, kind, entryId) },
             onDismiss = { moveSheetEntry = null },
+        )
+    }
+
+    val arcSheetFor = arcSheetEntries
+    if (storyArcs != null && arcsState != null && arcSheetFor != null) {
+        UserStoryArcSheet(
+            title = if (arcSheetFor.size == 1) "Arcs for this comic" else "Arcs for ${arcSheetFor.size} comics",
+            choices = arcsState.choicesFor(arcSheetFor),
+            busyArcIds = arcsState.busyArcIds,
+            onToggle = { arc -> storyArcs.toggle(arc.id, arcSheetFor) },
+            onCreate = { draft -> storyArcs.createAndAttach(draft, arcSheetFor) },
+            onManageArcs = {
+                arcSheetEntries = null
+                onBrowseArcs()
+            },
+            onDismiss = { arcSheetEntries = null },
         )
     }
 
@@ -433,6 +461,8 @@ private fun ComicBookCollectionTile(
     isPendingMove: Boolean = false,
     onDismiss: (() -> Unit)? = null,
     onOpenDiagnostics: (() -> Unit)? = null,
+    /** Arcs on the user's list this comic is in, shown as dots on its cover (FEAT-33). */
+    arcs: List<UserStoryArc> = emptyList(),
 ) {
     val comic = entry.comicBook
     val colorKey = entry.id.value.hashCode()
@@ -460,11 +490,14 @@ private fun ComicBookCollectionTile(
                     }
                 },
         ) {
-            when {
-                comic != null -> CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
-                entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedBarcode}", colorKey)
-                entry.state == ComicBookCollectionEntryLifecycleState.PENDING -> PendingCover("Still Processing\n${entry.scannedBarcode}", colorKey)
-                else -> PendingCover("Still Processing\n${entry.scannedBarcode}", colorKey, spinning = false)
+            Box {
+                when {
+                    comic != null -> CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
+                    entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedBarcode}", colorKey)
+                    entry.state == ComicBookCollectionEntryLifecycleState.PENDING -> PendingCover("Still Processing\n${entry.scannedBarcode}", colorKey)
+                    else -> PendingCover("Still Processing\n${entry.scannedBarcode}", colorKey, spinning = false)
+                }
+                StoryArcDots(arcs, Modifier.align(Alignment.BottomStart).padding(4.dp))
             }
             onDismiss?.let { dismiss ->
                 TextButton(onClick = dismiss, modifier = Modifier.padding(top = 2.dp)) { Text("Remove") }

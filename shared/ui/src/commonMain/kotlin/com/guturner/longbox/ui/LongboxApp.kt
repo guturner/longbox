@@ -32,6 +32,7 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
@@ -45,6 +46,8 @@ import com.guturner.longbox.presentation.session.views.SessionViewModel
 import com.guturner.longbox.presentation.sorting.states.ContainerState
 import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
+import com.guturner.longbox.presentation.tagging.views.StoryArcBuilderViewModel
+import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.collecting.ComicBookCollectionScreen
 import com.guturner.longbox.ui.collecting.ComicBookDetailScreen
 import com.guturner.longbox.ui.components.BackAndHomeButtons
@@ -59,6 +62,7 @@ import com.guturner.longbox.ui.scanning.ScanScreen
 import com.guturner.longbox.ui.session.SignInScreen
 import com.guturner.longbox.ui.sorting.ContainersScreen
 import com.guturner.longbox.ui.sorting.StoryArcScreen
+import com.guturner.longbox.ui.tagging.StoryArcsScreen
 import kotlinx.serialization.Serializable
 
 @Serializable internal data object LibraryRoute
@@ -72,6 +76,8 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object ReleasesRoute
 
 @Serializable internal data object PullListRoute
+
+@Serializable internal data object StoryArcsRoute
 
 @Serializable internal data class ScanRoute(
     val check: Boolean,
@@ -154,6 +160,16 @@ private fun SignedInApp(
     }
     val containersState: ContainerState by containersVm.state.collectAsStateWithLifecycle()
     val pullListVm: PullListViewModel = viewModel { PullListViewModel(graph.pullList, graph.lookupWeeklyPullList, graph.clock) }
+    // Activity/window-scoped: the library, comic detail and arcs screens share the arcs list (FEAT-33).
+    val storyArcsVm: UserStoryArcsViewModel = viewModel {
+        UserStoryArcsViewModel(
+            graph.userStoryArcRepository,
+            graph.collectionRepository,
+            graph.saveUserStoryArc,
+            graph.toggleUserStoryArc,
+            graph.refreshComicBookCollection,
+        )
+    }
     val manualScan: ScanViewModel = viewModel(key = "manual-scan") {
         ScanViewModel(
             graph.queueComicBookScan,
@@ -214,6 +230,8 @@ private fun SignedInApp(
                 onCoverSizeChange = graph::setCoverSize,
                 containers = containersState.containers,
                 nowMillis = graph.nowMillis,
+                storyArcs = storyArcsVm,
+                onBrowseArcs = { nav.navigate(StoryArcsRoute) },
             )
         }
         composable<ComicRoute> { entry ->
@@ -231,6 +249,9 @@ private fun SignedInApp(
                 onMoveToContainer = comicBookCollectionViewModel::moveToContainer,
                 onRemoveFromContainer = comicBookCollectionViewModel::removeFromContainer,
                 onCreateAndMove = { entryId, name, kind -> comicBookCollectionViewModel.createContainerAndMove(name, kind, entryId) },
+                storyArcs = storyArcsVm,
+                onBrowseArcs = { nav.navigate(StoryArcsRoute) },
+                onShowArc = { key -> showInLibrary(ComicBookCollectionQueryFilter(storyArcs = setOf(key))) },
             )
         }
         composable<CreatorRoute> { entry ->
@@ -251,12 +272,30 @@ private fun SignedInApp(
                 viewModel = vm,
                 onBack = navigator::back,
                 onGoHome = navigator::goHome,
-                onShowInLibrary = { showInLibrary(ComicBookCollectionQueryFilter(storyArcIds = setOf(id))) },
+                onShowInLibrary = { showInLibrary(ComicBookCollectionQueryFilter(storyArcs = setOf(StoryArcKey.Catalog(id)))) },
             )
         }
         composable<ReleasesRoute> {
             val vm = viewModel { ComicBookReleaseWeekViewModel(graph.lookupWeeklyPullList, graph.collectionRepository, graph.clock) }
             ReleasesScreen(vm, onBack = navigator::back, onGoHome = navigator::goHome, coverSize = coverSize, onCoverSizeChange = graph::setCoverSize)
+        }
+        composable<StoryArcsRoute> {
+            val builderVm = viewModel {
+                StoryArcBuilderViewModel(
+                    graph.catalogSearchRepository,
+                    graph.lookupStoryArcInCatalog,
+                    graph.saveUserStoryArc,
+                    graph.userStoryArcRepository,
+                    graph.collectionRepository,
+                )
+            }
+            StoryArcsScreen(
+                viewModel = storyArcsVm,
+                builderViewModel = builderVm,
+                onBack = navigator::back,
+                onGoHome = navigator::goHome,
+                onOpenArc = { arc -> showInLibrary(ComicBookCollectionQueryFilter(storyArcs = setOf(StoryArcKey.of(arc)))) },
+            )
         }
         composable<PullListRoute> {
             val builderVm = viewModel { PullListBuilderViewModel(graph.catalogSearchRepository, graph.pullList, graph.collectionRepository) }
@@ -337,6 +376,15 @@ private fun HelpScreen(
                     "Container types",
                     "Stack — comics on the shelf, no size limit.\nShort box — up to 150 comics.\nLong box — up to 300 comics.\n\n" +
                         "Tap a container on the home screen to browse its contents.",
+                )
+            }
+            item {
+                HelpSection(
+                    "Story arcs",
+                    "Menu → Browse by arc / event lists your arcs, the same on every device. Tap + to add one of Metron's story arcs " +
+                        "or events, or make your own with a name, description, image and colour. Tap an arc to see its comics.\n\n" +
+                        "To add comics to an arc by hand, tap Arcs next to a copy on its comic page, or long-press comics to select " +
+                        "them and tap Tag. Arcs show as coloured dots on the covers; up to 5, then \"…\".",
                 )
             }
             item {

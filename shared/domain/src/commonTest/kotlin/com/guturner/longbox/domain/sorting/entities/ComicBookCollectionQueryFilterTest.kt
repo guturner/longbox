@@ -162,7 +162,7 @@ class ComicBookCollectionQueryFilterTest {
     fun testFilterByStoryArc() {
         // Given
         val withArc = comicBookCollectionEntry(comicBook(10, batmanComicBookSeries, "5", arcs = listOf(absolutePowerStoryArc)), addedAtMillis = 10)
-        val filter = ComicBookCollectionQueryFilter(storyArcIds = setOf(absolutePowerStoryArc.id))
+        val filter = ComicBookCollectionQueryFilter(storyArcs = setOf(StoryArcKey.Catalog(absolutePowerStoryArc.id)))
 
         // Then
         assertTrue(filter.matches(withArc))

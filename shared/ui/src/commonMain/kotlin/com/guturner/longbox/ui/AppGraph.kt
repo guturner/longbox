@@ -13,6 +13,7 @@ import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.data.pulling.repositories.OfflineFirstPullListRepository
 import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
 import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
+import com.guturner.longbox.data.tagging.repositories.OfflineFirstUserStoryArcRepository
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
@@ -21,6 +22,7 @@ import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogU
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
+import com.guturner.longbox.domain.collecting.usecases.ToggleUserStoryArcUseCase
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
@@ -31,6 +33,8 @@ import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
+import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
+import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.sorting.ShelfZoom
 import io.ktor.client.engine.HttpClientEngine
@@ -121,4 +125,7 @@ class AppGraph(
     val lookupStoryArcInCatalog = LookupStoryArcInCatalogUseCase(comicBookCatalogRepository)
     val lookupWeeklyPullList = LookupWeeklyPullListUseCase(comicBookCatalogRepository, clock)
     val pullList: PullListRepository = OfflineFirstPullListRepository(api, localStore, appScope)
+    val userStoryArcRepository: UserStoryArcRepository = OfflineFirstUserStoryArcRepository(api, localStore, appScope)
+    val saveUserStoryArc = SaveUserStoryArcUseCase(userStoryArcRepository)
+    val toggleUserStoryArc = ToggleUserStoryArcUseCase(userStoryArcRepository, collectionRepository)
 }
