@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.sorting.services
 
+import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
@@ -8,7 +9,10 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.RecordingContainerEventPublisher
@@ -322,47 +326,93 @@ class ContainerServiceTest {
     }
 
     @Test
-    fun testReorderEntries() = runTest {
+    fun testUpdateEntrySortSavesIt() = runTest {
         // Given
         val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
-        val first = UUID.randomUUID()
-        val second = UUID.randomUUID()
+        val levels = listOf(EntrySortLevelDto("TITLE"), EntrySortLevelDto("ISSUE_NUMBER", ascending = false))
 
         // When
-        val result = service.reorderEntries(userId, box.id.value, listOf(second.toString(), first.toString()))
+        val result = service.updateEntrySort(userId, box.id.value, levels)
 
         // Then
-        assertIs<Result.Success<Unit>>(result)
-        assertEquals(listOf<Pair<UUID?, List<UUID>>>(box.uuid to listOf(second, first)), store.entryReorders)
+        val expected = ComicBookCollectionSortSpec(
+            listOf(
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE),
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER, false),
+            ),
+        )
+        assertEquals(expected, assertIs<Result.Success<Container>>(result).value.entrySort)
+        assertEquals(expected, store.list(userId).single().entrySort)
     }
 
     @Test
-    fun testReorderEntriesMalformedContainerIdReturnsNotFound() = runTest {
-        // When
-        val result = service.reorderEntries(userId, "not-a-uuid", listOf(UUID.randomUUID().toString()))
-
-        // Then
-        assertEquals(Result.Failure(ApplicationError.NotFound), result)
-        assertTrue(store.entryReorders.isEmpty())
-    }
-
-    @Test
-    fun testReorderEntriesRejectsMalformedEntryIdWithoutReordering() = runTest {
-        // When
-        val result = service.reorderEntries(userId, UUID.randomUUID().toString(), listOf(UUID.randomUUID().toString(), "not-a-uuid"))
-
-        // Then
-        assertEquals(Result.Failure(ApplicationError.InvalidInput("One of those comics no longer exists.")), result)
-        assertTrue(store.entryReorders.isEmpty())
-    }
-
-    @Test
-    fun testReorderEntriesDatabaseFailureReturnsError() = runTest {
+    fun testUpdateEntrySortWithNoLevelsGoesBackToTheDefault() = runTest {
         // Given
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+        service.updateEntrySort(userId, box.id.value, listOf(EntrySortLevelDto("TITLE")))
+
+        // When
+        val result = service.updateEntrySort(userId, box.id.value, emptyList())
+
+        // Then
+        assertEquals(ComicBookCollectionSortSpec(), assertIs<Result.Success<Container>>(result).value.entrySort)
+    }
+
+    @Test
+    fun testUpdateEntrySortRejectsAnUnknownField() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+
+        // When
+        val result = service.updateEntrySort(userId, box.id.value, listOf(EntrySortLevelDto("SHOE_SIZE")))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Unknown sort field.")), result)
+    }
+
+    @Test
+    fun testUpdateEntrySortRejectsMoreThanThreeLevels() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+        val levels = listOf("TITLE", "ISSUE_NUMBER", "WRITER", "ARTIST").map { EntrySortLevelDto(it) }
+
+        // When
+        val result = service.updateEntrySort(userId, box.id.value, levels)
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Sort by up to 3 different fields.")), result)
+    }
+
+    @Test
+    fun testUpdateEntrySortRejectsTheSameFieldTwice() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+
+        // When
+        val result = service.updateEntrySort(userId, box.id.value, listOf(EntrySortLevelDto("TITLE"), EntrySortLevelDto("TITLE", ascending = false)))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Sort by up to 3 different fields.")), result)
+    }
+
+    @Test
+    fun testUpdateEntrySortOfAContainerThatIsNotTheUsersIsNotFound() = runTest {
+        // Given
+        val theirs = store.givenContainer(UUID.randomUUID(), "Their Box", ContainerKind.LONG_BOX)
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), service.updateEntrySort(userId, theirs.id.value, emptyList()))
+        assertEquals(Result.Failure(ApplicationError.NotFound), service.updateEntrySort(userId, "not-a-uuid", emptyList()))
+    }
+
+    @Test
+    fun testUpdateEntrySortDatabaseFailureReturnsError() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
         store.writeFailure = IllegalStateException("connection reset")
 
         // When
-        val result = service.reorderEntries(userId, UUID.randomUUID().toString(), emptyList())
+        val result = service.updateEntrySort(userId, box.id.value, emptyList())
 
         // Then
         assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)

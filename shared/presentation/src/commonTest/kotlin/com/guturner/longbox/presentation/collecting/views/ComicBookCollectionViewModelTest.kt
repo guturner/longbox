@@ -16,6 +16,7 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.presentation.Fixtures
@@ -553,34 +554,99 @@ class ComicBookCollectionViewModelTest {
         assertEquals(0, containerRepository.refreshContainersCount)
     }
 
-    @Test
-    fun testSaveEntryOrderSavesDisplayedOrder() {
-        // Given: the user re-sorted the container's contents by title, Z→A
+    private val titleZToA = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false)))
+
+    private fun givenComicsInContainer(entrySort: ComicBookCollectionSortSpec = ComicBookCollectionSortSpec()) {
+        containerRepository.containers.value = listOf(
+            Container(C1, "Long Box 1", ContainerKind.LONG_BOX, entryCount = 3, createdAtEpochMillis = 0, entrySort = entrySort),
+        )
         comicBookCollectionRepository.entries.value = listOf(
             Fixtures.comicBookCollectionEntry(E1, dcComicBook, containerId = C1),
             Fixtures.comicBookCollectionEntry(E2, imageComicBook, containerId = C1),
             Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook, containerId = C1),
         )
-        viewModel.toggleContainer(C1)
-        viewModel.applyUserSort(ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false))))
-
-        // When
-        viewModel.saveEntryOrder(C1)
-
-        // Then: the order on screen is what gets persisted
-        assertEquals(listOf(C1 to listOf(E3, E2, E1)), containerRepository.entryOrders)
     }
 
     @Test
-    fun testSaveEntryOrderFailureShowsMessage() {
+    fun testSortingAContainerSavesItsOrderStraightAway() {
         // Given
-        containerRepository.reorderEntriesError = ApplicationError.Offline
+        givenComicsInContainer()
+        viewModel.toggleContainer(C1)
 
         // When
-        viewModel.saveEntryOrder(C1)
+        viewModel.applyUserSort(titleZToA)
+
+        // Then: saved for every device, with no separate save step
+        assertEquals(listOf(C1 to titleZToA), containerRepository.entrySorts)
+        assertEquals(titleZToA, viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E3, E2, E1), displayedIds())
+    }
+
+    @Test
+    fun testAContainerOpensInItsSavedOrder() {
+        // Given: ordered on another device
+        givenComicsInContainer(entrySort = titleZToA)
+
+        // When
+        viewModel.toggleContainer(C1)
+
+        // Then
+        assertEquals(titleZToA, viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E3, E2, E1), displayedIds())
+    }
+
+    @Test
+    fun testAContainersOrderDoesNotApplyToTheWholeLibrary() {
+        // Given
+        givenComicsInContainer(entrySort = titleZToA)
+
+        // Then
+        assertNull(viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E1, E2, E3), displayedIds())
+    }
+
+    @Test
+    fun testClearingAContainersOrderSavesTheDefault() {
+        // Given
+        givenComicsInContainer(entrySort = titleZToA)
+        viewModel.toggleContainer(C1)
+
+        // When
+        viewModel.applyUserSort(null)
+
+        // Then
+        assertEquals(listOf(C1 to ComicBookCollectionSortSpec()), containerRepository.entrySorts)
+        assertNull(viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E1, E2, E3), displayedIds())
+    }
+
+    @Test
+    fun testAnOrderThatCannotBeSavedGoesBackToTheSavedOne() {
+        // Given
+        givenComicsInContainer()
+        viewModel.toggleContainer(C1)
+        containerRepository.entrySortError = ApplicationError.Offline
+
+        // When
+        viewModel.applyUserSort(titleZToA)
 
         // Then
         assertEquals(ApplicationError.Offline.toUiMessage(), viewModel.state.value.message)
+        assertNull(viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E1, E2, E3), displayedIds())
+    }
+
+    @Test
+    fun testWithoutContainersTheOrderIsKeptForThisVisit() {
+        // Given
+        val viewModel = newViewModel(containerRepository = null)
+        viewModel.toggleContainer(C1)
+
+        // When
+        viewModel.applyUserSort(titleZToA)
+
+        // Then
+        assertEquals(titleZToA, viewModel.state.value.userSortSpec)
     }
 
     @Test

@@ -5,7 +5,10 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.server.collecting.persistence.EntryContainerAssigner
@@ -63,12 +66,12 @@ interface ContainerStore : EntryContainerAssigner {
         onlyIfUnarranged: Boolean = false,
     ): List<Container>
 
-    /** Reassigns entry sort_order within a container based on caller-supplied order (1-based). */
-    suspend fun reorderEntries(
+    /** Saves how the container's comics are ordered (empty for the default order); null if it isn't the user's. */
+    suspend fun updateEntrySort(
         userId: UUID,
-        containerId: UUID?,
-        entryIds: List<UUID>,
-    )
+        containerId: UUID,
+        sort: ComicBookCollectionSortSpec,
+    ): Container?
     suspend fun delete(
         userId: UUID,
         containerId: UUID,
@@ -89,12 +92,12 @@ class JdbcContainerStore(
     private fun Connection.listContainers(userId: UUID): List<Container> = prepare(
         """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                   c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
+                   c.label_text_position, c.label_show_in_qr, c.entry_sort, count(e.id) as entry_count
             from container c
             left join collection_entry e on e.container_id = c.id
             where c.user_id = ?
             group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                     c.label_text_position, c.label_show_in_qr
+                     c.label_text_position, c.label_show_in_qr, c.entry_sort
             order by c.sort_order, c.created_at
         """.trimIndent(),
         userId,
@@ -107,12 +110,12 @@ class JdbcContainerStore(
         prepare(
             """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                   c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
+                   c.label_text_position, c.label_show_in_qr, c.entry_sort, count(e.id) as entry_count
             from container c
             left join collection_entry e on e.container_id = c.id
             where c.user_id = ? and c.id = ?
             group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                     c.label_text_position, c.label_show_in_qr
+                     c.label_text_position, c.label_show_in_qr, c.entry_sort
             """.trimIndent(),
             userId,
             containerId,
@@ -168,11 +171,11 @@ class JdbcContainerStore(
         prepare(
             """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                   c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
+                   c.label_text_position, c.label_show_in_qr, c.entry_sort, count(e.id) as entry_count
             from container c left join collection_entry e on e.container_id = c.id
             where c.id = ?
             group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                     c.label_text_position, c.label_show_in_qr
+                     c.label_text_position, c.label_show_in_qr, c.entry_sort
             """.trimIndent(),
             containerId,
         ).querySingle(::asContainer)
@@ -196,11 +199,11 @@ class JdbcContainerStore(
         prepare(
             """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                   c.label_text_position, c.label_show_in_qr, count(e.id) as entry_count
+                   c.label_text_position, c.label_show_in_qr, c.entry_sort, count(e.id) as entry_count
             from container c left join collection_entry e on e.container_id = c.id
             where c.id = ?
             group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                     c.label_text_position, c.label_show_in_qr
+                     c.label_text_position, c.label_show_in_qr, c.entry_sort
             """.trimIndent(),
             containerId,
         ).querySingle(::asContainer)
@@ -240,19 +243,15 @@ class JdbcContainerStore(
         listContainers(userId)
     }
 
-    override suspend fun reorderEntries(
+    override suspend fun updateEntrySort(
         userId: UUID,
-        containerId: UUID?,
-        entryIds: List<UUID>,
-    ) = db.transaction {
-        entryIds.forEachIndexed { index, id ->
-            prepare(
-                "update collection_entry set sort_order = ? where id = ? and user_id = ?",
-                index + 1,
-                id,
-                userId,
-            ).update()
+        containerId: UUID,
+        sort: ComicBookCollectionSortSpec,
+    ): Container? {
+        val updated = db.transaction {
+            prepare("update container set entry_sort = ? where id = ? and user_id = ?", asEntrySortText(sort), containerId, userId).update()
         }
+        return if (updated == 0) null else find(userId, containerId)
     }
 
     override suspend fun delete(
@@ -355,6 +354,19 @@ class JdbcContainerStore(
             createdAtEpochMillis = rs.instant("created_at")!!.toEpochMilli(),
             label = label,
             sortOrder = rs.getInt("sort_order"),
+            entrySort = asEntrySort(rs.getString("entry_sort")),
         )
     }
 }
+
+/** "TITLE asc,ISSUE_NUMBER desc", or null for the default order. */
+internal fun asEntrySortText(sort: ComicBookCollectionSortSpec): String? =
+    sort.levels.takeIf { it.isNotEmpty() }?.joinToString(",") { "${it.field.name} ${if (it.ascending) "asc" else "desc"}" }
+
+/** Reads [asEntrySortText]'s text back; levels it can't read are left out. */
+internal fun asEntrySort(text: String?): ComicBookCollectionSortSpec = ComicBookCollectionSortSpec(
+    text.orEmpty().split(',').mapNotNull { level ->
+        val (field, direction) = level.trim().split(' ').takeIf { it.size == 2 } ?: return@mapNotNull null
+        ComicBookCollectionSortField.entries.firstOrNull { it.name == field }?.let { ComicBookCollectionSortLevel(it, direction != "desc") }
+    },
+)

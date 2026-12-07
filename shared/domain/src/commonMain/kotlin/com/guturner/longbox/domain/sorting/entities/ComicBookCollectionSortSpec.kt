@@ -3,8 +3,12 @@ package com.guturner.longbox.domain.sorting.entities
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 
-/** Up to 3 explicit sort levels, applied left-to-right as tie-breakers. */
+/** Up to [MAX_LEVELS] explicit sort levels, applied left-to-right as tie-breakers. */
 data class ComicBookCollectionSortSpec(val levels: List<ComicBookCollectionSortLevel> = emptyList()) {
+
+    /** At most [MAX_LEVELS] levels, each on a different field. */
+    val isValid: Boolean get() = levels.size <= MAX_LEVELS && levels.distinctBy { it.field }.size == levels.size
+
     fun comparator(): Comparator<ComicBookCollectionEntry>? {
         if (levels.isEmpty()) return null
         var comp: Comparator<ComicBookCollectionEntry>? = null
@@ -13,6 +17,10 @@ data class ComicBookCollectionSortSpec(val levels: List<ComicBookCollectionSortL
             comp = if (comp == null) c else comp.then(c)
         }
         return comp
+    }
+
+    companion object {
+        const val MAX_LEVELS = 3
     }
 }
 

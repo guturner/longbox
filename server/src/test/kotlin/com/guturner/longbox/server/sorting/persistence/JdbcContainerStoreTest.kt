@@ -4,13 +4,15 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
 import com.guturner.longbox.server.common.Database
-import com.guturner.longbox.server.entryRow
 import com.guturner.longbox.server.givenCatalogIssue
 import com.guturner.longbox.server.givenUser
 import kotlinx.coroutines.runBlocking
@@ -249,20 +251,49 @@ class JdbcContainerStoreTest {
     }
 
     @Test
-    fun testReorderEntriesNumbersThemInTheGivenOrder() = runTest {
+    fun testEntrySortIsSavedForEveryDevice() = runTest {
         // Given
         val box = givenContainer("Long Box 1")
-        val first = givenResolvedEntry(BARCODE)
-        val second = givenResolvedEntry(OTHER_BARCODE)
-        store.moveEntry(owner, first, box.uuid)
-        store.moveEntry(owner, second, box.uuid)
+        val sort = ComicBookCollectionSortSpec(
+            listOf(
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE),
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER, ascending = false),
+            ),
+        )
 
         // When
-        store.reorderEntries(owner, box.uuid, listOf(second, first))
+        val updated = store.updateEntrySort(owner, box.uuid, sort)
+
+        // Then: returned, and listed for any device that asks
+        assertEquals(sort, assertNotNull(updated).entrySort)
+        assertEquals(sort, store.list(owner).single().entrySort)
+    }
+
+    @Test
+    fun testEntrySortCanGoBackToTheDefault() = runTest {
+        // Given
+        val box = givenContainer("Long Box 1")
+        store.updateEntrySort(owner, box.uuid, ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE))))
+
+        // When
+        store.updateEntrySort(owner, box.uuid, ComicBookCollectionSortSpec())
 
         // Then
-        assertEquals(1, db.entryRow(second).sortOrder)
-        assertEquals(2, db.entryRow(first).sortOrder)
+        assertEquals(ComicBookCollectionSortSpec(), store.list(owner).single().entrySort)
+    }
+
+    @Test
+    fun testEntrySortOfAnotherUsersContainerIsNotChanged() = runTest {
+        // Given
+        val theirs = givenContainer("Their Box", userId = stranger)
+
+        // When
+        val sort = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE)))
+        val updated = store.updateEntrySort(owner, theirs.uuid, sort)
+
+        // Then
+        assertNull(updated)
+        assertEquals(ComicBookCollectionSortSpec(), store.list(stranger).single().entrySort)
     }
 
     @Test

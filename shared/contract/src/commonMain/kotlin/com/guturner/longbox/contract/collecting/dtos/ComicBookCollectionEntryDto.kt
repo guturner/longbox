@@ -18,6 +18,3 @@ data class ComicBookCollectionEntryDto(
 
 @Serializable
 data class CollectionResponse(val entries: List<ComicBookCollectionEntryDto>)
-
-@Serializable
-data class ReorderComicBookEntriesRequest(val entryIds: List<String>)

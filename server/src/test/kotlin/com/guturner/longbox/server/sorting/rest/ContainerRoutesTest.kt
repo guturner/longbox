@@ -1,15 +1,16 @@
 package com.guturner.longbox.server.sorting.rest
 
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
-import com.guturner.longbox.contract.collecting.dtos.ReorderComicBookEntriesRequest
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
+import com.guturner.longbox.contract.sorting.dtos.UpdateContainerEntrySortRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
@@ -342,21 +343,35 @@ class ContainerRoutesTest {
     }
 
     @Test
-    fun testReorderComicsInContainer() = testApplication {
+    fun testAContainersComicOrderIsSharedWithEveryDevice() = testApplication {
         // Given
         api()
         val (client, userId) = signedIn()
         val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
-        val first = UUID.randomUUID()
-        val second = UUID.randomUUID()
+        val levels = listOf(EntrySortLevelDto("TITLE"), EntrySortLevelDto("ISSUE_NUMBER", ascending = false))
 
         // When
-        val response = client.put("$API_V1/containers/${box.id.value}/entries/order") {
-            jsonBody(ReorderComicBookEntriesRequest(listOf(second.toString(), first.toString())))
+        val response = client.put("$API_V1/containers/${box.id.value}/entry-sort") { jsonBody(UpdateContainerEntrySortRequest(levels)) }
+
+        // Then: another device listing the containers gets the same order
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(levels, response.body<ContainerDto>().entrySort)
+        assertEquals(levels, client.get("$API_V1/containers").body<ContainerListResponse>().containers.single().entrySort)
+    }
+
+    @Test
+    fun testAnInvalidComicOrderIsRefused() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+
+        // When
+        val response = client.put("$API_V1/containers/${box.id.value}/entry-sort") {
+            jsonBody(UpdateContainerEntrySortRequest(listOf(EntrySortLevelDto("SHOE_SIZE"))))
         }
 
         // Then
-        assertEquals(HttpStatusCode.NoContent, response.status)
-        assertEquals(listOf(listOf(second, first)), store.entryReorders.map { it.second })
+        assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 }

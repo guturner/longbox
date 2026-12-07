@@ -30,6 +30,7 @@ import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.session.repositories.SessionRepository
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -204,7 +205,7 @@ class MockContainerRepository : ContainerRepository {
     val renames = mutableListOf<Pair<ContainerId, String>>()
     val labelUpdates = mutableListOf<Pair<ContainerId, ContainerLabel?>>()
     val deletedContainers = mutableListOf<ContainerId>()
-    val entryOrders = mutableListOf<Pair<ContainerId, List<ComicBookCollectionEntryId>>>()
+    val entrySorts = mutableListOf<Pair<ContainerId, ComicBookCollectionSortSpec>>()
     val savedSlotMaps = mutableListOf<List<String?>>()
     var refreshContainersCount = 0
     var refreshContainersGate: CompletableDeferred<Unit>? = null
@@ -214,7 +215,7 @@ class MockContainerRepository : ContainerRepository {
     var labelError: ApplicationError? = null
     var deleteError: ApplicationError? = null
     var removeFromContainerError: ApplicationError? = null
-    var reorderEntriesError: ApplicationError? = null
+    var entrySortError: ApplicationError? = null
     var moveGate: CompletableDeferred<Unit>? = null
 
     override fun observeContainers(): Flow<List<Container>> = containers
@@ -251,12 +252,13 @@ class MockContainerRepository : ContainerRepository {
         return updateContainer(id) { it.copy(label = label) }
     }
     override suspend fun reorderContainers(orderedIds: List<ContainerId>): Result<Unit> = Result.Success(Unit)
-    override suspend fun reorderComicBookCollectionEntriesInContainer(
-        containerId: ContainerId,
-        orderedComicBookCollectionEntryIds: List<ComicBookCollectionEntryId>,
-    ): Result<Unit> {
-        entryOrders += containerId to orderedComicBookCollectionEntryIds
-        return reorderEntriesError?.let { Result.Failure(it) } ?: Result.Success(Unit)
+    override suspend fun updateContainerEntrySort(
+        id: ContainerId,
+        sort: ComicBookCollectionSortSpec,
+    ): Result<Container> {
+        entrySorts += id to sort
+        entrySortError?.let { return Result.Failure(it) }
+        return updateContainer(id) { it.copy(entrySort = sort) }
     }
     override suspend fun deleteContainer(id: ContainerId): Result<Unit> {
         deletedContainers += id

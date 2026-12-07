@@ -1,11 +1,15 @@
 package com.guturner.longbox.contract.sorting.mappers
 
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
+import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 
 object ContainerMapper {
@@ -20,6 +24,16 @@ object ContainerMapper {
         labelTextPosition = container.label?.textPosition?.name,
         labelShowInQr = container.label?.showInQr ?: true,
         sortOrder = container.sortOrder,
+        entrySort = asEntrySortDtos(container.entrySort),
+    )
+
+    fun asEntrySortDtos(sort: ComicBookCollectionSortSpec): List<EntrySortLevelDto> = sort.levels.map { EntrySortLevelDto(it.field.name, it.ascending) }
+
+    /** Levels on fields this version doesn't know (from a newer one) are left out. */
+    fun asEntrySort(levels: List<EntrySortLevelDto>): ComicBookCollectionSortSpec = ComicBookCollectionSortSpec(
+        levels.mapNotNull { level ->
+            ComicBookCollectionSortField.entries.firstOrNull { it.name == level.field }?.let { ComicBookCollectionSortLevel(it, level.ascending) }
+        },
     )
 
     fun asContainer(dto: ContainerDto): Container? {
@@ -46,6 +60,7 @@ object ContainerMapper {
             createdAtEpochMillis = dto.createdAtEpochMillis,
             label = label,
             sortOrder = dto.sortOrder,
+            entrySort = asEntrySort(dto.entrySort),
         )
     }
 }
