@@ -2,6 +2,7 @@ package com.guturner.longbox.ui.sorting
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
@@ -98,6 +99,64 @@ class ShelfZoomTest {
         // Then: 285/300 is 95%
         assertEquals(NearlyFullOnDark, fillLabelColor(container(ContainerKind.LONG_BOX, 285).fillLevel, onDark = true))
         assertEquals(NearlyFullOnLight, fillLabelColor(container(ContainerKind.SHORT_BOX, 150).fillLevel, onDark = false))
+    }
+
+    @Test
+    fun testLeftAndRightArrowsPanTheShelves() {
+        // Then: FIX-73
+        assertEquals(PanStep.LEFT, shelfPanFor(Key.DirectionLeft))
+        assertEquals(PanStep.RIGHT, shelfPanFor(Key.DirectionRight))
+    }
+
+    @Test
+    fun testOtherKeysDontPan() {
+        // Then: up and down stay with the shelves' own scrolling
+        assertNull(shelfPanFor(Key.DirectionUp))
+        assertNull(shelfPanFor(Key.DirectionDown))
+        assertNull(shelfPanFor(Key.A))
+    }
+
+    @Test
+    fun testPanRightShowsOneMoreContainer() {
+        // Then: 100 px per container, 400 px to scroll
+        assertEquals(100, shelfPanTarget(currentPx = 0, maxPx = 400, slotPx = 100, PanStep.RIGHT))
+        assertEquals(300, shelfPanTarget(currentPx = 200, maxPx = 400, slotPx = 100, PanStep.RIGHT))
+    }
+
+    @Test
+    fun testPanLeftShowsOneMoreContainer() {
+        // Then
+        assertEquals(100, shelfPanTarget(currentPx = 200, maxPx = 400, slotPx = 100, PanStep.LEFT))
+    }
+
+    @Test
+    fun testPanFromPartWayLinesTheContainersUpAgain() {
+        // Given: a swipe left the shelves 40 px into the third container
+
+        // Then: each arrow goes to the nearest container edge that way
+        assertEquals(300, shelfPanTarget(currentPx = 240, maxPx = 400, slotPx = 100, PanStep.RIGHT))
+        assertEquals(200, shelfPanTarget(currentPx = 240, maxPx = 400, slotPx = 100, PanStep.LEFT))
+    }
+
+    @Test
+    fun testPanStopsAtEitherEnd() {
+        // Then
+        assertEquals(0, shelfPanTarget(currentPx = 0, maxPx = 400, slotPx = 100, PanStep.LEFT))
+        assertEquals(0, shelfPanTarget(currentPx = 60, maxPx = 400, slotPx = 100, PanStep.LEFT))
+        assertEquals(400, shelfPanTarget(currentPx = 400, maxPx = 400, slotPx = 100, PanStep.RIGHT))
+        assertEquals(350, shelfPanTarget(currentPx = 300, maxPx = 350, slotPx = 100, PanStep.RIGHT))
+    }
+
+    @Test
+    fun testNothingToPanWhenEverythingFits() {
+        // Then: zoomed out, the shelves don't scroll
+        assertEquals(0, shelfPanTarget(currentPx = 0, maxPx = 0, slotPx = 100, PanStep.RIGHT))
+    }
+
+    @Test
+    fun testPanWithNoWidthStillStaysInRange() {
+        // Then: a zero-width container (mid-layout) doesn't divide by zero
+        assertEquals(1, shelfPanTarget(currentPx = 0, maxPx = 400, slotPx = 0, PanStep.RIGHT))
     }
 
     @Test

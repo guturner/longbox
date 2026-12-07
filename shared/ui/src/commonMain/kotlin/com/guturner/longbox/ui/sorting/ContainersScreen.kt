@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -59,11 +60,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -98,6 +102,7 @@ import com.guturner.longbox.ui.logging.LogViewerDialog
 import com.guturner.longbox.ui.rainbowFor
 import com.guturner.longbox.ui.settings.AppSettingsDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import longbox.shared.ui.generated.resources.Res
 import longbox.shared.ui.generated.resources.container_longbox_empty
@@ -316,6 +321,10 @@ internal fun ContainersScreen(
                     val shelves = (ShelfLayout.shelves(state.slotMap) + listOf(List(ShelfLayout.SLOTS_PER_SHELF) { null }))
                         .map { shelf -> shelf.map { id -> id?.let { state.containersById[it] } } }
                     val shown = slotsShown(shelves, shelfZoom)
+                    val shelfScroll = rememberScrollState()
+                    val shelfFocus = remember { FocusRequester() }
+                    val panScope = rememberCoroutineScope()
+                    val dialogOpen = menuOpen || showCreate || renameTarget != null || labelTarget != null || showSettings || showLogs
                     BoxWithConstraints(
                         Modifier
                             .weight(1f)
@@ -328,8 +337,24 @@ internal fun ContainersScreen(
                     ) {
                         val across = shelfZoom.slotsAcross
                         val slotWidth = (maxWidth - PILL_H_PAD * 2 - PILL_GAP * (across - 1)) / across
-                        // Every shelf is as wide as the longest one; zoomed in, they scroll sideways together.
-                        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+                        val panStride = with(LocalDensity.current) { (slotWidth + PILL_GAP).roundToPx() }
+                        // The arrow keys pan the shelves (FIX-73), so they take the keyboard whenever no menu or
+                        // dialog has it. Asked for here, in the same composition as the shelves it focuses.
+                        LaunchedEffect(dialogOpen) { if (!dialogOpen) shelfFocus.requestFocus() }
+                        // Every shelf is as wide as the longest one; zoomed in, they scroll sideways together,
+                        // by swiping, or with the arrow keys one container at a time.
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .shelfPanKeys { step ->
+                                    panScope.launch {
+                                        shelfScroll.animateScrollTo(shelfPanTarget(shelfScroll.value, shelfScroll.maxValue, panStride, step))
+                                    }
+                                }
+                                .focusRequester(shelfFocus)
+                                .focusable()
+                                .horizontalScroll(shelfScroll),
+                        ) {
                             LazyColumn(
                                 Modifier.width(slotWidth * shown + PILL_GAP * (shown - 1) + PILL_H_PAD * 2).fillMaxHeight(),
                                 contentPadding = PaddingValues(vertical = 4.dp),
