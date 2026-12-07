@@ -5,12 +5,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +42,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -55,6 +59,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,8 +72,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -79,6 +88,7 @@ import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.ThemeMode
@@ -110,10 +120,6 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.painterResource
 
-/** Number of pill columns per row. */
-private const val COLS = 3
-
-private val PILL_HEIGHT = 72.dp
 private val PILL_CORNER = 14.dp
 private val PILL_H_PAD = 8.dp
 private val PILL_GAP = 6.dp
@@ -126,17 +132,17 @@ private data class DragInfo(
 )
 
 /**
- * Returns the flat slot index of the nearest grid slot to [dropGlobal],
- * or null if the pointer is completely outside the tracked slots.
+ * Returns the flat slot index of the nearest grid slot to [dropGlobal], or null if no slot is on
+ * screen. Slots scrolled out of sight sideways report an empty rectangle and are skipped.
  */
-private fun computeNearestSlot(
+internal fun computeNearestSlot(
     dropGlobal: Offset,
     slotPositions: Map<Int, Rect>,
 ): Int? {
-    if (slotPositions.isEmpty()) return null
     var best: Int? = null
     var bestDist = Float.MAX_VALUE
     for ((key, rect) in slotPositions) {
+        if (rect.width <= 0f || rect.height <= 0f) continue
         val cx = rect.left + rect.width / 2f
         val cy = rect.top + rect.height / 2f
         val dist = (cx - dropGlobal.x) * (cx - dropGlobal.x) + (cy - dropGlobal.y) * (cy - dropGlobal.y)
@@ -146,24 +152,6 @@ private fun computeNearestSlot(
         }
     }
     return best
-}
-
-/**
- * Splits [slotMap] into rows of exactly [COLS] slots.
- * Slots beyond the end of [slotMap] in the last row are filled with null.
- */
-private fun buildGridRows(
-    slotMap: List<ContainerId?>,
-    containersById: Map<ContainerId, Container>,
-): List<List<Container?>> {
-    if (slotMap.isEmpty()) return emptyList()
-    val rows = mutableListOf<List<Container?>>()
-    var i = 0
-    while (i < slotMap.size) {
-        rows.add((0 until COLS).map { col -> slotMap.getOrNull(i + col)?.let { containersById[it] } })
-        i += COLS
-    }
-    return rows
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -180,6 +168,8 @@ internal fun ContainersScreen(
     onSignOut: () -> Unit = {},
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
+    shelfZoom: ShelfZoom = ShelfZoom.DEFAULT,
+    onShelfZoomChange: (ShelfZoom) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -191,8 +181,10 @@ internal fun ContainersScreen(
     var showLogs by remember { mutableStateOf(false) }
     val platform = LocalPlatform.current
     var dragInfo by remember { mutableStateOf<DragInfo?>(null) }
-    // Key: flat slot index (rowIndex * COLS + colIndex)
+    // Key: flat slot index (shelf * ShelfLayout.SLOTS_PER_SHELF + place on the shelf)
     val slotPositions = remember { mutableStateMapOf<Int, Rect>() }
+    val latestZoom = rememberUpdatedState(shelfZoom)
+    val latestOnZoomChange = rememberUpdatedState(onShelfZoomChange)
     var rootOffset by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(state.message) {
@@ -320,41 +312,60 @@ internal fun ContainersScreen(
                         )
                     }
                 } else {
-                    val rows = buildGridRows(state.slotMap, state.containersById)
-                    // Always append a virtual empty row so the user can drag into a new row
-                    val displayRows = rows + listOf(List(COLS) { null })
-                    LazyColumn(
-                        Modifier.weight(1f),
-                        contentPadding = PaddingValues(vertical = 4.dp),
+                    // A spare empty shelf at the bottom, to drag a container onto a new shelf.
+                    val shelves = (ShelfLayout.shelves(state.slotMap) + listOf(List(ShelfLayout.SLOTS_PER_SHELF) { null }))
+                        .map { shelf -> shelf.map { id -> id?.let { state.containersById[it] } } }
+                    val shown = slotsShown(shelves, shelfZoom)
+                    BoxWithConstraints(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .shelfZoomGestures { step ->
+                                // The gesture outlives recompositions, so it reads the latest zoom.
+                                val zoom = latestZoom.value
+                                latestOnZoomChange.value(if (step == ZoomStep.IN) zoom.zoomedIn else zoom.zoomedOut)
+                            },
                     ) {
-                        displayRows.forEachIndexed { rowIdx, slots ->
-                            item(key = "row-$rowIdx") {
-                                GridRow(
-                                    slots = slots,
-                                    globalSlotOffset = rowIdx * COLS,
-                                    rowColor = rainbowFor(rowIdx),
-                                    draggingId = dragInfo?.containerId,
-                                    onContainerClick = onFilterByContainer,
-                                    onRename = { renameTarget = it },
-                                    onLabel = { labelTarget = it },
-                                    onDelete = { viewModel.deleteContainer(it.id) },
-                                    onDragStart = { containerId, globalPos ->
-                                        dragInfo = DragInfo(containerId, globalPos)
-                                    },
-                                    onDragUpdate = { globalPos ->
-                                        dragInfo = dragInfo?.copy(currentGlobalOffset = globalPos)
-                                    },
-                                    onDragEnd = {
-                                        val id = dragInfo!!.containerId
-                                        val nearest = computeNearestSlot(dragInfo!!.currentGlobalOffset, slotPositions)
-                                        viewModel.moveContainerToSlot(id, nearest ?: state.slotMap.size)
-                                        dragInfo = null
-                                    },
-                                    onDragCancel = { dragInfo = null },
-                                    onSlotPositioned = { flatSlotIndex, rect ->
-                                        slotPositions[flatSlotIndex] = rect
-                                    },
-                                )
+                        val across = shelfZoom.slotsAcross
+                        val slotWidth = (maxWidth - PILL_H_PAD * 2 - PILL_GAP * (across - 1)) / across
+                        // Every shelf is as wide as the longest one; zoomed in, they scroll sideways together.
+                        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+                            LazyColumn(
+                                Modifier.width(slotWidth * shown + PILL_GAP * (shown - 1) + PILL_H_PAD * 2).fillMaxHeight(),
+                                contentPadding = PaddingValues(vertical = 4.dp),
+                            ) {
+                                shelves.forEachIndexed { shelfIdx, slots ->
+                                    item(key = "row-$shelfIdx") {
+                                        GridRow(
+                                            slots = slots.take(shown),
+                                            globalSlotOffset = shelfIdx * ShelfLayout.SLOTS_PER_SHELF,
+                                            slotWidth = slotWidth,
+                                            detail = shelfZoom.detail,
+                                            rowColor = rainbowFor(shelfIdx),
+                                            draggingId = dragInfo?.containerId,
+                                            onContainerClick = onFilterByContainer,
+                                            onRename = { renameTarget = it },
+                                            onLabel = { labelTarget = it },
+                                            onDelete = { viewModel.deleteContainer(it.id) },
+                                            onDragStart = { containerId, globalPos ->
+                                                dragInfo = DragInfo(containerId, globalPos)
+                                            },
+                                            onDragUpdate = { globalPos ->
+                                                dragInfo = dragInfo?.copy(currentGlobalOffset = globalPos)
+                                            },
+                                            onDragEnd = {
+                                                val id = dragInfo!!.containerId
+                                                val nearest = computeNearestSlot(dragInfo!!.currentGlobalOffset, slotPositions)
+                                                viewModel.moveContainerToSlot(id, nearest ?: state.slotMap.size)
+                                                dragInfo = null
+                                            },
+                                            onDragCancel = { dragInfo = null },
+                                            onSlotPositioned = { flatSlotIndex, rect ->
+                                                slotPositions[flatSlotIndex] = rect
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -364,20 +375,21 @@ internal fun ContainersScreen(
             // Ghost pill: snaps to the nearest grid slot during drag.
             dragInfo?.let { drag ->
                 val nearest = computeNearestSlot(drag.currentGlobalOffset, slotPositions)
-                val snapCenter = nearest
-                    ?.let { slotPositions[it] }
-                    ?.let { r -> Offset(r.left + r.width / 2f, r.top + r.height / 2f) }
-                    ?: drag.currentGlobalOffset
+                val snapRect = nearest?.let { slotPositions[it] }
+                val snapCenter = snapRect?.center ?: drag.currentGlobalOffset
                 val localOffset = snapCenter - rootOffset
+                val density = LocalDensity.current
+                // The size of a pill at this zoom.
+                val ghostSize = with(density) { snapRect?.let { DpSize(it.width.toDp(), it.height.toDp()) } } ?: DpSize(160.dp, shelfZoom.detail.height)
                 Box(
                     Modifier
                         .offset {
                             IntOffset(
-                                (localOffset.x - 80.dp.toPx()).toInt(),
-                                (localOffset.y - (PILL_HEIGHT / 2).toPx()).toInt(),
+                                (localOffset.x - ghostSize.width.toPx() / 2).toInt(),
+                                (localOffset.y - ghostSize.height.toPx() / 2).toInt(),
                             )
                         }
-                        .size(160.dp, PILL_HEIGHT)
+                        .size(ghostSize)
                         .background(
                             MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                             RoundedCornerShape(PILL_CORNER),
@@ -436,11 +448,13 @@ internal fun ContainersScreen(
     }
 }
 
-/** One row in the pill grid. */
+/** One shelf. */
 @Composable
 private fun GridRow(
     slots: List<Container?>,
     globalSlotOffset: Int,
+    slotWidth: Dp,
+    detail: PillDetail,
     rowColor: Color,
     draggingId: ContainerId?,
     onContainerClick: (Container) -> Unit,
@@ -454,9 +468,7 @@ private fun GridRow(
     onSlotPositioned: (flatSlotIndex: Int, rect: Rect) -> Unit,
 ) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = PILL_H_PAD, vertical = ROW_GAP / 2),
+        Modifier.padding(horizontal = PILL_H_PAD, vertical = ROW_GAP / 2),
         horizontalArrangement = Arrangement.spacedBy(PILL_GAP),
     ) {
         slots.forEachIndexed { colIdx, container ->
@@ -464,6 +476,7 @@ private fun GridRow(
             if (container != null) {
                 ContainerPill(
                     container = container,
+                    detail = detail,
                     isDragging = draggingId == container.id,
                     rowColor = rowColor,
                     onClick = { onContainerClick(container) },
@@ -475,14 +488,14 @@ private fun GridRow(
                     onDragEnd = onDragEnd,
                     onDragCancel = onDragCancel,
                     onPositioned = { rect -> onSlotPositioned(flatIndex, rect) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.width(slotWidth),
                 )
             } else {
                 // Empty slot: invisible placeholder tracked for snap-to-grid.
                 Box(
                     Modifier
-                        .weight(1f)
-                        .height(PILL_HEIGHT)
+                        .width(slotWidth)
+                        .height(detail.height)
                         .onGloballyPositioned { coords ->
                             onSlotPositioned(flatIndex, coords.boundsInWindow())
                         },
@@ -492,10 +505,11 @@ private fun GridRow(
     }
 }
 
-/** Landscape pill card representing one container. */
+/** One container on a shelf, showing as much as [detail] has room for. */
 @Composable
 private fun ContainerPill(
     container: Container,
+    detail: PillDetail,
     isDragging: Boolean,
     rowColor: Color,
     onClick: () -> Unit,
@@ -509,13 +523,12 @@ private fun ContainerPill(
     onPositioned: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     var pillGlobalPos by remember { mutableStateOf(Offset.Zero) }
     var dragAccum by remember { mutableStateOf(Offset.Zero) }
 
-    Row(
+    Box(
         modifier = modifier
-            .height(PILL_HEIGHT)
+            .height(detail.height)
             .clip(RoundedCornerShape(PILL_CORNER))
             .background(rowColor.copy(alpha = if (isDragging) 0.4f else 1f))
             .clickable(onClick = onClick)
@@ -544,77 +557,157 @@ private fun ContainerPill(
                     },
                 )
             },
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.padding(start = 8.dp)) {
+        if (detail.vertical) {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                ContainerPicture(container, detail.pictureSize)
+                ContainerName(container, detail.nameSize, TextAlign.Center)
+                Text(
+                    compactCount(container),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.8f),
+                    maxLines = 1,
+                )
+            }
+            if (detail.showMenu) {
+                PillMenu(onRename, onLabel, onDelete, Modifier.align(Alignment.TopEnd))
+            }
+        } else {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.padding(start = 8.dp)) { ContainerPicture(container, detail.pictureSize) }
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    ContainerName(container, detail.nameSize, TextAlign.Start)
+                    if (detail.showKind) {
+                        Text(
+                            kindLabel(container.kind),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.75f),
+                        )
+                    }
+                    if (detail.showFill) {
+                        ContainerFill(container)
+                    } else {
+                        Text(compactCount(container), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    }
+                }
+                if (detail.showMenu) PillMenu(onRename, onLabel, onDelete)
+            }
+        }
+    }
+}
+
+/** The container's picture, which fills up as the container does, with its label's logo as a badge. */
+@Composable
+private fun ContainerPicture(
+    container: Container,
+    size: Dp,
+) {
+    Box {
+        Image(
+            painter = painterResource(containerImageRes(container.kind, container.entryCount)),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(size),
+        )
+        val logoSlug = container.label?.logo
+        if (logoSlug != null) {
             Image(
-                painter = painterResource(containerImageRes(container.kind, container.entryCount)),
+                painter = painterResource(logoDrawableRes(logoSlug)),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier
+                    .size(size * 0.45f)
+                    .align(Alignment.BottomEnd)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .padding(2.dp),
             )
-            val logoSlug = container.label?.logo
-            if (logoSlug != null) {
-                Image(
-                    painter = painterResource(logoDrawableRes(logoSlug)),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .align(Alignment.BottomEnd)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .padding(2.dp),
-                )
-            }
         }
-        Column(Modifier.weight(1f).padding(start = 8.dp)) {
-            Text(
-                container.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
+    }
+}
+
+@Composable
+private fun ContainerName(
+    container: Container,
+    size: NameSize,
+    align: TextAlign,
+) {
+    Text(
+        container.name,
+        style = when (size) {
+            NameSize.LARGE -> MaterialTheme.typography.titleMedium
+            NameSize.MEDIUM -> MaterialTheme.typography.bodyMedium
+            NameSize.SMALL -> MaterialTheme.typography.labelMedium
+            NameSize.TINY -> MaterialTheme.typography.labelSmall
+        },
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+        textAlign = align,
+        maxLines = if (size == NameSize.LARGE) 2 else 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** How full the container is: a bar and "72/100 · 72%" for a box, just the count for a stack. */
+@Composable
+private fun ContainerFill(container: Container) {
+    Column(Modifier.padding(top = 2.dp, end = 4.dp)) {
+        fillFraction(container)?.let { fraction ->
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
                 color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                kindLabel(container.kind),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.75f),
+                trackColor = Color.White.copy(alpha = 0.3f),
             )
         }
-        Box {
-            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    contentDescription = "Options",
-                    tint = Color.White.copy(alpha = 0.8f),
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("Rename") },
-                    onClick = {
-                        menuOpen = false
-                        onRename()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Label") },
-                    onClick = {
-                        menuOpen = false
-                        onLabel()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Remove") },
-                    onClick = {
-                        menuOpen = false
-                        onDelete()
-                    },
-                )
-            }
+        Text(fillText(container), style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+    }
+}
+
+/** Rename, label and remove. */
+@Composable
+private fun PillMenu(
+    onRename: () -> Unit,
+    onLabel: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box(modifier) {
+        IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = "Options",
+                tint = Color.White.copy(alpha = 0.8f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Rename") },
+                onClick = {
+                    menuOpen = false
+                    onRename()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Label") },
+                onClick = {
+                    menuOpen = false
+                    onLabel()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Remove") },
+                onClick = {
+                    menuOpen = false
+                    onDelete()
+                },
+            )
         }
     }
 }

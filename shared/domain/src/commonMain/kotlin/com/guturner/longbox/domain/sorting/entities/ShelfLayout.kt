@@ -4,11 +4,37 @@ package com.guturner.longbox.domain.sorting.entities
  * Where containers sit on the shelves, shared by the server (which stores it per account) and the
  * clients (which draw it as a grid).
  *
- * A layout is a list of slots read left to right, row by row: index `i` is slot `i`, null is an
- * empty slot. On a [Container] the slot is stored as [Container.sortOrder], which is 1-based
- * (slot index + 1); a gap between sort orders is an empty slot.
+ * A layout is a list of slots read left to right, row by row, [SLOTS_PER_SHELF] to a shelf: index
+ * `i` is slot `i`, null is an empty slot. On a [Container] the slot is stored as
+ * [Container.sortOrder], which is 1-based (slot index + 1); a gap between sort orders is an empty slot.
  */
 object ShelfLayout {
+
+    /** How many containers fit on one shelf (FEAT-34). */
+    const val SLOTS_PER_SHELF = 6
+
+    /** How many fit before FEAT-34. Layouts saved then are [widened] to [SLOTS_PER_SHELF]. */
+    const val LEGACY_SLOTS_PER_SHELF = 3
+
+    /**
+     * The 1-based slot that [legacySlot], saved when shelves held [LEGACY_SLOTS_PER_SHELF], is now:
+     * the same shelf, the same place on it. 0 or less ("not placed yet") stays as it is.
+     */
+    fun widenedSlot(legacySlot: Int): Int {
+        if (legacySlot <= 0) return legacySlot
+        val index = legacySlot - 1
+        return index / LEGACY_SLOTS_PER_SHELF * SLOTS_PER_SHELF + index % LEGACY_SLOTS_PER_SHELF + 1
+    }
+
+    /** [legacyLayout], saved when shelves held [LEGACY_SLOTS_PER_SHELF], with every container on the same shelf as before. */
+    fun <T> widened(legacyLayout: List<T?>): List<T?> {
+        val layout = MutableList<T?>(widenedSlot(legacyLayout.size).coerceAtLeast(0)) { null }
+        legacyLayout.forEachIndexed { index, id -> layout[widenedSlot(index + 1) - 1] = id }
+        return layout
+    }
+
+    /** [layout] split into shelves of [SLOTS_PER_SHELF], the last one padded with empty slots. */
+    fun <T> shelves(layout: List<T?>): List<List<T?>> = layout.chunked(SLOTS_PER_SHELF) { shelf -> shelf + List(SLOTS_PER_SHELF - shelf.size) { null } }
 
     /**
      * Works out every container's new 1-based slot when [requested] is saved.

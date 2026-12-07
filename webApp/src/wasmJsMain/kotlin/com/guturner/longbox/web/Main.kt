@@ -31,8 +31,16 @@ private external fun todayYmd(): Int
 @JsFun("() => Date.now()")
 private external fun nowMillis(): Double
 
+/**
+ * Ctrl + wheel (and a trackpad pinch, which browsers send the same way) zooms the shelves, not the
+ * page (FEAT-34). Ctrl + plus/minus still zoom the page.
+ */
+@JsFun("() => document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false })")
+private external fun keepCtrlWheelForTheApp()
+
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    keepCtrlWheelForTheApp()
     val graph = AppGraph(
         engine = Js.create(),
         // Served by the Longbox server itself: same origin, so HttpOnly SameSite=Strict cookies just work.

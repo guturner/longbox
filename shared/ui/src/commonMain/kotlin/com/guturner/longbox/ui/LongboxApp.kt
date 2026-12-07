@@ -159,6 +159,7 @@ private fun SignedInApp(
     var showManualEntry by remember { mutableStateOf(false) }
     var activeContainer by remember { mutableStateOf<Container?>(null) }
     val coverSize by graph.coverSize.collectAsStateWithLifecycle()
+    val shelfZoom by graph.shelfZoom.collectAsStateWithLifecycle()
 
     // The whole collection, filtered to [filter] (a creator's or a story arc's comics), not one container's.
     val showInLibrary: (ComicBookCollectionQueryFilter) -> Unit = { filter ->
@@ -178,6 +179,8 @@ private fun SignedInApp(
                 },
                 coverSize = coverSize,
                 onCoverSizeChange = graph::setCoverSize,
+                shelfZoom = shelfZoom,
+                onShelfZoomChange = graph::setShelfZoom,
                 onBrowseAll = {
                     activeContainer = null
                     comicBookCollectionViewModel.clearFilters()
@@ -326,6 +329,14 @@ private fun HelpScreen(
                     "Container types",
                     "Stack — comics on the shelf, no size limit.\nShort box — up to 100 comics.\nLong box — up to 250 comics.\n\n" +
                         "Tap a container on the home screen to browse its contents.",
+                )
+            }
+            item {
+                HelpSection(
+                    "Shelves",
+                    "Each shelf holds up to 6 containers. Pinch, or hold Ctrl (⌘ on a Mac) and turn the mouse wheel, to zoom: " +
+                        "zoom out to see up to 6 across, zoom in to see how full each box is.\n\n" +
+                        "Long-press a container and drag it to move it. Zoom out to reach a shelf's last slots.",
                 )
             }
             item {
