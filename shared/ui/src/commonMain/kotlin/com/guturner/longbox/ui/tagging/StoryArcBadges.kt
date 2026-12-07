@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -20,8 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
@@ -33,33 +36,46 @@ internal fun storyArcColor(color: UserStoryArcColor?): Color = color?.let { Long
 
 private val NO_ARC_COLOR = Color(0xFFB0B4C0)
 
-/** Most dots on a cover before the rest are summed up as "…" (FEAT-33). */
-internal const val MAX_ARC_DOTS = 5
+/** Most arcs named on a cover before the rest are summed up as "+N more" (FIX-75; was 5 dots in FEAT-33). */
+internal const val MAX_ARC_BADGES = 3
 
-/** The arcs shown as dots, and whether more were left out. */
-internal fun dotsFor(arcs: List<UserStoryArc>): Pair<List<UserStoryArc>, Boolean> = arcs.take(MAX_ARC_DOTS) to (arcs.size > MAX_ARC_DOTS)
+/** The arcs named on a cover, and how many more were left out. */
+internal fun badgesFor(arcs: List<UserStoryArc>): Pair<List<UserStoryArc>, Int> = arcs.take(MAX_ARC_BADGES) to (arcs.size - MAX_ARC_BADGES).coerceAtLeast(0)
 
 /**
- * A dot per arc on the user's list that the comic is in, along the bottom of its cover (FEAT-33),
- * on a dark backing so every colour shows on every cover.
+ * The arcs on the user's list that the comic is in, along the bottom of its cover: each one's colour and
+ * name (FIX-75), a long name cut short with "…" at the cover's edge. On a dark backing so every colour and
+ * name shows on every cover.
  */
 @Composable
-internal fun StoryArcDots(
+internal fun StoryArcBadges(
     arcs: List<UserStoryArc>,
     modifier: Modifier = Modifier,
 ) {
     if (arcs.isEmpty()) return
-    val (shown, more) = dotsFor(arcs)
-    Row(
+    val (shown, more) = badgesFor(arcs)
+    Column(
         modifier
             .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 4.dp, vertical = 3.dp)
-            .semantics { contentDescription = "In " + arcs.joinToString { it.name } },
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 5.dp, vertical = 3.dp)
+            .clearAndSetSemantics { contentDescription = "In " + arcs.joinToString { it.name } },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        shown.forEach { arc -> ArcDot(arc.color, 8.dp) }
-        if (more) Text("…", style = MaterialTheme.typography.labelSmall, color = Color.White)
+        shown.forEach { arc ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                ArcDot(arc.color, 8.dp)
+                Text(
+                    arc.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // Shrinks to the room left on the cover, so a long name ends in "…" rather than spilling over.
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+        }
+        if (more > 0) Text("+$more more", style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
     }
 }
 

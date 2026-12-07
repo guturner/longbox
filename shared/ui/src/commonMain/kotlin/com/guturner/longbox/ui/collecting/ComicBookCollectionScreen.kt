@@ -85,7 +85,7 @@ import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.components.relativeTime
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
 import com.guturner.longbox.ui.sorting.fillLabelColorOnSurface
-import com.guturner.longbox.ui.tagging.StoryArcDots
+import com.guturner.longbox.ui.tagging.StoryArcBadges
 import com.guturner.longbox.ui.tagging.UserStoryArcSheet
 
 /**
@@ -525,7 +525,7 @@ private fun ComicBookCollectionTile(
                     entry.state == ComicBookCollectionEntryLifecycleState.PENDING -> PendingCover("Still Processing\n${entry.scannedBarcode}", colorKey)
                     else -> PendingCover("Still Processing\n${entry.scannedBarcode}", colorKey, spinning = false)
                 }
-                StoryArcDots(arcs, Modifier.align(Alignment.BottomStart).padding(4.dp))
+                StoryArcBadges(arcs, Modifier.align(Alignment.BottomStart).padding(4.dp))
             }
             onDismiss?.let { dismiss ->
                 TextButton(onClick = dismiss, modifier = Modifier.padding(top = 2.dp)) { Text("Remove") }

@@ -407,7 +407,7 @@ private fun HelpScreen(
                     "On Show All Comics, Menu → Story Arcs lists your arcs, the same on every device. Tap + to add one of Metron's story arcs " +
                         "or events, or make your own with a name, description, image and colour. Tap an arc to see its comics.\n\n" +
                         "To add comics to an arc by hand, tap Arcs next to a copy on its comic page, or long-press comics to select " +
-                        "them and tap Tag. Arcs show as coloured dots on the covers; up to 5, then \"…\".",
+                        "them and tap Tag. Arcs show on the covers by colour and name; up to 3, then \"+N more\".",
                 )
             }
             item {
