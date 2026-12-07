@@ -65,6 +65,8 @@ internal fun PullListScreen(
     onGoHome: () -> Unit,
     coverSize: CoverSize,
     onCoverSizeChange: (CoverSize) -> Unit,
+    /** Opens a comic's detail page (FEAT-34); long-press still opens the exclude menu. */
+    onOpenComic: (ComicBookId) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val builderState by builderViewModel.state.collectAsStateWithLifecycle()
@@ -207,7 +209,8 @@ internal fun PullListScreen(
                                         .combinedClickable(
                                             onLongClickLabel = "Exclude from pull list",
                                             onLongClick = { menuComicId = comic.id },
-                                            onClick = {},
+                                            onClickLabel = "Open details",
+                                            onClick = { onOpenComic(comic.id) },
                                         )
                                         .alpha(if (skipped) 0.4f else 1f)
                                         .padding(horizontal = 12.dp, vertical = 6.dp),

@@ -13,6 +13,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.guturner.longbox.ui.collecting.ComicDetailOrigin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -151,5 +152,18 @@ class LongboxNavigatorTest {
 
         // Then
         assertEquals<Pair<String?, String?>>("LibraryRoute" to "ContainersRoute", screens())
+    }
+
+    @Test
+    fun testBackFromAComicOpenedOnThePullListReturnsThere() = runComposeUiTest {
+        // Given: a comic opened from the pull list (FEAT-34)
+        openApp()
+        open(PullListRoute, ComicRoute(1, ComicDetailOrigin.PULL_LIST.name))
+
+        // When
+        runOnIdle { navigator.back() }
+
+        // Then
+        assertEquals<Pair<String?, String?>>("PullListRoute" to "ContainersRoute", screens())
     }
 }
