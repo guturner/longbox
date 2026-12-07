@@ -1,10 +1,8 @@
 package com.guturner.longbox.ui.collecting
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,11 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
@@ -193,32 +188,7 @@ private fun CoversRow(comic: ComicBook) {
         }
     }
 
-    enlarged?.let { cover ->
-        Dialog(
-            onDismissRequest = { enlarged = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.95f))
-                    .clickable { enlarged = null },
-                contentAlignment = Alignment.Center,
-            ) {
-                CoverImage(
-                    cover.imageUrl,
-                    contentDescription = cover.name,
-                    modifier = Modifier.fillMaxWidth().padding(32.dp),
-                )
-                Text(
-                    "Tap to close",
-                    color = Color.White.copy(alpha = 0.5f),
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
-                )
-            }
-        }
-    }
+    enlarged?.let { cover -> CoverViewer(cover, onClose = { enlarged = null }) }
 }
 
 @Composable
