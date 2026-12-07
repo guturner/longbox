@@ -74,7 +74,7 @@ fun MoveToContainerSheet(
                 )
                 list.forEach { container ->
                     val isCurrent = container.id == currentContainerId
-                    val capacity = containerCapacity(container.kind)
+                    val capacity = container.kind.capacity
                     val isFull = capacity != null && container.entryCount >= capacity
                     val fill = capacity?.let { (container.entryCount.toFloat() / it).coerceIn(0f, 1f) }
                     ContainerPickerRow(
@@ -179,11 +179,4 @@ private fun ContainerPickerRow(
         }
     }
     HorizontalDivider()
-}
-
-/** Maximum comic capacity; null = unlimited (STACK). */
-private fun containerCapacity(kind: ContainerKind) = when (kind) {
-    ContainerKind.STACK -> null
-    ContainerKind.SHORT_BOX -> 100
-    ContainerKind.LONG_BOX -> 250
 }

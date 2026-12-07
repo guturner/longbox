@@ -67,7 +67,6 @@ import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
-import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
@@ -693,11 +692,7 @@ private fun MultiMoveDialog(
             } else {
                 LazyColumn(Modifier.height(300.dp)) {
                     items(containers) { container ->
-                        val capacity = when (container.kind) {
-                            ContainerKind.STACK -> null
-                            ContainerKind.SHORT_BOX -> 100
-                            ContainerKind.LONG_BOX -> 250
-                        }
+                        val capacity = container.kind.capacity
                         val isFull = capacity != null && container.entryCount >= capacity
                         Row(
                             Modifier

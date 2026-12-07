@@ -31,6 +31,7 @@ import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.ui.components.CoverSize
+import com.guturner.longbox.ui.sorting.ShelfZoom
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +68,9 @@ class AppGraph(
     private val themeModeState = MutableStateFlow(ThemeMode.SYSTEM)
     internal val themeMode: StateFlow<ThemeMode> = themeModeState.asStateFlow()
 
+    private val shelfZoomState = MutableStateFlow(ShelfZoom.DEFAULT)
+    internal val shelfZoom: StateFlow<ShelfZoom> = shelfZoomState.asStateFlow()
+
     init {
         AppLogger.nowMillis = nowMillis
         appScope.launch {
@@ -76,12 +80,20 @@ class AppGraph(
             localStore.read(LocalStoreKeys.THEME_MODE)
                 ?.let { name -> ThemeMode.entries.find { it.name == name } }
                 ?.let { themeModeState.value = it }
+            localStore.read(LocalStoreKeys.SHELF_ZOOM)
+                ?.let { name -> ShelfZoom.entries.find { it.name == name } }
+                ?.let { shelfZoomState.value = it }
         }
     }
 
     internal fun setCoverSize(size: CoverSize) {
         coverSizeState.value = size
         appScope.launch { localStore.write(LocalStoreKeys.COVER_SIZE, size.name) }
+    }
+
+    internal fun setShelfZoom(zoom: ShelfZoom) {
+        shelfZoomState.value = zoom
+        appScope.launch { localStore.write(LocalStoreKeys.SHELF_ZOOM, zoom.name) }
     }
 
     internal fun setThemeMode(mode: ThemeMode) {

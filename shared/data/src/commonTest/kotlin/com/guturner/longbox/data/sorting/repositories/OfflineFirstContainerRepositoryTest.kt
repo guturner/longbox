@@ -352,6 +352,74 @@ class OfflineFirstContainerRepositoryTest {
     }
 
     @Test
+    fun testShelvesCachedWhenTheyHeldThreeKeepTheirShelves() = runTest {
+        // Given: cached when shelves held 3, so c (slot 4) was first on shelf 2
+        val store = InMemoryKeyValueStore()
+        val cached = listOf(
+            container("a", sortOrder = 1, createdAt = 1),
+            container("b", sortOrder = 2, createdAt = 2),
+            container("c", sortOrder = 4, createdAt = 3),
+        )
+        store.write(LocalStoreKeys.LEGACY_CONTAINERS, json.encodeToString(CachedContainers.serializer(), CachedContainers(cached, 0)))
+
+        // When: the app starts, still away from home
+        online = false
+        val repo = newRepo(store)
+
+        // Then: c is still first on shelf 2, which now starts at slot 7
+        assertEquals(listOf("a", "b", null, null, null, null, "c"), repo.slots())
+        assertNull(store.read(LocalStoreKeys.LEGACY_CONTAINERS))
+    }
+
+    @Test
+    fun testAMoveNotYetSavedWhenShelvesHeldThreeIsSavedOnItsShelf() = runTest {
+        // Given: a moved to shelf 2 while offline, before shelves held 6
+        val store = InMemoryKeyValueStore()
+        val pending = PendingShelfLayout(listOf("b", null, null, "a"))
+        store.write(LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT, json.encodeToString(PendingShelfLayout.serializer(), pending))
+        val repo = newRepo(store)
+
+        // When
+        repo.refreshContainers()
+
+        // Then
+        assertEquals(listOf(UpdateContainerLayoutRequest(listOf("b", null, null, null, null, null, "a"), onlyIfUnarranged = false)), layoutRequests)
+        assertNull(store.read(LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT))
+    }
+
+    @Test
+    fun testALayoutFromBeforeSyncingKeepsItsShelves() = runTest {
+        // Given
+        val store = InMemoryKeyValueStore()
+        store.write(LocalStoreKeys.LEGACY_SLOT_MAP, """["b",null,null,"a"]""")
+        val repo = newRepo(store)
+
+        // When
+        repo.refreshContainers()
+
+        // Then
+        assertEquals(listOf(UpdateContainerLayoutRequest(listOf("b", null, null, null, null, null, "a"), onlyIfUnarranged = true)), layoutRequests)
+    }
+
+    @Test
+    fun testAnUnreadableCacheFromWhenShelvesHeldThreeIsDiscarded() = runTest {
+        // Given
+        val store = InMemoryKeyValueStore()
+        store.write(LocalStoreKeys.LEGACY_CONTAINERS, "not a cache")
+        store.write(LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT, "not a layout")
+        val repo = newRepo(store)
+
+        // When
+        repo.refreshContainers()
+
+        // Then
+        assertTrue(layoutRequests.isEmpty())
+        assertEquals(listOf("a", "b"), repo.slots())
+        assertNull(store.read(LocalStoreKeys.LEGACY_CONTAINERS))
+        assertNull(store.read(LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT))
+    }
+
+    @Test
     fun testAnUnreadableLayoutFromBeforeSyncingIsDiscarded() = runTest {
         // Given
         val store = InMemoryKeyValueStore()

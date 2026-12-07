@@ -1,8 +1,10 @@
 package com.guturner.longbox.domain.sorting.entities
 
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ShelfLayoutTest {
@@ -100,5 +102,65 @@ class ShelfLayoutTest {
     fun testIsInCreationOrderIgnoresGapsFromDeletes() {
         assertTrue(ShelfLayout.isInCreationOrder(listOf("a" to 1, "b" to 3, "c" to 4)))
         assertFalse(ShelfLayout.isInCreationOrder(listOf("a" to 2, "b" to 1)))
+    }
+
+    @Test
+    fun testWidenedSlotKeepsEachContainerOnItsShelfInItsPlace() {
+        // Given: shelves held 3, so slots 1-3 were shelf 1, 4-6 shelf 2 and 7-9 shelf 3
+        val legacy = (1..9).toList()
+
+        // When
+        val widened = legacy.map(ShelfLayout::widenedSlot)
+
+        // Then: shelf 1 is still slots 1-3, shelf 2 now starts at slot 7 and shelf 3 at slot 13
+        assertEquals(listOf(1, 2, 3, 7, 8, 9, 13, 14, 15), widened)
+    }
+
+    @Test
+    fun testWidenedSlotLeavesUnplacedContainersUnplaced() {
+        // Then
+        assertEquals(0, ShelfLayout.widenedSlot(0))
+        assertEquals(-1, ShelfLayout.widenedSlot(-1))
+    }
+
+    @Test
+    fun testWidenedLayoutKeepsShelvesAndGaps() {
+        // Given: a, b on shelf 1; c in the middle of shelf 2
+        val legacy = listOf("a", "b", null, null, "c")
+
+        // When
+        val widened = ShelfLayout.widened(legacy)
+
+        // Then
+        assertEquals(listOf("a", "b", null, null, null, null, null, "c"), widened)
+    }
+
+    @Test
+    fun testWidenedLayoutOfNothingIsEmpty() {
+        // Then
+        assertEquals(emptyList<String?>(), ShelfLayout.widened(emptyList<String?>()))
+    }
+
+    @Test
+    fun testShelvesHoldSixSlotsEach() {
+        // Given
+        val layout = listOf("a", null, "b", null, null, null, "c")
+
+        // When
+        val shelves = ShelfLayout.shelves(layout)
+
+        // Then: the last shelf is padded with empty slots
+        assertEquals(
+            listOf(listOf("a", null, "b", null, null, null), listOf<String?>("c", null, null, null, null, null)),
+            shelves,
+        )
+    }
+
+    @Test
+    fun testCapacityOfEachKind() {
+        // Then
+        assertNull(ContainerKind.STACK.capacity)
+        assertEquals(100, ContainerKind.SHORT_BOX.capacity)
+        assertEquals(250, ContainerKind.LONG_BOX.capacity)
     }
 }

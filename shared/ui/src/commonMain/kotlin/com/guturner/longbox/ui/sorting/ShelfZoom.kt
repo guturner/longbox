@@ -1,0 +1,213 @@
+package com.guturner.longbox.ui.sorting
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.ShelfLayout
+
+/**
+ * How close the shelves are (FEAT-34): how many containers fit across the screen, and so how much
+ * each one shows. Pinch, or Ctrl/⌘ + mouse wheel, to change it; each device keeps its own.
+ */
+enum class ShelfZoom(
+    val slotsAcross: Int,
+    val detail: PillDetail,
+) {
+    DETAILED(
+        slotsAcross = 2,
+        detail = PillDetail(
+            vertical = false,
+            nameSize = NameSize.LARGE,
+            showKind = true,
+            showFill = true,
+            showMenu = true,
+            height = 132.dp,
+            pictureSize = 72.dp,
+        ),
+    ),
+    STANDARD(
+        slotsAcross = 3,
+        detail = PillDetail(
+            vertical = false,
+            nameSize = NameSize.MEDIUM,
+            showKind = true,
+            showFill = true,
+            showMenu = true,
+            height = 84.dp,
+            pictureSize = 40.dp,
+        ),
+    ),
+    COMPACT(
+        slotsAcross = 4,
+        detail = PillDetail(
+            vertical = true,
+            nameSize = NameSize.SMALL,
+            showKind = false,
+            showFill = false,
+            showMenu = true,
+            height = 96.dp,
+            pictureSize = 40.dp,
+        ),
+    ),
+    DENSE(
+        slotsAcross = 5,
+        detail = PillDetail(
+            vertical = true,
+            nameSize = NameSize.TINY,
+            showKind = false,
+            showFill = false,
+            showMenu = false,
+            height = 84.dp,
+            pictureSize = 36.dp,
+        ),
+    ),
+    OVERVIEW(
+        slotsAcross = 6,
+        detail = PillDetail(
+            vertical = true,
+            nameSize = NameSize.TINY,
+            showKind = false,
+            showFill = false,
+            showMenu = false,
+            height = 76.dp,
+            pictureSize = 32.dp,
+        ),
+    ),
+    ;
+
+    /** One step closer: fewer containers across, each showing more. */
+    val zoomedIn: ShelfZoom get() = entries.getOrElse(ordinal - 1) { this }
+
+    /** One step further away: more containers across, each showing less. */
+    val zoomedOut: ShelfZoom get() = entries.getOrElse(ordinal + 1) { this }
+
+    companion object {
+        /** Three across, as the shelf was before it could zoom. */
+        val DEFAULT = STANDARD
+    }
+}
+
+/** What a container pill shows at one [ShelfZoom]. The comic count shows at every zoom. */
+data class PillDetail(
+    /** Picture above the name (narrow pills) rather than beside it. */
+    val vertical: Boolean,
+    val nameSize: NameSize,
+    val showKind: Boolean,
+    /** A fill bar with "72/100 · 72%"; otherwise just the count. */
+    val showFill: Boolean,
+    /** The ⋮ menu (rename, label, remove); too small to tap when zoomed far out. */
+    val showMenu: Boolean,
+    val height: Dp,
+    val pictureSize: Dp,
+)
+
+enum class NameSize {
+    LARGE,
+    MEDIUM,
+    SMALL,
+    TINY,
+}
+
+/** How full [container] is, from 0 to 1, or null for a stack, which has no limit. */
+internal fun fillFraction(container: Container): Float? = container.kind.capacity?.let { (container.entryCount.toFloat() / it).coerceIn(0f, 1f) }
+
+/** The count with the fill level: "72/100 · 72%", or "18 comics" for a stack. */
+internal fun fillText(container: Container): String {
+    val capacity = container.kind.capacity ?: return if (container.entryCount == 1) "1 comic" else "${container.entryCount} comics"
+    return "${container.entryCount}/$capacity · ${container.entryCount * 100 / capacity}%"
+}
+
+/** The count where there's little room: "72/100", or "18" for a stack. */
+internal fun compactCount(container: Container): String = container.kind.capacity?.let { "${container.entryCount}/$it" } ?: "${container.entryCount}"
+
+/**
+ * How many slots every shelf shows: as many as fit across at [zoom], or more if any shelf holds a
+ * container further along, in which case the shelves scroll sideways together.
+ */
+internal fun slotsShown(
+    shelves: List<List<Any?>>,
+    zoom: ShelfZoom,
+): Int {
+    val furthest = shelves.maxOfOrNull { shelf -> shelf.indexOfLast { it != null } + 1 } ?: 0
+    return maxOf(zoom.slotsAcross, furthest).coerceAtMost(ShelfLayout.SLOTS_PER_SHELF)
+}
+
+enum class ZoomStep {
+    IN,
+    OUT,
+}
+
+/** Turns pinches and Ctrl + wheel turns into one zoom step at a time. */
+internal class ShelfZoomStepper {
+    private var pinched = 1f
+    private var lastWheelStepMillis: Long? = null
+
+    /** Fingers moved apart by [zoom] (above 1) or together (below 1) since the last event. */
+    fun pinch(zoom: Float): ZoomStep? {
+        pinched *= zoom
+        val step = when {
+            pinched >= PINCH_PER_STEP -> ZoomStep.IN
+            pinched <= 1 / PINCH_PER_STEP -> ZoomStep.OUT
+            else -> null
+        }
+        if (step != null) pinched = 1f
+        return step
+    }
+
+    fun endPinch() {
+        pinched = 1f
+    }
+
+    /**
+     * The wheel turned by [deltaY] (negative is away from you, which zooms in, as in maps). A wheel
+     * or trackpad sends many events per turn, so only one step is taken per [WHEEL_STEP_MILLIS].
+     */
+    fun wheel(
+        deltaY: Float,
+        atMillis: Long,
+    ): ZoomStep? {
+        if (deltaY == 0f) return null
+        val last = lastWheelStepMillis
+        if (last != null && atMillis - last < WHEEL_STEP_MILLIS) return null
+        lastWheelStepMillis = atMillis
+        return if (deltaY < 0) ZoomStep.IN else ZoomStep.OUT
+    }
+
+    companion object {
+        /** How far apart fingers must spread (or close) for one step. */
+        const val PINCH_PER_STEP = 1.25f
+        const val WHEEL_STEP_MILLIS = 150L
+    }
+}
+
+/**
+ * Zooms on a two-finger pinch or Ctrl/⌘ + wheel. One finger and a plain wheel still scroll, and a
+ * long press still drags a container: only those two gestures are taken from the shelves.
+ */
+internal fun Modifier.shelfZoomGestures(onZoom: (ZoomStep) -> Unit): Modifier = pointerInput(Unit) {
+    val stepper = ShelfZoomStepper()
+    awaitEachGesture {
+        do {
+            // Initial pass: seen before the shelves' own scrolling, so it can be taken from them.
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val modifiers = event.keyboardModifiers
+            if (event.type == PointerEventType.Scroll && (modifiers.isCtrlPressed || modifiers.isMetaPressed)) {
+                val change = event.changes.first()
+                stepper.wheel(event.changes.sumOf { it.scrollDelta.y.toDouble() }.toFloat(), change.uptimeMillis)?.let(onZoom)
+                event.changes.forEach { it.consume() }
+            } else if (event.changes.count { it.pressed } >= 2) {
+                stepper.pinch(event.calculateZoom())?.let(onZoom)
+                event.changes.forEach { it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+        stepper.endPinch()
+    }
+}

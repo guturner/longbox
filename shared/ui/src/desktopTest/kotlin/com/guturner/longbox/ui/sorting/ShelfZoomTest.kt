@@ -1,0 +1,175 @@
+package com.guturner.longbox.ui.sorting
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.Container
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class ShelfZoomTest {
+
+    private fun container(
+        kind: ContainerKind,
+        count: Int,
+    ) = Container(ContainerId("c"), "Long Box 1", kind, count, createdAtEpochMillis = 0)
+
+    @Test
+    fun testZoomRangesFromTwoToSixAcross() {
+        // Then
+        assertEquals(listOf(2, 3, 4, 5, 6), ShelfZoom.entries.map { it.slotsAcross })
+        assertEquals(3, ShelfZoom.DEFAULT.slotsAcross)
+    }
+
+    @Test
+    fun testZoomingStepsOneLevelAtATime() {
+        // Then
+        assertEquals(ShelfZoom.DETAILED, ShelfZoom.STANDARD.zoomedIn)
+        assertEquals(ShelfZoom.COMPACT, ShelfZoom.STANDARD.zoomedOut)
+    }
+
+    @Test
+    fun testZoomingStopsAtEitherEnd() {
+        // Then
+        assertEquals(ShelfZoom.DETAILED, ShelfZoom.DETAILED.zoomedIn)
+        assertEquals(ShelfZoom.OVERVIEW, ShelfZoom.OVERVIEW.zoomedOut)
+    }
+
+    @Test
+    fun testZoomingInShowsMore() {
+        // Then: the fill bar and kind only up close, the menu while there's room to tap it
+        assertEquals(listOf(true, true, false, false, false), ShelfZoom.entries.map { it.detail.showFill })
+        assertEquals(listOf(true, true, false, false, false), ShelfZoom.entries.map { it.detail.showKind })
+        assertEquals(listOf(true, true, true, false, false), ShelfZoom.entries.map { it.detail.showMenu })
+        assertEquals(listOf(false, false, true, true, true), ShelfZoom.entries.map { it.detail.vertical })
+    }
+
+    @Test
+    fun testFillTextForABox() {
+        // Then
+        assertEquals("72/100 · 72%", fillText(container(ContainerKind.SHORT_BOX, 72)))
+        assertEquals("50/250 · 20%", fillText(container(ContainerKind.LONG_BOX, 50)))
+    }
+
+    @Test
+    fun testFillTextForAStackIsJustTheCount() {
+        // Then
+        assertEquals("18 comics", fillText(container(ContainerKind.STACK, 18)))
+        assertEquals("1 comic", fillText(container(ContainerKind.STACK, 1)))
+    }
+
+    @Test
+    fun testCompactCount() {
+        // Then
+        assertEquals("72/100", compactCount(container(ContainerKind.SHORT_BOX, 72)))
+        assertEquals("18", compactCount(container(ContainerKind.STACK, 18)))
+    }
+
+    @Test
+    fun testFillFraction() {
+        // Then
+        assertEquals(0.5f, fillFraction(container(ContainerKind.SHORT_BOX, 50)))
+        assertEquals(1f, fillFraction(container(ContainerKind.SHORT_BOX, 130)))
+        assertNull(fillFraction(container(ContainerKind.STACK, 18)))
+    }
+
+    @Test
+    fun testShelvesShowAsManySlotsAsFitAcross() {
+        // Given
+        val shelves = listOf(listOf<Any?>("a", "b", "c", null, null, null))
+
+        // Then
+        assertEquals(3, slotsShown(shelves, ShelfZoom.STANDARD))
+        assertEquals(6, slotsShown(shelves, ShelfZoom.OVERVIEW))
+    }
+
+    @Test
+    fun testShelvesWidenToTheFurthestContainer() {
+        // Given: a container in slot 5 of the second shelf
+        val shelves = listOf(listOf<Any?>("a", null, null, null, null, null), listOf<Any?>(null, null, null, null, "e", null))
+
+        // Then: zoomed in, every shelf shows 5 slots and they scroll sideways
+        assertEquals(5, slotsShown(shelves, ShelfZoom.DETAILED))
+    }
+
+    @Test
+    fun testEmptyShelvesShowAsManySlotsAsFitAcross() {
+        // Then
+        assertEquals(4, slotsShown(emptyList(), ShelfZoom.COMPACT))
+    }
+
+    @Test
+    fun testPinchingApartZoomsIn() {
+        // Given
+        val stepper = ShelfZoomStepper()
+
+        // When: fingers spread a little at a time
+        val steps = listOf(1.1f, 1.1f, 1.1f).map { stepper.pinch(it) }
+
+        // Then: one step once they've spread far enough, then it starts counting again
+        assertEquals(listOf(null, null, ZoomStep.IN), steps)
+        assertNull(stepper.pinch(1.1f))
+    }
+
+    @Test
+    fun testPinchingTogetherZoomsOut() {
+        // Given
+        val stepper = ShelfZoomStepper()
+
+        // Then
+        assertEquals(ZoomStep.OUT, stepper.pinch(0.75f))
+    }
+
+    @Test
+    fun testANewPinchStartsCountingAgain() {
+        // Given
+        val stepper = ShelfZoomStepper()
+        stepper.pinch(1.2f)
+
+        // When
+        stepper.endPinch()
+
+        // Then
+        assertNull(stepper.pinch(1.1f))
+    }
+
+    @Test
+    fun testWheelAwayZoomsInAndTowardsZoomsOut() {
+        // Then
+        assertEquals(ZoomStep.IN, ShelfZoomStepper().wheel(-1f, atMillis = 0))
+        assertEquals(ZoomStep.OUT, ShelfZoomStepper().wheel(1f, atMillis = 0))
+        assertNull(ShelfZoomStepper().wheel(0f, atMillis = 0))
+    }
+
+    @Test
+    fun testOneWheelTurnIsOneStep() {
+        // Given: a wheel or trackpad sends a burst of events for one turn
+        val stepper = ShelfZoomStepper()
+
+        // When
+        val steps = listOf(0L, 16L, 32L, 200L).map { stepper.wheel(-1f, atMillis = it) }
+
+        // Then
+        assertEquals(listOf(ZoomStep.IN, null, null, ZoomStep.IN), steps)
+    }
+
+    @Test
+    fun testDroppingSkipsSlotsScrolledOutOfSight() {
+        // Given: slot 3 is scrolled off to the right, so its rectangle is empty at the edge
+        val slots = mapOf(0 to Rect(0f, 0f, 100f, 80f), 1 to Rect(110f, 0f, 210f, 80f), 3 to Rect(300f, 0f, 300f, 80f))
+
+        // When: dropped right at the edge
+        val nearest = computeNearestSlot(Offset(299f, 40f), slots)
+
+        // Then
+        assertEquals(1, nearest)
+    }
+
+    @Test
+    fun testDroppingWithNoSlotOnScreen() {
+        // Then
+        assertNull(computeNearestSlot(Offset(10f, 10f), emptyMap()))
+    }
+}
