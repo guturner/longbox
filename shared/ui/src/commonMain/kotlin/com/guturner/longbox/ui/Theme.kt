@@ -81,6 +81,16 @@ val LongboxRainbow: List<Color> = listOf(
     Color(0xFFF04FA6), // Neon Pink
 )
 
+/**
+ * A box's fill label once it's filling up (80%+, amber) or nearly full (95%+, red) (FIX-72).
+ * The OnDark pair reads on dark surfaces and on the dark chip behind a pill's label; the OnLight
+ * pair is darker, to read on light surfaces.
+ */
+val FillingUpOnDark = Color(0xFFFFC233)
+val NearlyFullOnDark = Color(0xFFFF6E6C)
+val FillingUpOnLight = Color(0xFFB45F00)
+val NearlyFullOnLight = Color(0xFFC62828)
+
 /** Pick a stable rainbow color for any integer key (series id, index, etc.). */
 fun rainbowFor(key: Int): Color = LongboxRainbow[((key % 7) + 7) % 7]
 

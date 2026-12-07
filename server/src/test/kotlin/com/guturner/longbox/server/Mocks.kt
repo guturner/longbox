@@ -31,6 +31,7 @@ import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
+import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
 import com.guturner.longbox.server.collecting.persistence.QueuedScan
 import com.guturner.longbox.server.pulling.persistence.PullListStore
 import com.guturner.longbox.server.session.entities.AppUser
@@ -197,6 +198,9 @@ class MockContainerStore : ContainerStore {
 
     /** (userId, entryId, containerId) for every moveEntry call, including ones that find nothing. */
     val moves = mutableListOf<Triple<UUID, UUID, UUID>>()
+
+    /** (userId, entryId) for every moveEntryToOverflow call. */
+    val overflows = mutableListOf<Pair<UUID, UUID>>()
     val reorders = mutableListOf<List<UUID>>()
 
     /** The slots of every updateLayout call that reached the store. */
@@ -219,6 +223,16 @@ class MockContainerStore : ContainerStore {
         containers[id] = container
         owners[id] = userId
         return container
+    }
+
+    /** Files [count] comics in [container], e.g. to fill a box to its limit. */
+    fun givenEntriesIn(
+        container: Container,
+        count: Int,
+    ) = repeat(count) {
+        val id = UUID.randomUUID()
+        entries[id] = Fixtures.comicBookCollectionEntry(id, state = ComicBookCollectionEntryLifecycleState.IN_BOX)
+            .copy(containerId = container.id, containerName = container.name)
     }
 
     override suspend fun list(userId: UUID): List<Container> = containers.filterKeys { owners[it] == userId }.values.toList()
@@ -296,10 +310,33 @@ class MockContainerStore : ContainerStore {
         userId: UUID,
         entryId: UUID,
         containerId: UUID,
-    ): ComicBookCollectionEntry? {
+    ): EntryMoveResult {
         moves += Triple(userId, entryId, containerId)
-        val container = find(userId, containerId) ?: return null
+        val container = find(userId, containerId) ?: return EntryMoveResult.NotFound
+        val capacity = container.kind.capacity
+        if (capacity != null && entries.count { (id, e) -> id != entryId && e.containerId == container.id } >= capacity) {
+            return EntryMoveResult.ContainerFull(container.name, capacity)
+        }
+        val entry = entryOrNull(entryId) ?: return EntryMoveResult.NotFound
+        return EntryMoveResult.Moved(file(entryId, entry, container))
+    }
+
+    override suspend fun moveEntryToOverflow(
+        userId: UUID,
+        entryId: UUID,
+    ): ComicBookCollectionEntry? {
+        overflows += userId to entryId
         val entry = entryOrNull(entryId) ?: return null
+        val overflow = list(userId).firstOrNull { it.kind == ContainerKind.LONG_BOX && it.name == "Overflow" }
+            ?: givenContainer(userId, "Overflow", ContainerKind.LONG_BOX)
+        return file(entryId, entry, overflow)
+    }
+
+    private fun file(
+        entryId: UUID,
+        entry: ComicBookCollectionEntry,
+        container: Container,
+    ): ComicBookCollectionEntry {
         val state = when {
             entry.state.isAwaitingLookup() -> entry.state
             container.kind == ContainerKind.STACK -> ComicBookCollectionEntryLifecycleState.IN_STACK

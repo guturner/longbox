@@ -61,6 +61,19 @@ object Fixtures {
         containerId = containerId,
     )
 
+    /** [count] resolved comics filed in [containerId], each with its own barcode, so a box can be filled. */
+    fun entriesIn(
+        containerId: ContainerId,
+        count: Int,
+    ) = (1..count).map { n ->
+        comicBookCollectionEntry(
+            ComicBookCollectionEntryId("${containerId.value}-$n"),
+            state = ComicBookCollectionEntryLifecycleState.IN_BOX,
+            scannedBarcode = "filler-$n",
+            containerId = containerId,
+        )
+    }
+
     fun container(
         id: String,
         kind: ContainerKind = ContainerKind.STACK,

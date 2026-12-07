@@ -18,6 +18,7 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
@@ -67,7 +68,15 @@ class ComicBookCollectionViewModelTest {
         removeComicBookFromCollectionUseCase = RemoveComicBookFromCollectionUseCase(comicBookCollectionRepository),
         syncRepository = syncRepository,
         containerRepository = containerRepository,
+        checkContainerRoomUseCase = containerRepository?.let { CheckContainerRoomUseCase(comicBookCollectionRepository, it) },
     )
+
+    /** Makes [C1] a short box (150 comics) holding [count] comics. */
+    private fun givenC1IsAShortBoxHolding(count: Int) {
+        containerRepository.containers.value = listOf(Fixtures.container(C1.value, kind = ContainerKind.SHORT_BOX, name = "Short Box 1", entryCount = count))
+        comicBookCollectionRepository.entries.value = Fixtures.entriesIn(C1, count) +
+            listOf(E1, E2).map { Fixtures.comicBookCollectionEntry(it, dcComicBook) }
+    }
 
     private fun displayedIds() = viewModel.state.value.comicBookCollectionEntries.map { it.id }
 
@@ -765,6 +774,83 @@ class ComicBookCollectionViewModelTest {
         assertTrue(containerRepository.moves.isEmpty())
         assertEquals(0, containerRepository.refreshContainersCount)
         assertEquals(before, comicBookCollectionRepository.refreshCount)
+    }
+
+    @Test
+    fun testMoveToContainerIntoAFullBoxIsRefused() {
+        // Given
+        givenC1IsAShortBoxHolding(150)
+        val before = comicBookCollectionRepository.refreshCount
+
+        // When
+        viewModel.moveToContainer(E1, C1)
+
+        // Then
+        assertTrue(containerRepository.moves.isEmpty())
+        assertEquals(UiMessage("Short Box 1 is full (150 comics). Pick another container."), viewModel.state.value.message)
+        assertEquals(0, containerRepository.refreshContainersCount)
+        assertEquals(before, comicBookCollectionRepository.refreshCount)
+    }
+
+    @Test
+    fun testMoveToContainerIntoTheLastSlotMoves() {
+        // Given
+        givenC1IsAShortBoxHolding(149)
+
+        // When
+        viewModel.moveToContainer(E1, C1)
+
+        // Then
+        assertEquals(listOf(E1 to C1), containerRepository.moves)
+        assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun testMoveSelectedToThatWouldOverfillMovesNothingAndKeepsTheSelection() {
+        // Given: room for one, two selected
+        givenC1IsAShortBoxHolding(149)
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
+
+        // When
+        viewModel.moveSelectedTo(C1)
+
+        // Then: nothing moves, and the selection stays so another box can be picked
+        assertTrue(containerRepository.moves.isEmpty())
+        assertEquals(UiMessage("Short Box 1 only has room for 1 more comic, not 2."), viewModel.state.value.message)
+        assertEquals(listOf(E1, E2), viewModel.state.value.selectedEntries)
+        assertTrue(viewModel.state.value.pendingMoveEntries.isEmpty())
+        assertEquals(0, containerRepository.refreshContainersCount)
+    }
+
+    @Test
+    fun testMoveSelectedToThatFillsTheBoxMovesThemAll() {
+        // Given: room for exactly two
+        givenC1IsAShortBoxHolding(148)
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
+
+        // When
+        viewModel.moveSelectedTo(C1)
+
+        // Then
+        assertEquals(setOf(E1 to C1, E2 to C1), containerRepository.moves.toSet())
+        assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun testMoveSelectedToShowsTheServersReasonWhenItRefuses() {
+        // Given: the box filled up on another device, so the server refuses one move
+        containerRepository.failingMoves = setOf(E2)
+        containerRepository.failingMoveError = ApplicationError.InvalidInput("Short Box 1 is full.")
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
+
+        // When
+        viewModel.moveSelectedTo(C1)
+
+        // Then
+        assertEquals(UiMessage("Short Box 1 is full."), viewModel.state.value.message)
     }
 
     private companion object {

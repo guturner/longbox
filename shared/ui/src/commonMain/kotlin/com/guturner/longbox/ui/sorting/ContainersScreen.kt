@@ -566,12 +566,7 @@ private fun ContainerPill(
             ) {
                 ContainerPicture(container, detail.pictureSize)
                 ContainerName(container, detail.nameSize, TextAlign.Center)
-                Text(
-                    compactCount(container),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.8f),
-                    maxLines = 1,
-                )
+                FillLabel(container, compactCount(container), Color.White.copy(alpha = 0.8f))
             }
             if (detail.showMenu) {
                 PillMenu(onRename, onLabel, onDelete, Modifier.align(Alignment.TopEnd))
@@ -591,7 +586,7 @@ private fun ContainerPill(
                     if (detail.showFill) {
                         ContainerFill(container)
                     } else {
-                        Text(compactCount(container), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        FillLabel(container, compactCount(container))
                     }
                 }
                 if (detail.showMenu) PillMenu(onRename, onLabel, onDelete)
@@ -652,7 +647,7 @@ private fun ContainerName(
     )
 }
 
-/** How full the container is: a bar and "72/100 · 72%" for a box, just the count for a stack. */
+/** How full the container is: a bar and "108/150 · 72%" for a box, just the count for a stack. */
 @Composable
 private fun ContainerFill(container: Container) {
     Column(Modifier.padding(top = 2.dp, end = 4.dp)) {
@@ -664,8 +659,33 @@ private fun ContainerFill(container: Container) {
                 trackColor = Color.White.copy(alpha = 0.3f),
             )
         }
-        Text(fillText(container), style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+        FillLabel(container, fillText(container))
     }
+}
+
+/**
+ * A pill's comic count, in [color] while there's room. From 80% full it turns amber and from 95%
+ * red (FIX-72), on a dark chip so it reads on every row colour, yellow and red rows included.
+ */
+@Composable
+private fun FillLabel(
+    container: Container,
+    text: String,
+    color: Color = Color.White,
+) {
+    val warning = fillLabelColor(container.fillLevel, onDark = true)
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = warning ?: color,
+        fontWeight = if (warning != null) FontWeight.Bold else null,
+        maxLines = 1,
+        modifier = if (warning != null) {
+            Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp)
+        } else {
+            Modifier
+        },
+    )
 }
 
 /** Rename, label and remove. */
@@ -724,13 +744,13 @@ private fun containerImageRes(
 
     ContainerKind.SHORT_BOX -> when {
         entryCount == 0 -> Res.drawable.container_shortbox_empty
-        entryCount.toFloat() / 100f >= 0.75f -> Res.drawable.container_shortbox_full
+        entryCount.toFloat() / checkNotNull(kind.capacity) >= 0.75f -> Res.drawable.container_shortbox_full
         else -> Res.drawable.container_shortbox_half
     }
 
     ContainerKind.LONG_BOX -> when {
-        entryCount.toFloat() / 250f >= 0.75f -> Res.drawable.container_longbox_full
-        entryCount.toFloat() / 250f >= 0.25f -> Res.drawable.container_longbox_half
+        entryCount.toFloat() / checkNotNull(kind.capacity) >= 0.75f -> Res.drawable.container_longbox_full
+        entryCount.toFloat() / checkNotNull(kind.capacity) >= 0.25f -> Res.drawable.container_longbox_half
         else -> Res.drawable.container_longbox_empty
     }
 }
@@ -751,8 +771,8 @@ internal fun CreateContainerDialog(
 
     val options = listOf(
         ContainerKind.STACK to "Stack",
-        ContainerKind.SHORT_BOX to "Short Box (~100 comics)",
-        ContainerKind.LONG_BOX to "Long Box (~250 comics)",
+        ContainerKind.SHORT_BOX to "Short Box (up to 150 comics)",
+        ContainerKind.LONG_BOX to "Long Box (up to 300 comics)",
     )
 
     AlertDialog(

@@ -9,6 +9,8 @@ import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseC
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.sorting.results.ContainerRoom
+import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
@@ -29,7 +31,8 @@ import kotlinx.coroutines.launch
  *
  * In ADD mode, each successful scan is queued with the [ScanState.selectedContainerId] so the
  * entry lands in that container as soon as the server confirms the scan. The user can change the
- * target via [selectContainer].
+ * target via [selectContainer]. A full box takes no more comics: the scan is refused with a warning
+ * rather than queued (FIX-72).
  *
  * @param initialContainerId Pre-select this container when the view model is created (e.g. the
  * container the user was browsing when they tapped "Scan"). Falls back to the oldest Stack if null
@@ -42,6 +45,7 @@ class ScanViewModel(
     initialMode: ScanMode = ScanMode.ADD,
     private val containerRepository: ContainerRepository,
     private val initialContainerId: ContainerId? = null,
+    private val checkContainerRoomUseCase: CheckContainerRoomUseCase,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(ScanState(mode = initialMode))
@@ -114,8 +118,17 @@ class ScanViewModel(
     fun addCheckedComic() {
         val barcode = mutableState.value.ownership?.barcode ?: return
         viewModelScope.launch {
-            add(barcode.fullBarcode, barcode.upc, barcode.supplement)
-            mutableState.update { it.copy(ownership = it.ownership?.copy(title = "Added to your library", owned = true, barcode = null)) }
+            val refused = add(barcode.fullBarcode, barcode.upc, barcode.supplement)
+            mutableState.update {
+                it.copy(
+                    ownership = if (refused == null) {
+                        it.ownership?.copy(title = "Added to your library", owned = true, barcode = null)
+                    } else {
+                        // Kept, so they can pick another container and try again.
+                        it.ownership?.copy(title = "Not added", detail = refused.text)
+                    },
+                )
+            }
         }
     }
 
@@ -135,7 +148,7 @@ class ScanViewModel(
 
                 is Result.Failure -> ScanFeedback(key, result.error.toUiMessage())
             }
-            mutableState.update { it.copy(recent = (listOf(feedback) + it.recent).take(MAX_RECENT)) }
+            addFeedback(feedback)
         }
     }
 
@@ -145,15 +158,26 @@ class ScanViewModel(
         val pending = mutableState.value.duplicatePending ?: return
         val entryId = pending.moveComicBookCollectionEntryId ?: return
         val containerId = mutableState.value.selectedContainerId ?: return
-        mutableState.update { it.copy(duplicatePending = null, sessionCount = it.sessionCount + 1) }
-        viewModelScope.launch { containerRepository.moveComicBookCollectionEntryToContainer(entryId, containerId) }
+        val key = pending.mainCode + (pending.addOn ?: "")
+        mutableState.update { it.copy(duplicatePending = null) }
+        viewModelScope.launch {
+            val room = checkContainerRoomUseCase(containerId, movingEntryIds = listOf(entryId))
+            if (room is ContainerRoom.Full) {
+                addFeedback(ScanFeedback(key, room.toUiMessage()))
+                return@launch
+            }
+            mutableState.update { it.copy(sessionCount = it.sessionCount + 1) }
+            val moved = containerRepository.moveComicBookCollectionEntryToContainer(entryId, containerId)
+            if (moved is Result.Failure) addFeedback(ScanFeedback(key, moved.error.toUiMessage()))
+        }
     }
 
+    /** Adds the comic, or asks about a duplicate; returns why it wasn't added, or null. */
     private suspend fun add(
         key: String,
         mainCode: String,
         addOn: String?,
-    ) {
+    ): UiMessage? {
         val containerId = mutableState.value.selectedContainerId
         println("LONGBOX-SCAN add: code=$key container=${containerId?.value}")
         val ownership = checkOwnershipUseCase(mainCode, addOn)
@@ -177,7 +201,16 @@ class ScanViewModel(
                     ),
                 )
             }
-            return
+            return null
+        }
+        if (containerId != null) {
+            val room = checkContainerRoomUseCase(containerId, newComics = 1)
+            if (room is ContainerRoom.Full) {
+                // Not added: the camera's repeat window keeps the warning from flooding while it's in view.
+                val refused = room.toUiMessage()
+                addFeedback(ScanFeedback(key, refused))
+                return refused
+            }
         }
         val feedback = when (val result = queueComicBookScanUseCase(mainCode, addOn, containerId)) {
             is Result.Success -> {
@@ -192,8 +225,11 @@ class ScanViewModel(
                 ScanFeedback(key, result.error.toUiMessage())
             }
         }
-        mutableState.update { it.copy(recent = (listOf(feedback) + it.recent).take(MAX_RECENT)) }
+        addFeedback(feedback)
+        return feedback.message.takeIf { it.isError }
     }
+
+    private fun addFeedback(feedback: ScanFeedback) = mutableState.update { it.copy(recent = (listOf(feedback) + it.recent).take(MAX_RECENT)) }
 
     private suspend fun check(
         key: String,

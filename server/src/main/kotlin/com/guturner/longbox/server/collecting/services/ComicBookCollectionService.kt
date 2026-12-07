@@ -9,6 +9,7 @@ import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEve
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
 import com.guturner.longbox.server.collecting.persistence.EntryContainerAssigner
+import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -60,9 +61,24 @@ class ComicBookCollectionService(
         // container id is invalid or doesn't belong to this user — the entry just lands unorganised).
         if (!isCopyIncrement && targetContainerId != null) {
             val containerId = runCatching { UUID.fromString(targetContainerId) }.getOrNull()
-            if (containerId != null) containerAssigner?.moveEntry(userId, id, containerId)
+            if (containerId != null) fileScan(userId, id, containerId)
         }
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.Unexpected("insert failed"))
+    }
+
+    /**
+     * Files a new scan where the client asked. A box filled meanwhile (say, by scans queued on
+     * another device) can't take it, but a scan is never lost: it goes to the Overflow box (FIX-72).
+     */
+    private suspend fun fileScan(
+        userId: UUID,
+        entryId: UUID,
+        containerId: UUID,
+    ) {
+        val assigner = containerAssigner ?: return
+        if (assigner.moveEntry(userId, entryId, containerId) is EntryMoveResult.ContainerFull) {
+            assigner.moveEntryToOverflow(userId, entryId)
+        }
     }
 
     suspend fun remove(

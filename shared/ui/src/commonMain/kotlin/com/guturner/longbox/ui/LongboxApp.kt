@@ -146,6 +146,7 @@ private fun SignedInApp(
             graph.removeComicBookFromCollection,
             graph.syncRepository,
             graph.containerRepository,
+            graph.checkContainerRoom,
         )
     }
     val containersVm: ContainerViewModel = viewModel {
@@ -154,7 +155,13 @@ private fun SignedInApp(
     val containersState: ContainerState by containersVm.state.collectAsStateWithLifecycle()
     val pullListVm: PullListViewModel = viewModel { PullListViewModel(graph.pullList, graph.lookupWeeklyPullList, graph.clock) }
     val manualScan: ScanViewModel = viewModel(key = "manual-scan") {
-        ScanViewModel(graph.queueComicBookScan, graph.checkComicBookOwnership, graph.nowMillis, containerRepository = graph.containerRepository)
+        ScanViewModel(
+            graph.queueComicBookScan,
+            graph.checkComicBookOwnership,
+            graph.nowMillis,
+            containerRepository = graph.containerRepository,
+            checkContainerRoomUseCase = graph.checkContainerRoom,
+        )
     }
     var showManualEntry by remember { mutableStateOf(false) }
     var activeContainer by remember { mutableStateOf<Container?>(null) }
@@ -277,6 +284,7 @@ private fun SignedInApp(
                     if (route.check) ScanMode.CHECK else ScanMode.ADD,
                     graph.containerRepository,
                     initialContainerId,
+                    graph.checkContainerRoom,
                 )
             }
             ScanScreen(vm, scanner, onClose = navigator::back)
@@ -327,7 +335,7 @@ private fun HelpScreen(
             item {
                 HelpSection(
                     "Container types",
-                    "Stack — comics on the shelf, no size limit.\nShort box — up to 100 comics.\nLong box — up to 250 comics.\n\n" +
+                    "Stack — comics on the shelf, no size limit.\nShort box — up to 150 comics.\nLong box — up to 300 comics.\n\n" +
                         "Tap a container on the home screen to browse its contents.",
                 )
             }

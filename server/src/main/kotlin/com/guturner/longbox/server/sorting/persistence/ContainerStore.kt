@@ -12,6 +12,7 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.server.collecting.persistence.EntryContainerAssigner
+import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.instant
 import com.guturner.longbox.server.common.prepare
@@ -127,7 +128,14 @@ class JdbcContainerStore(
         containerId: UUID,
         name: String,
         kind: ContainerKind,
-    ): Container = db.transaction {
+    ): Container = db.transaction { insertContainer(userId, containerId, name, kind) }
+
+    private fun Connection.insertContainer(
+        userId: UUID,
+        containerId: UUID,
+        name: String,
+        kind: ContainerKind,
+    ): Container {
         // sort_order is the 1-based shelf slot, so a new container takes the first empty slot.
         // There are at most n containers, so one of slots 1..n+1 is always free.
         val nextOrder = prepare(
@@ -146,7 +154,7 @@ class JdbcContainerStore(
             kind.name,
             nextOrder,
         ).update()
-        Container(
+        return Container(
             id = ContainerId(containerId.toString()),
             name = name,
             kind = kind,
@@ -265,15 +273,73 @@ class JdbcContainerStore(
         userId: UUID,
         entryId: UUID,
         containerId: UUID,
-    ): ComicBookCollectionEntry? = db.transaction {
-        // Check ownership of both entry and container before mutating.
-        val containerUserId = prepare("select user_id from container where id = ?", containerId)
-            .querySingle { it.getObject("user_id", UUID::class.java) }
-        if (containerUserId != userId) return@transaction null
+    ): EntryMoveResult = db.transaction {
+        // Locking the container row makes moves into it take turns, so moves at the same time
+        // (a multi-select move, or two devices) can't overfill it between counting and moving.
+        val (name, kind) = prepare("select name, kind from container where id = ? and user_id = ? for update", containerId, userId)
+            .querySingle { it.getString("name") to ContainerKind.valueOf(it.getString("kind")) }
+            ?: return@transaction EntryMoveResult.NotFound
 
-        val kind = prepare("select kind from container where id = ?", containerId)
-            .querySingle { it.getString("kind") } ?: return@transaction null
-        val newStatus = if (kind == "STACK") "IN_STACK" else "IN_BOX"
+        val capacity = kind.capacity
+        if (capacity != null && countEntriesIn(containerId, except = entryId) >= capacity) {
+            return@transaction EntryMoveResult.ContainerFull(name, capacity)
+        }
+        fileEntry(userId, entryId, containerId, kind)?.let { EntryMoveResult.Moved(it) } ?: EntryMoveResult.NotFound
+    }
+
+    override suspend fun moveEntryToOverflow(
+        userId: UUID,
+        entryId: UUID,
+    ): ComicBookCollectionEntry? = db.transaction {
+        val isUsers = prepare("select 1 from collection_entry where id = ? and user_id = ?", entryId, userId).querySingle { true } ?: false
+        if (!isUsers) return@transaction null
+
+        // Locking the user's containers makes overflows take turns, so two at once share a box
+        // rather than both making a new one.
+        prepare("select id from container where user_id = ? for update", userId).queryList { }
+
+        val capacity = checkNotNull(ContainerKind.LONG_BOX.capacity)
+        val withRoom = prepare(
+            """
+            select c.id
+            from container c
+            left join collection_entry e on e.container_id = c.id and e.id <> ?
+            where c.user_id = ? and c.kind = 'LONG_BOX' and c.name ~ ?
+            group by c.id, c.created_at
+            having count(e.id) < ?
+            order by c.created_at, c.id
+            limit 1
+            """.trimIndent(),
+            entryId,
+            userId,
+            OVERFLOW_NAME_PATTERN,
+            capacity,
+        ).querySingle { it.getObject("id", UUID::class.java) }
+
+        val overflowId = withRoom ?: UUID.randomUUID().also { insertContainer(userId, it, nextOverflowName(userId), ContainerKind.LONG_BOX) }
+        fileEntry(userId, entryId, overflowId, ContainerKind.LONG_BOX)
+    }
+
+    private fun Connection.countEntriesIn(
+        containerId: UUID,
+        except: UUID,
+    ): Int = prepare("select count(*) from collection_entry where container_id = ? and id <> ?", containerId, except)
+        .querySingle { it.getInt(1) } ?: 0
+
+    /** "Overflow", or "Overflow 2", "Overflow 3"… when the user already has a long box by that name. */
+    private fun Connection.nextOverflowName(userId: UUID): String {
+        val taken = prepare("select name from container where user_id = ? and kind = 'LONG_BOX'", userId).queryList { it.getString("name") }.toSet()
+        return generateSequence(1) { it + 1 }.map { if (it == 1) OVERFLOW_NAME else "$OVERFLOW_NAME $it" }.first { it !in taken }
+    }
+
+    /** Sets the entry's container and status; null when the entry isn't the user's. */
+    private fun Connection.fileEntry(
+        userId: UUID,
+        entryId: UUID,
+        containerId: UUID,
+        kind: ContainerKind,
+    ): ComicBookCollectionEntry? {
+        val newStatus = if (kind == ContainerKind.STACK) "IN_STACK" else "IN_BOX"
 
         // A scan still waiting on the catalog keeps its PENDING/LOOKUP_FAILED status, or the scan
         // worker (which only claims those) would never look it up; markResolved files it later.
@@ -289,9 +355,9 @@ class JdbcContainerStore(
             entryId,
             userId,
         ).update()
-        if (updated == 0) return@transaction null
+        if (updated == 0) return null
 
-        prepare(
+        return prepare(
             """
             select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count,
                    e.container_id, c.name as container_name, i.payload::text as payload
@@ -358,6 +424,12 @@ class JdbcContainerStore(
         )
     }
 }
+
+/** Where comics go when a box they were scanned into is full (FIX-72); V13 made the first ones. */
+internal const val OVERFLOW_NAME = "Overflow"
+
+/** "Overflow", "Overflow 2", "Overflow 3"…, as a Postgres regular expression. */
+private const val OVERFLOW_NAME_PATTERN = "^$OVERFLOW_NAME( [0-9]+)?$"
 
 /** "TITLE asc,ISSUE_NUMBER desc", or null for the default order. */
 internal fun asEntrySortText(sort: ComicBookCollectionSortSpec): String? =

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
+import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
@@ -19,6 +20,8 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.sorting.results.ContainerRoom
+import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.presentation.collecting.states.ComicBookCollectionState
 import com.guturner.longbox.presentation.common.UiMessage
@@ -45,6 +48,8 @@ class ComicBookCollectionViewModel(
     private val removeComicBookFromCollectionUseCase: RemoveComicBookFromCollectionUseCase,
     syncRepository: SyncRepository,
     private val containerRepository: ContainerRepository? = null,
+    /** Refuses moves into a box that's full or would overflow (FIX-72); null skips the check. */
+    private val checkContainerRoomUseCase: CheckContainerRoomUseCase? = null,
 ) : ViewModel() {
 
     private val query = MutableStateFlow(ComicBookCollectionQuery())
@@ -154,6 +159,7 @@ class ComicBookCollectionViewModel(
         containerId: ContainerId,
     ) {
         viewModelScope.launch {
+            if (refusedForRoom(containerId, listOf(comicBookCollectionEntryId))) return@launch
             val result = containerRepository?.moveComicBookCollectionEntryToContainer(comicBookCollectionEntryId, containerId)
             if (result is Result.Failure) {
                 transient.update { it.copy(message = result.error.toUiMessage()) }
@@ -242,17 +248,19 @@ class ComicBookCollectionViewModel(
     /**
      * Immediately marks all selected entries as in-flight (grayed out in UI),
      * fires moves concurrently, and refreshes containers once all complete.
+     * If they won't all fit in a box, none move and the selection stays, to pick another (FIX-72).
      */
     fun moveSelectedTo(containerId: ContainerId) {
         val toMove = transient.value.selectedEntries.toSet()
         if (toMove.isEmpty()) return
-        transient.update { t ->
-            t.copy(
-                selectedEntries = emptyList(),
-                pendingMoves = t.pendingMoves + toMove.associateWith { containerId },
-            )
-        }
         viewModelScope.launch {
+            if (refusedForRoom(containerId, toMove)) return@launch
+            transient.update { t ->
+                t.copy(
+                    selectedEntries = emptyList(),
+                    pendingMoves = t.pendingMoves + toMove.associateWith { containerId },
+                )
+            }
             val results = toMove.map { entryId ->
                 async {
                     val result = containerRepository?.moveComicBookCollectionEntryToContainer(entryId, containerId)
@@ -260,13 +268,26 @@ class ComicBookCollectionViewModel(
                     result
                 }
             }.awaitAll()
-            val anyFailed = results.any { it is Result.Failure }
-            if (anyFailed) {
-                transient.update { it.copy(message = UiMessage("Failed to move some comics")) }
+            val failures = results.filterIsInstance<Result.Failure>()
+            if (failures.isNotEmpty()) {
+                // The server's own reason when it gave one (e.g. the box filled up on another device).
+                val reason = failures.firstNotNullOfOrNull { it.error as? ApplicationError.InvalidInput }
+                transient.update { it.copy(message = reason?.toUiMessage() ?: UiMessage("Failed to move some comics")) }
             }
             containerRepository?.refreshContainers()
             refreshComicBookCollectionUseCase()
         }
+    }
+
+    /** True, with a warning shown, when [entryIds] won't all fit in [containerId]. */
+    private suspend fun refusedForRoom(
+        containerId: ContainerId,
+        entryIds: Collection<ComicBookCollectionEntryId>,
+    ): Boolean {
+        val room = checkContainerRoomUseCase?.invoke(containerId, movingEntryIds = entryIds)
+        if (room !is ContainerRoom.Full) return false
+        transient.update { it.copy(message = room.toUiMessage()) }
+        return true
     }
 
     private fun updateFilter(change: (ComicBookCollectionQueryFilter) -> ComicBookCollectionQueryFilter) = query.update { it.copy(filter = change(it.filter)) }

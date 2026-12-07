@@ -6,6 +6,7 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseCase
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.MockContainerRepository
@@ -55,7 +56,15 @@ class ScanViewModelTest {
         initialMode = initialMode,
         containerRepository = containerRepository,
         initialContainerId = initialContainerId,
+        checkContainerRoomUseCase = CheckContainerRoomUseCase(repo, containerRepository),
     )
+
+    /** Selects a short box (150 comics) holding [count] comics. */
+    private fun givenShortBoxHolding(count: Int) {
+        containerRepository.containers.value = listOf(Fixtures.container("box", kind = ContainerKind.SHORT_BOX, name = "Short Box 1", entryCount = count))
+        repo.entries.value = Fixtures.entriesIn(ContainerId("box"), count)
+        viewModel.selectContainer(ContainerId("box"))
+    }
 
     @Test
     fun testCameraRepeatsAreIgnoredWithinWindow() {
@@ -526,6 +535,100 @@ class ScanViewModelTest {
 
         // Then
         assertTrue(repo.queuedBarcodes.isEmpty())
+    }
+
+    @Test
+    fun testScanIntoAFullBoxIsRefused() {
+        // Given
+        givenShortBoxHolding(150)
+
+        // When
+        viewModel.onDetected("759606095582", "00111")
+
+        // Then: nothing queued, and the user is told to pick another container
+        assertTrue(repo.queuedBarcodes.isEmpty())
+        assertEquals(0, viewModel.state.value.sessionCount)
+        val message = viewModel.state.value.recent.first().message
+        assertTrue(message.isError)
+        assertEquals("Short Box 1 is full (150 comics). Pick another container.", message.text)
+    }
+
+    @Test
+    fun testScanFillsTheLastSlotThenTheBoxIsFull() {
+        // Given: one slot left
+        givenShortBoxHolding(149)
+
+        // When: two different comics
+        viewModel.onDetected("759606095582", "00111")
+        viewModel.onDetected("759606095582", "00211")
+
+        // Then: the first fills the box; the second is refused
+        assertEquals(listOf("75960609558200111"), repo.queuedBarcodes)
+        assertEquals(1, viewModel.state.value.sessionCount)
+        assertTrue(viewModel.state.value.recent.first().message.text.contains("is full"))
+    }
+
+    @Test
+    fun testScanIntoAStackHasNoLimit() {
+        // Given
+        containerRepository.containers.value = listOf(Fixtures.container("stack", entryCount = 5_000))
+
+        // When
+        viewModel.onDetected("759606095582", "00111")
+
+        // Then
+        assertEquals(listOf<ContainerId?>(ContainerId("stack")), repo.queuedTargetContainerIds)
+    }
+
+    @Test
+    fun testConfirmMoveIntoAFullBoxIsRefused() {
+        // Given: the copy is unsorted, and the box is full
+        givenShortBoxHolding(150)
+        repo.entries.value += Fixtures.comicBookCollectionEntry(OWNED, ownedComicBook)
+        viewModel.onDetected("759606095582", "00111")
+
+        // When
+        viewModel.confirmMoveToContainer()
+
+        // Then
+        assertTrue(containerRepository.moves.isEmpty())
+        assertNull(viewModel.state.value.duplicatePending)
+        assertEquals(0, viewModel.state.value.sessionCount)
+        assertEquals("Short Box 1 is full (150 comics). Pick another container.", viewModel.state.value.recent.first().message.text)
+    }
+
+    @Test
+    fun testConfirmMoveFailureShowsWhy() {
+        // Given
+        givenShortBoxHolding(10)
+        repo.entries.value += Fixtures.comicBookCollectionEntry(OWNED, ownedComicBook)
+        containerRepository.failingMoves = setOf(OWNED)
+        containerRepository.failingMoveError = ApplicationError.InvalidInput("Short Box 1 is full.")
+        viewModel.onDetected("759606095582", "00111")
+
+        // When
+        viewModel.confirmMoveToContainer()
+
+        // Then
+        assertEquals(UiMessage("Short Box 1 is full."), viewModel.state.value.recent.first().message)
+    }
+
+    @Test
+    fun testBuyingIntoAFullBoxIsNotAdded() {
+        // Given: checked in a shop, scanning into a full box
+        givenShortBoxHolding(150)
+        viewModel.setMode(ScanMode.CHECK)
+        viewModel.onDetected("759606095582", "00211")
+
+        // When
+        viewModel.addCheckedComic()
+
+        // Then: the card says why, and keeps the comic so it can go somewhere else
+        assertTrue(repo.queuedBarcodes.isEmpty())
+        val card = assertNotNull(viewModel.state.value.ownership)
+        assertEquals("Not added", card.title)
+        assertEquals("Short Box 1 is full (150 comics). Pick another container.", card.detail)
+        assertNotNull(card.barcode)
     }
 
     private companion object {

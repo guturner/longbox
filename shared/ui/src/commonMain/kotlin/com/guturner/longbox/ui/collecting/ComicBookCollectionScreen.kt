@@ -82,6 +82,7 @@ import com.guturner.longbox.ui.components.PendingCover
 import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.components.relativeTime
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
+import com.guturner.longbox.ui.sorting.fillLabelColorOnSurface
 
 private enum class FacetKind(val label: String) {
     SERIES("Title"),
@@ -695,7 +696,7 @@ private fun MultiMoveDialog(
                                 Text(
                                     "${container.entryCount}${if (capacity != null) "/$capacity" else ""} comics",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = fillLabelColorOnSurface(container) ?: MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             if (isFull) {
