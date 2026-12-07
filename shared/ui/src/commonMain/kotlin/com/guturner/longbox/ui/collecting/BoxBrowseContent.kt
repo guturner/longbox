@@ -63,7 +63,7 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.components.PendingCover
 import com.guturner.longbox.ui.components.coverImageLoader
-import com.guturner.longbox.ui.tagging.StoryArcDots
+import com.guturner.longbox.ui.tagging.StoryArcBadges
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -213,7 +213,7 @@ internal fun BoxBrowseContent(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            StoryArcDots(arcsOn(entry), Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 44.dp))
+                            StoryArcBadges(arcsOn(entry), Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 44.dp))
                         }
 
                         entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedBarcode}", colorKey)
