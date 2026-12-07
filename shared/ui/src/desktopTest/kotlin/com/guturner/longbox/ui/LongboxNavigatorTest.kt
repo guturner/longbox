@@ -39,6 +39,7 @@ class LongboxNavigatorTest {
                     composable<CreatorRoute> { Text("Creator") }
                     composable<ReleasesRoute> { Text("Releases") }
                     composable<PullListRoute> { Text("Pull list") }
+                    composable<StoryArcsRoute> { Text("Story arcs") }
                 }
             }
         }
@@ -107,28 +108,48 @@ class LongboxNavigatorTest {
     }
 
     @Test
-    fun testShowLibraryGoesBackToTheOpenLibrary() = runComposeUiTest {
-        // Given
+    fun testOpenLibraryOpensANewLibraryOnTop() = runComposeUiTest {
+        // Given: a library is already open underneath
         openApp()
         open(LibraryRoute, ComicRoute(1), CreatorRoute(2))
 
         // When
-        runOnIdle { navigator.showLibrary() }
+        runOnIdle { navigator.openLibrary() }
 
-        // Then
-        assertEquals<Pair<String?, String?>>("LibraryRoute" to "ContainersRoute", screens())
+        // Then: back goes to the creator, not past it
+        assertEquals<Pair<String?, String?>>("LibraryRoute" to "CreatorRoute", screens())
     }
 
     @Test
-    fun testShowLibraryOpensTheLibraryWhenItIsNotOpen() = runComposeUiTest {
+    fun testOpenLibraryOpensTheLibraryWhenItIsNotOpen() = runComposeUiTest {
         // Given
         openApp()
         open(ReleasesRoute)
 
         // When
-        runOnIdle { navigator.showLibrary() }
+        runOnIdle { navigator.openLibrary() }
 
         // Then
         assertEquals<Pair<String?, String?>>("LibraryRoute" to "ReleasesRoute", screens())
+    }
+
+    @Test
+    fun testBackFromAnArcGoesBackOneScreenAtATime() = runComposeUiTest {
+        // Given: shelf → all comics → story arcs → one arc's comics (FIX-74)
+        openApp()
+        open(LibraryRoute, StoryArcsRoute)
+        runOnIdle { navigator.openLibrary() }
+
+        // When
+        runOnIdle { navigator.back() }
+
+        // Then
+        assertEquals<Pair<String?, String?>>("StoryArcsRoute" to "LibraryRoute", screens())
+
+        // When
+        runOnIdle { navigator.back() }
+
+        // Then
+        assertEquals<Pair<String?, String?>>("LibraryRoute" to "ContainersRoute", screens())
     }
 }

@@ -140,6 +140,9 @@ class ComicBookCollectionViewModel(
     /** Deep links from the detail screens ("show everything by this writer in my library"). */
     fun showOnly(filter: ComicBookCollectionQueryFilter) = updateFilter { filter }
 
+    /** The filter showing right now, read synchronously (unlike [state]), so a screen being left can remember it. */
+    val currentFilter: ComicBookCollectionQueryFilter get() = query.value.filter
+
     fun remove(id: ComicBookCollectionEntryId) {
         viewModelScope.launch {
             val result = removeComicBookFromCollectionUseCase(id)
