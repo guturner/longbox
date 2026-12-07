@@ -15,12 +15,14 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.plugins.plugin
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
@@ -46,7 +48,7 @@ import kotlin.concurrent.Volatile
  * (Ktor Auth plugin); the web client relies on same-origin HttpOnly cookies and refreshes on 401.
  */
 class LongboxApiClient(
-    engine: HttpClientEngine,
+    private val engine: HttpClientEngine,
     private val baseUrl: String,
     private val transport: SessionTransport,
 ) {
@@ -144,6 +146,22 @@ class LongboxApiClient(
         if (e is CancellationException) throw e
         AppLogger.error("API", "Network error: ${e::class.simpleName}: ${e.message}")
         Result.Failure(ApplicationError.Offline)
+    }
+
+    /**
+     * A client for the image loader. On the web, covers come through the server's image proxy, which
+     * needs the session cookie too: a cover that gets a 401 shares the API's refresh, then tries again,
+     * instead of staying blank until the page is reloaded (FIX-66). Native clients load covers straight
+     * from the catalog's CDN, which needs no session.
+     */
+    fun newImageHttpClient(): HttpClient = HttpClient(engine).also { client ->
+        if (transport is SessionTransport.CookieSession) {
+            client.plugin(HttpSend).intercept { request ->
+                val refreshesBefore = cookieRefreshes
+                val call = execute(request)
+                if (call.response.status == HttpStatusCode.Unauthorized && refreshCookieSession(refreshesBefore)) execute(request) else call
+            }
+        }
     }
 
     /**

@@ -47,8 +47,9 @@ fun main() {
         override suspend fun requestGoogleIdToken(): String? = longboxGoogleSignIn().await<JsString?>()?.toString()
         override val scanner: ScannerContent? = null
 
-        // The catalog's image CDN may not allow cross-origin fetches from Wasm; go via the server.
-        override fun imageUrl(original: String) = "/api/v1/image?src=${encodeUriComponent(original)}"
+        // The catalog's image CDN may not allow cross-origin fetches from Wasm; go via the server. The
+        // address must be absolute: Coil treats one without http(s) as a file path and never fetches it.
+        override fun imageUrl(original: String) = "${window.location.origin}/api/v1/image?src=${encodeUriComponent(original)}"
     }
     ComposeViewport(document.body!!) { LongboxApp(graph, platform) }
 }

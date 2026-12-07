@@ -61,6 +61,7 @@ import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.components.PendingCover
+import com.guturner.longbox.ui.components.coverImageLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -188,6 +189,7 @@ internal fun BoxBrowseContent(
                             AsyncImage(
                                 model = comic.coverA.imageUrl?.let { platform.imageUrl(it) },
                                 contentDescription = comic.displayTitle,
+                                imageLoader = coverImageLoader(),
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -376,6 +378,7 @@ internal fun BoxBrowseContent(
                                 AsyncImage(
                                     model = platform.imageUrl(url),
                                     contentDescription = null,
+                                    imageLoader = coverImageLoader(),
                                     contentScale = ContentScale.FillWidth,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
