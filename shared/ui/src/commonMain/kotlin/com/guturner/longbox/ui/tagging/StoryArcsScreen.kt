@@ -51,7 +51,7 @@ import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.RainbowStripe
 
 /**
- * "Browse by arc / event" (FEAT-33): the user's list of arcs, the same on every device. Tap an arc
+ * "Story Arcs" (FEAT-33; Show All Comics menu only since FIX-74): the user's list of arcs, the same on every device. Tap an arc
  * to see its comics; add Metron's arcs or your own with the builder, and edit or remove them.
  */
 @OptIn(ExperimentalMaterial3Api::class)

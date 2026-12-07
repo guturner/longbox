@@ -354,6 +354,19 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
+    fun testCurrentFilterIsTheFilterShowingNow() {
+        // Given
+        val writerOnly = ComicBookCollectionQueryFilter(writerIds = setOf(ComicBookCreatorId(10)))
+        viewModel.showOnly(writerOnly)
+
+        // When: a search is typed on top
+        viewModel.setText("Saga")
+
+        // Then: read straight away, as a library screen being left does (FIX-74)
+        assertEquals(writerOnly.copy(text = "Saga"), viewModel.currentFilter)
+    }
+
+    @Test
     fun testSetSortReordersEntries() {
         // Given
         comicBookCollectionRepository.entries.value = listOf(

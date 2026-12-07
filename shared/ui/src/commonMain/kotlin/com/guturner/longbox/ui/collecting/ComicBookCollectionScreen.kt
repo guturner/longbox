@@ -88,6 +88,50 @@ import com.guturner.longbox.ui.sorting.fillLabelColorOnSurface
 import com.guturner.longbox.ui.tagging.StoryArcDots
 import com.guturner.longbox.ui.tagging.UserStoryArcSheet
 
+/**
+ * The library's hamburger menu (operational actions only). [showStoryArcs] is true only on Show All Comics
+ * (FIX-74): opening an arc shows the whole collection, so offering it inside a container would drop the user
+ * out of that container, and Back would land on the shelves instead of the container.
+ */
+@Composable
+internal fun ComicBookCollectionMenu(
+    expanded: Boolean,
+    showStoryArcs: Boolean,
+    hasUnresolved: Boolean,
+    onDismiss: () -> Unit,
+    onAddManually: () -> Unit,
+    onBrowseArcs: () -> Unit,
+    onRemoveAllUnresolved: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("Manual UPC Lookup") },
+            onClick = {
+                onDismiss()
+                onAddManually()
+            },
+        )
+        if (showStoryArcs) {
+            DropdownMenuItem(
+                text = { Text("Story Arcs") },
+                onClick = {
+                    onDismiss()
+                    onBrowseArcs()
+                },
+            )
+        }
+        if (hasUnresolved) {
+            DropdownMenuItem(
+                text = { Text("Remove all unresolved") },
+                onClick = {
+                    onDismiss()
+                    onRemoveAllUnresolved()
+                },
+            )
+        }
+    }
+}
+
 private enum class FacetKind(val label: String) {
     SERIES("Title"),
     WRITER("Writer"),
@@ -206,31 +250,15 @@ internal fun ComicBookCollectionScreen(
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(Icons.Filled.Menu, contentDescription = "Menu")
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Manual UPC Lookup") },
-                                onClick = {
-                                    menuOpen = false
-                                    onAddManually()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Browse by arc / event") },
-                                onClick = {
-                                    menuOpen = false
-                                    onBrowseArcs()
-                                },
-                            )
-                            if (state.comicBookCollectionEntries.any { it.comicBook == null }) {
-                                DropdownMenuItem(
-                                    text = { Text("Remove all unresolved") },
-                                    onClick = {
-                                        menuOpen = false
-                                        viewModel.removeAllUnresolved()
-                                    },
-                                )
-                            }
-                        }
+                        ComicBookCollectionMenu(
+                            expanded = menuOpen,
+                            showStoryArcs = activeContainer == null,
+                            hasUnresolved = state.comicBookCollectionEntries.any { it.comicBook == null },
+                            onDismiss = { menuOpen = false },
+                            onAddManually = onAddManually,
+                            onBrowseArcs = onBrowseArcs,
+                            onRemoveAllUnresolved = viewModel::removeAllUnresolved,
+                        )
                     },
                 )
                 RainbowStripe()

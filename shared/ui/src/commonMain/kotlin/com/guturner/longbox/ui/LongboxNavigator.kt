@@ -16,10 +16,11 @@ internal class LongboxNavigator(private val nav: NavController) {
         nav.popBackStack(ContainersRoute, inclusive = false)
     }
 
-    /** To the library list, going back to it if it's already open underneath. */
-    fun showLibrary() {
-        if (!nav.popBackStack(LibraryRoute, inclusive = false)) {
-            nav.navigate(LibraryRoute) { launchSingleTop = true }
-        }
+    /**
+     * Opens a new library screen on top, so back returns to the screen it was opened from (FIX-74). It used to
+     * go back to a library already open underneath, skipping the screens between and losing that library's container.
+     */
+    fun openLibrary() {
+        nav.navigate(LibraryRoute)
     }
 }

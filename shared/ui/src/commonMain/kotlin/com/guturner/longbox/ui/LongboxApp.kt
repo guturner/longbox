@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,8 +20,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -181,14 +186,40 @@ private fun SignedInApp(
     }
     var showManualEntry by remember { mutableStateOf(false) }
     var activeContainer by remember { mutableStateOf<Container?>(null) }
+    val libraryHistory = remember { LibraryHistory() }
     val coverSize by graph.coverSize.collectAsStateWithLifecycle()
     val shelfZoom by graph.shelfZoom.collectAsStateWithLifecycle()
 
+    // Opens a new library screen showing [view]; back returns to the screen it was opened from (FIX-74).
+    val openLibrary: (LibraryView) -> Unit = { view ->
+        libraryHistory.prepare(view)
+        navigator.openLibrary()
+    }
+
     // The whole collection, filtered to [filter] (a creator's or a story arc's comics), not one container's.
-    val showInLibrary: (ComicBookCollectionQueryFilter) -> Unit = { filter ->
-        activeContainer = null
-        comicBookCollectionViewModel.showOnly(filter)
-        navigator.showLibrary()
+    val showInLibrary: (ComicBookCollectionQueryFilter) -> Unit = { filter -> openLibrary(LibraryView(filter = filter)) }
+
+    // The library view model is shared, so each library screen's view is saved when it's left and put back when
+    // it shows again (FIX-74). This runs as navigation happens, before either screen draws, so nothing flickers.
+    DisposableEffect(nav) {
+        var libraryShowing: String? = null
+        val libraryEntries = mutableMapOf<String, NavBackStackEntry>()
+        val listener = NavController.OnDestinationChangedListener { controller, _, _ ->
+            libraryShowing?.let { libraryHistory.leave(it, comicBookCollectionViewModel.currentFilter) }
+            val entry = controller.currentBackStackEntry
+            libraryShowing = entry?.takeIf { it.destination.hasRoute<LibraryRoute>() }?.id
+            libraryShowing?.let { key ->
+                val view = libraryHistory.enter(key)
+                activeContainer = view.container
+                comicBookCollectionViewModel.showOnly(view.filter)
+            }
+            // Forget library screens that have been popped off for good.
+            entry?.takeIf { libraryShowing != null }?.let { libraryEntries[it.id] = it }
+            libraryEntries.values.removeAll { it.lifecycle.currentState == Lifecycle.State.DESTROYED }
+            libraryHistory.retainOnly(libraryEntries.keys)
+        }
+        nav.addOnDestinationChangedListener(listener)
+        onDispose { nav.removeOnDestinationChangedListener(listener) }
     }
 
     NavHost(nav, startDestination = ContainersRoute) {
@@ -196,19 +227,13 @@ private fun SignedInApp(
             ContainersScreen(
                 viewModel = containersVm,
                 onFilterByContainer = { container ->
-                    activeContainer = container
-                    comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(containerIds = setOf(container.id)))
-                    nav.navigate(LibraryRoute)
+                    openLibrary(LibraryView(container, ComicBookCollectionQueryFilter(containerIds = setOf(container.id))))
                 },
                 coverSize = coverSize,
                 onCoverSizeChange = graph::setCoverSize,
                 shelfZoom = shelfZoom,
                 onShelfZoomChange = graph::setShelfZoom,
-                onBrowseAll = {
-                    activeContainer = null
-                    comicBookCollectionViewModel.clearFilters()
-                    nav.navigate(LibraryRoute)
-                },
+                onBrowseAll = { openLibrary(LibraryView()) },
                 onOpenReleases = { nav.navigate(ReleasesRoute) },
                 onOpenPullList = { nav.navigate(PullListRoute) },
                 onOpenHelp = { nav.navigate(HelpRoute) },
@@ -336,11 +361,9 @@ private fun SignedInApp(
         val container = containersState.containers.firstOrNull { it.id.value.toString() == id }
         if (container != null) {
             onContainerNavConsumed()
-            activeContainer = container
-            comicBookCollectionViewModel.showOnly(ComicBookCollectionQueryFilter(containerIds = setOf(container.id)))
+            libraryHistory.prepare(LibraryView(container, ComicBookCollectionQueryFilter(containerIds = setOf(container.id))))
             nav.navigate(LibraryRoute) {
                 popUpTo(ContainersRoute) { inclusive = false }
-                launchSingleTop = true
             }
         }
     }
@@ -381,7 +404,7 @@ private fun HelpScreen(
             item {
                 HelpSection(
                     "Story arcs",
-                    "Menu → Browse by arc / event lists your arcs, the same on every device. Tap + to add one of Metron's story arcs " +
+                    "On Show All Comics, Menu → Story Arcs lists your arcs, the same on every device. Tap + to add one of Metron's story arcs " +
                         "or events, or make your own with a name, description, image and colour. Tap an arc to see its comics.\n\n" +
                         "To add comics to an arc by hand, tap Arcs next to a copy on its comic page, or long-press comics to select " +
                         "them and tap Tag. Arcs show as coloured dots on the covers; up to 5, then \"…\".",
