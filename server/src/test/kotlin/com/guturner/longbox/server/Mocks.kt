@@ -10,6 +10,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.StoryArc
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.common.ApplicationError
@@ -20,6 +21,7 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
@@ -28,6 +30,8 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
@@ -43,6 +47,8 @@ import com.guturner.longbox.server.session.persistence.TokenKind
 import com.guturner.longbox.server.sorting.events.ContainerEvent
 import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import com.guturner.longbox.server.tagging.persistence.SaveArcResult
+import com.guturner.longbox.server.tagging.persistence.UserStoryArcStore
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Base64
@@ -509,6 +515,8 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
     val series = mutableListOf<ComicBookSeriesSummary>()
     val publisherQueries = mutableListOf<String>()
     val seriesQueries = mutableListOf<Pair<String, PublisherId?>>()
+    val storyArcs = mutableListOf<StoryArcRef>()
+    val storyArcQueries = mutableListOf<String>()
     var error: ApplicationError? = null
 
     override suspend fun searchPublishers(query: String): Result<List<ComicBookPublisher>> {
@@ -524,6 +532,96 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
         return error?.let { Result.Failure(it) } ?: Result.Success(
             series.filter { it.displayName.contains(query, ignoreCase = true) && (publisherId == null || it.publisher.id == publisherId) },
         )
+    }
+
+    override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> {
+        storyArcQueries += query
+        return error?.let { Result.Failure(it) } ?: Result.Success(storyArcs.filter { it.name.contains(query, ignoreCase = true) })
+    }
+}
+
+/** The arcs lists in memory, with the database's rules: one copy of a Metron arc, one name per arc of your own. */
+class MockUserStoryArcStore : UserStoryArcStore {
+    private val arcs = mutableMapOf<UUID, Pair<UUID, UserStoryArc>>()
+
+    /** (arcId, entryId) for every comic an arc is attached to. */
+    val attached = mutableSetOf<Pair<UUID, UUID>>()
+
+    /** Entries each user has, so attaching skips other people's comics. */
+    val entriesOf = mutableMapOf<UUID, MutableSet<UUID>>()
+    var failure: RuntimeException? = null
+
+    override suspend fun list(userId: UUID): List<UserStoryArc> {
+        failure?.let { throw it }
+        return arcs.values.filter { it.first == userId }.map { it.second }.sortedBy { it.name.lowercase() }
+    }
+
+    override suspend fun insert(
+        userId: UUID,
+        arcId: UUID,
+        draft: UserStoryArcDraft,
+    ): SaveArcResult {
+        failure?.let { throw it }
+        if (clashes(userId, arcId, draft)) return SaveArcResult.Clash
+        return save(userId, arcId, draft)
+    }
+
+    override suspend fun update(
+        userId: UUID,
+        arcId: UUID,
+        draft: UserStoryArcDraft,
+    ): SaveArcResult {
+        if (arcs[arcId]?.first != userId) return SaveArcResult.NotFound
+        if (clashes(userId, arcId, draft)) return SaveArcResult.Clash
+        return save(userId, arcId, draft)
+    }
+
+    override suspend fun delete(
+        userId: UUID,
+        arcId: UUID,
+    ): Boolean {
+        if (arcs[arcId]?.first != userId) return false
+        arcs.remove(arcId)
+        attached.removeAll { it.first == arcId }
+        return true
+    }
+
+    override suspend fun attach(
+        userId: UUID,
+        arcId: UUID,
+        entryIds: List<UUID>,
+    ): Boolean {
+        if (arcs[arcId]?.first != userId) return false
+        attached += entryIds.filter { it in entriesOf[userId].orEmpty() }.map { arcId to it }
+        return true
+    }
+
+    override suspend fun detach(
+        userId: UUID,
+        arcId: UUID,
+        entryId: UUID,
+    ): Boolean {
+        if (arcs[arcId]?.first != userId) return false
+        attached -= arcId to entryId
+        return true
+    }
+
+    private fun clashes(
+        userId: UUID,
+        arcId: UUID,
+        draft: UserStoryArcDraft,
+    ) = arcs.filterKeys { it != arcId }.values.filter { it.first == userId }.map { it.second }.any { other ->
+        if (draft.catalogId != null) other.catalogId == draft.catalogId else other.catalogId == null && other.name.equals(draft.name, ignoreCase = true)
+    }
+
+    private fun save(
+        userId: UUID,
+        arcId: UUID,
+        draft: UserStoryArcDraft,
+    ): SaveArcResult {
+        val arc = UserStoryArc(UserStoryArcId(arcId.toString()), draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId)
+        arcs[arcId] = userId to arc
+        return SaveArcResult.Saved(arc)
     }
 }
 

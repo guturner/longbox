@@ -24,6 +24,9 @@ import com.guturner.longbox.server.session.services.TokenService
 import com.guturner.longbox.server.sorting.persistence.JdbcContainerStore
 import com.guturner.longbox.server.sorting.rest.containerRoutes
 import com.guturner.longbox.server.sorting.services.ContainerService
+import com.guturner.longbox.server.tagging.persistence.JdbcUserStoryArcStore
+import com.guturner.longbox.server.tagging.rest.userStoryArcRoutes
+import com.guturner.longbox.server.tagging.services.UserStoryArcService
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -87,6 +90,7 @@ fun Application.module(config: AppConfig) {
     val collection = ComicBookCollectionService(collectionStore, worker, eventBus, containerAssigner = containerStore)
     val containerService = ContainerService(containerStore, eventBus, eventBus)
     val pullListService = PullListService(JdbcPullListStore(db))
+    val storyArcService = UserStoryArcService(JdbcUserStoryArcStore(db))
 
     val imageClient = HttpClient(OkHttp) {
         followRedirects = false // a redirect could point the proxy at an internal host
@@ -162,6 +166,7 @@ fun Application.module(config: AppConfig) {
         catalogSearchRoutes(catalog)
         containerRoutes(containerService)
         pullListRoutes(pullListService)
+        userStoryArcRoutes(storyArcService)
         imageProxyRoutes(imageClient, allowedHosts = IMAGE_HOSTS)
 
         // Serve the built Compose/Wasm web app from the same origin, so cookies can be SameSite=Strict.

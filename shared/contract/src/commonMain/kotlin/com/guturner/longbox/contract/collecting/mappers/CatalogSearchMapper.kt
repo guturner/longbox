@@ -2,9 +2,12 @@ package com.guturner.longbox.contract.collecting.mappers
 
 import com.guturner.longbox.contract.collecting.dtos.ComicBookSeriesSummaryDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookPublisherDto
+import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
+import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 
 object CatalogSearchMapper {
@@ -28,4 +31,8 @@ object CatalogSearchMapper {
         yearBegan = dto.yearBegan,
         issueCount = dto.issueCount,
     )
+
+    fun asStoryArcRefDto(arc: StoryArcRef) = StoryArcRefDto(arc.id.value, arc.name)
+
+    fun asStoryArcRef(dto: StoryArcRefDto) = StoryArcRef(StoryArcId(dto.id), dto.name)
 }

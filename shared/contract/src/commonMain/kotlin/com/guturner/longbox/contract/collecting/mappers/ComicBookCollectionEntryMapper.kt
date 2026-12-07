@@ -3,6 +3,7 @@ package com.guturner.longbox.contract.collecting.mappers
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
 import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper.asComicBook
 import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper.asComicBookDto
+import com.guturner.longbox.contract.tagging.mappers.UserStoryArcMapper
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
@@ -19,6 +20,7 @@ object ComicBookCollectionEntryMapper {
         copyCount = entry.copyCount,
         containerId = entry.containerId?.value,
         containerName = entry.containerName,
+        userStoryArcs = entry.userStoryArcs.map(UserStoryArcMapper::asUserStoryArcRefDto),
     )
 
     fun asComicBookCollectionEntry(dto: ComicBookCollectionEntryDto): ComicBookCollectionEntry? {
@@ -41,6 +43,7 @@ object ComicBookCollectionEntryMapper {
             copyCount = dto.copyCount,
             containerId = dto.containerId?.let(::ContainerId),
             containerName = dto.containerName,
+            userStoryArcs = dto.userStoryArcs.map(UserStoryArcMapper::asUserStoryArcRef),
         )
     }
 }

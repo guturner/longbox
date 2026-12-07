@@ -1,0 +1,77 @@
+package com.guturner.longbox.contract.tagging.mappers
+
+import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
+import com.guturner.longbox.contract.tagging.dtos.UserStoryArcDto
+import com.guturner.longbox.contract.tagging.dtos.UserStoryArcRefDto
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
+import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class UserStoryArcMapperTest {
+
+    private val knightfall =
+        UserStoryArc(UserStoryArcId("a1"), "Knightfall", "Bane breaks the Bat.", "https://example.com/k.jpg", UserStoryArcColor.RED, StoryArcId(42))
+
+    @Test
+    fun testArcRoundTrip() {
+        // When
+        val dto = UserStoryArcMapper.asUserStoryArcDto(knightfall)
+
+        // Then
+        assertEquals(UserStoryArcDto("a1", "Knightfall", "Bane breaks the Bat.", "https://example.com/k.jpg", "RED", 42), dto)
+        assertEquals(knightfall, UserStoryArcMapper.asUserStoryArc(dto))
+    }
+
+    @Test
+    fun testAnArcOfYourOwnHasNoCatalogIdOrColour() {
+        // Given
+        val mine = UserStoryArc(UserStoryArcId("a2"), "Reading order")
+
+        // Then
+        assertEquals(mine, UserStoryArcMapper.asUserStoryArc(UserStoryArcMapper.asUserStoryArcDto(mine)))
+    }
+
+    @Test
+    fun testAnUnknownColourShowsAsNone() {
+        // Then: a colour a newer app version added
+        assertNull(UserStoryArcMapper.asUserStoryArc(UserStoryArcDto("a1", "Knightfall", color = "TEAL")).color)
+        assertNull(UserStoryArcMapper.asUserStoryArcRef(UserStoryArcRefDto("a1", "Knightfall", color = "TEAL")).color)
+    }
+
+    @Test
+    fun testRefRoundTrip() {
+        // Given
+        val ref = knightfall.ref
+
+        // When
+        val dto = UserStoryArcMapper.asUserStoryArcRefDto(ref)
+
+        // Then
+        assertEquals(UserStoryArcRefDto("a1", "Knightfall", "RED", 42), dto)
+        assertEquals(ref, UserStoryArcMapper.asUserStoryArcRef(dto))
+        assertEquals(UserStoryArcRef(UserStoryArcId("a2"), "Mine"), UserStoryArcMapper.asUserStoryArcRef(UserStoryArcRefDto("a2", "Mine")))
+    }
+
+    @Test
+    fun testSaveRequestRoundTrip() {
+        // When
+        val request = UserStoryArcMapper.asSaveUserStoryArcRequest(knightfall.draft)
+
+        // Then
+        assertEquals(SaveUserStoryArcRequest("Knightfall", "Bane breaks the Bat.", "https://example.com/k.jpg", "RED", 42), request)
+        assertEquals(knightfall.draft, UserStoryArcMapper.asUserStoryArcDraft(request))
+        assertEquals(UserStoryArcDraft("Mine"), UserStoryArcMapper.asUserStoryArcDraft(SaveUserStoryArcRequest("Mine")))
+    }
+
+    @Test
+    fun testASaveRequestWithAnUnknownColourIsRefused() {
+        // Then
+        assertNull(UserStoryArcMapper.asUserStoryArcDraft(SaveUserStoryArcRequest("Mine", color = "TEAL")))
+    }
+}

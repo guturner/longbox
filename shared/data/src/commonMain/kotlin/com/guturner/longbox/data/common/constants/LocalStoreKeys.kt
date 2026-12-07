@@ -24,4 +24,7 @@ object LocalStoreKeys {
     const val LEGACY_PULL_LIST = "pull-list-v1"
     const val LEGACY_PULL_LIST_PICK_UPS = "pull-list-checks-v1"
     const val LEGACY_PULL_LIST_SKIPS = "pull-list-skips-v1"
+
+    /** The account's arcs list as last fetched, for showing it away from home (FEAT-33). */
+    const val STORY_ARCS = "story-arcs-cache-v1"
 }

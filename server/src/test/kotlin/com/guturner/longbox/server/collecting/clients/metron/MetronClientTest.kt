@@ -380,6 +380,19 @@ class MetronClientTest {
     }
 
     @Test
+    fun testArcsSearchesByNameOnOnePage() = runTest {
+        // Given
+        metron = { ok("""{"count":1,"next":"https://metron.cloud/api/arc/?page=2","results":[{"id":42,"name":"Knightfall"}]}""") }
+
+        // When
+        val result = client().arcs("Knightfall")
+
+        // Then
+        assertEquals(listOf(MetronGeneric(42, "Knightfall")), assertIs<Result.Success<List<MetronGeneric>>>(result).value)
+        assertEquals("https://metron.cloud/api/arc/?name=Knightfall", requests.single().url.toString())
+    }
+
+    @Test
     fun testSeriesSearchesByNameAndPublisher() = runTest {
         // Given
         val saga = """{"id":500,"series":"Saga (2012)","year_began":2012,"issue_count":72,"publisher":{"id":7,"name":"Image"}}"""

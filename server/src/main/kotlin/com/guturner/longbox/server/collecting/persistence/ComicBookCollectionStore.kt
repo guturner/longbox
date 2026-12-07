@@ -2,6 +2,10 @@ package com.guturner.longbox.server.collecting.persistence
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
+import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
 import com.guturner.longbox.server.collecting.mappers.ComicBookCollectionEntryMapper.asComicBookCollectionEntry
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.prepare
@@ -9,6 +13,7 @@ import com.guturner.longbox.server.common.queryList
 import com.guturner.longbox.server.common.querySingle
 import com.guturner.longbox.server.common.update
 import kotlinx.serialization.json.Json
+import java.sql.Connection
 import java.time.Instant
 import java.util.UUID
 
@@ -75,6 +80,7 @@ class JdbcCollectionStore(
 ) : ComicBookCollectionStore {
 
     override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = db.transaction {
+        val arcs = attachedStoryArcs(userId)
         prepare(
             """
             select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count,
@@ -87,7 +93,27 @@ class JdbcCollectionStore(
             """.trimIndent(),
             userId,
         ).queryList { asComicBookCollectionEntry(json, it) }
+            .map { entry -> arcs[entry.id.value]?.let { entry.copy(userStoryArcs = it) } ?: entry }
     }
+
+    /** The arcs from the user's list attached to each of their comics, by name (FEAT-33), keyed by entry id. */
+    private fun Connection.attachedStoryArcs(userId: UUID): Map<String, List<UserStoryArcRef>> = prepare(
+        """
+        select ea.entry_id, a.id, a.name, a.color, a.catalog_id
+        from entry_story_arc ea
+        join user_story_arc a on a.id = ea.arc_id
+        where a.user_id = ?
+        order by lower(a.name), a.created_at
+        """.trimIndent(),
+        userId,
+    ).queryList { rs ->
+        rs.getObject("entry_id", UUID::class.java).toString() to UserStoryArcRef(
+            id = UserStoryArcId(rs.getObject("id", UUID::class.java).toString()),
+            name = rs.getString("name"),
+            color = UserStoryArcColor.entries.firstOrNull { it.name == rs.getString("color") },
+            catalogId = rs.getLong("catalog_id").takeUnless { rs.wasNull() }?.let(::StoryArcId),
+        )
+    }.groupBy({ it.first }, { it.second })
 
     override suspend fun find(
         userId: UUID,

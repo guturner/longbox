@@ -3,9 +3,12 @@ package com.guturner.longbox.contract.collecting.mappers
 import com.guturner.longbox.contract.collecting.dtos.ComicBookSeriesSummaryDto
 import com.guturner.longbox.contract.collecting.dtos.SeriesSearchResponse
 import com.guturner.longbox.contract.crediting.dtos.ComicBookPublisherDto
+import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
+import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -47,5 +50,18 @@ class CatalogSearchMapperTest {
         // Then
         val summary = CatalogSearchMapper.asComicBookSeriesSummary(response.series.single())
         assertEquals(ComicBookSeriesSummary(ComicBookSeriesId(500), "Saga (2012)", image), summary)
+    }
+
+    @Test
+    fun testStoryArcRoundTrips() {
+        // Given
+        val arc = StoryArcRef(StoryArcId(42), "Knightfall")
+
+        // When
+        val dto = CatalogSearchMapper.asStoryArcRefDto(arc)
+
+        // Then
+        assertEquals(StoryArcRefDto(42, "Knightfall"), dto)
+        assertEquals(arc, CatalogSearchMapper.asStoryArcRef(dto))
     }
 }

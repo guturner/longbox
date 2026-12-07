@@ -111,7 +111,7 @@ class ComicBookCollectionTest {
         // Given
         val filter = ComicBookCollectionQueryFilter(
             writerIds = setOf(kingComicBookCreator.id, snyderComicBookCreator.id),
-            storyArcIds = setOf(absolutePowerStoryArc.id),
+            storyArcs = setOf(StoryArcKey.Catalog(absolutePowerStoryArc.id)),
         )
 
         // Then

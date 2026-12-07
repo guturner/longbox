@@ -41,14 +41,18 @@ import com.guturner.longbox.domain.crediting.constants.ComicBookCreatorRole
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.common.Loadable
+import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
+import com.guturner.longbox.ui.tagging.StoryArcChip
+import com.guturner.longbox.ui.tagging.UserStoryArcSheet
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -64,10 +68,16 @@ fun ComicBookDetailScreen(
     onMoveToContainer: (ComicBookCollectionEntryId, ContainerId) -> Unit = { _, _ -> },
     onRemoveFromContainer: (ComicBookCollectionEntryId) -> Unit = {},
     onCreateAndMove: (ComicBookCollectionEntryId, String, ContainerKind) -> Unit = { _, _, _ -> },
+    /** The user's arcs list, to attach arcs to a copy (FEAT-33); null hides it. */
+    storyArcs: UserStoryArcsViewModel? = null,
+    onBrowseArcs: () -> Unit = {},
+    onShowArc: (StoryArcKey) -> Unit = {},
 ) {
     val comic by viewModel.comicBook.collectAsStateWithLifecycle()
     val copies by viewModel.ownedCopies.collectAsStateWithLifecycle()
     var moveEntry by remember { mutableStateOf<ComicBookCollectionEntryId?>(null) }
+    val arcsState = storyArcs?.state?.collectAsStateWithLifecycle()?.value
+    var arcsEntry by remember { mutableStateOf<ComicBookCollectionEntryId?>(null) }
 
     Scaffold(
         topBar = {
@@ -134,8 +144,15 @@ fun ComicBookDetailScreen(
                                 }
                             }
                             Row {
+                                if (storyArcs != null && !copy.isQueuedOnDevice) TextButton(onClick = { arcsEntry = copy.id }) { Text("Arcs") }
                                 TextButton(onClick = { moveEntry = copy.id }) { Text("Move") }
                                 TextButton(onClick = { onRemoveCopy(copy.id) }) { Text("Remove") }
+                            }
+                        }
+                        // Arcs from the user's list attached to this copy by hand (FEAT-33).
+                        if (copy.userStoryArcs.isNotEmpty()) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                copy.userStoryArcs.forEach { arc -> StoryArcChip(arc.name, arc.color) { onShowArc(StoryArcKey.of(arc)) } }
                             }
                         }
                     }
@@ -155,6 +172,22 @@ fun ComicBookDetailScreen(
                 MetronAttribution()
             }
         }
+    }
+
+    val arcsFor = arcsEntry
+    if (storyArcs != null && arcsState != null && arcsFor != null) {
+        UserStoryArcSheet(
+            title = "Arcs for this copy",
+            choices = arcsState.choicesFor(listOf(arcsFor)),
+            busyArcIds = arcsState.busyArcIds,
+            onToggle = { arc -> storyArcs.toggle(arc.id, listOf(arcsFor)) },
+            onCreate = { draft -> storyArcs.createAndAttach(draft, listOf(arcsFor)) },
+            onManageArcs = {
+                arcsEntry = null
+                onBrowseArcs()
+            },
+            onDismiss = { arcsEntry = null },
+        )
     }
 
     moveEntry?.let { entryId ->

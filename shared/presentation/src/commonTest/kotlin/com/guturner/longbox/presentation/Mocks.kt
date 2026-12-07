@@ -5,6 +5,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.StoryArc
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
@@ -17,6 +18,7 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
@@ -33,6 +35,9 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,7 +117,16 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
     val publisherQueries = mutableListOf<String>()
     val seriesQueries = mutableListOf<Pair<String, PublisherId?>>()
 
+    val storyArcs = mutableListOf<StoryArcRef>()
+    val storyArcQueries = mutableListOf<String>()
+
     var searchError: ApplicationError? = null
+
+    override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> {
+        storyArcQueries += query
+        searchError?.let { return Result.Failure(it) }
+        return Result.Success(storyArcs.filter { it.name.contains(query, ignoreCase = true) })
+    }
 
     override suspend fun searchPublishers(query: String): Result<List<ComicBookPublisher>> {
         publisherQueries += query
@@ -393,5 +407,64 @@ class MockPullListRepository : PullListRepository {
     ) {
         skipToggles += weekStart to comicBookId
         skips(weekStart).update { if (comicBookId in it) it - comicBookId else it + comicBookId }
+    }
+}
+
+/** The user's arcs list in memory, as the server keeps it: one copy of a Metron arc, sorted by name. */
+class MockUserStoryArcRepository : UserStoryArcRepository {
+    val arcs = MutableStateFlow(emptyList<UserStoryArc>())
+    val attached = mutableListOf<Pair<UserStoryArcId, List<ComicBookCollectionEntryId>>>()
+    val detached = mutableListOf<Pair<UserStoryArcId, ComicBookCollectionEntryId>>()
+    val deleted = mutableListOf<UserStoryArcId>()
+    var refreshCount = 0
+
+    /** Applies to every call that would reach the server. */
+    var error: ApplicationError? = null
+
+    /** Holds attaching in flight. */
+    var attachGate: CompletableDeferred<Unit>? = null
+
+    override fun observeArcs(): Flow<List<UserStoryArc>> = arcs
+    override suspend fun refreshArcs(): Result<Unit> {
+        refreshCount++
+        return error?.let { Result.Failure(it) } ?: Result.Success(Unit)
+    }
+    override suspend fun createArc(draft: UserStoryArcDraft): Result<UserStoryArc> {
+        error?.let { return Result.Failure(it) }
+        val arc = UserStoryArc(UserStoryArcId("arc-${arcs.value.size + 1}"), draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId)
+        arcs.update { (it + arc).sortedBy { a -> a.name.lowercase() } }
+        return Result.Success(arc)
+    }
+    override suspend fun updateArc(
+        id: UserStoryArcId,
+        draft: UserStoryArcDraft,
+    ): Result<UserStoryArc> {
+        error?.let { return Result.Failure(it) }
+        val arc = UserStoryArc(id, draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId)
+        arcs.update { list -> list.map { if (it.id == id) arc else it } }
+        return Result.Success(arc)
+    }
+    override suspend fun deleteArc(id: UserStoryArcId): Result<Unit> {
+        error?.let { return Result.Failure(it) }
+        deleted += id
+        arcs.update { list -> list.filterNot { it.id == id } }
+        return Result.Success(Unit)
+    }
+    override suspend fun attachArc(
+        id: UserStoryArcId,
+        entryIds: List<ComicBookCollectionEntryId>,
+    ): Result<Unit> {
+        attachGate?.await()
+        error?.let { return Result.Failure(it) }
+        attached += id to entryIds
+        return Result.Success(Unit)
+    }
+    override suspend fun detachArc(
+        id: UserStoryArcId,
+        entryId: ComicBookCollectionEntryId,
+    ): Result<Unit> {
+        error?.let { return Result.Failure(it) }
+        detached += id to entryId
+        return Result.Success(Unit)
     }
 }

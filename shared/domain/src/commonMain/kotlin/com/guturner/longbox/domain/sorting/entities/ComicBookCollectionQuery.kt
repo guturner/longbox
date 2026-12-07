@@ -4,7 +4,6 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
-import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 
 data class ComicBookCollectionQuery(
@@ -24,7 +23,8 @@ data class ComicBookCollectionFacets(
     val publishers: List<Facet<PublisherId>>,
     val writers: List<Facet<ComicBookCreatorId>>,
     val artists: List<Facet<ComicBookCreatorId>>,
-    val storyArcs: List<Facet<StoryArcId>>,
+    /** Metron's arcs and the user's own together, most used first (FEAT-33). */
+    val storyArcs: List<Facet<StoryArcKey>>,
 ) {
     companion object {
         val EMPTY = ComicBookCollectionFacets(series = emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
@@ -36,9 +36,13 @@ data class ComicBookCollectionFacets(
                 publishers = comics.facet({ it.publisher.id }, { it.publisher.name }),
                 writers = comics.flatMap { it.writers.distinct() }.facet({ it.id }, { it.name }),
                 artists = comics.flatMap { it.artists.distinct() }.facet({ it.id }, { it.name }),
-                storyArcs = comics.flatMap { it.storyArcs.distinct() }.facet({ it.id }, { it.name }),
+                storyArcs = entries.flatMap { it.storyArcNames().toList() }.facet({ it.first }, { it.second }),
             )
         }
+
+        /** Each arc the comic is in, once, with its name: Metron's name wins for an arc the user attached too. */
+        private fun ComicBookCollectionEntry.storyArcNames(): Map<StoryArcKey, String> =
+            userStoryArcs.associate { StoryArcKey.of(it) to it.name } + comicBook?.storyArcs.orEmpty().associate { StoryArcKey.Catalog(it.id) to it.name }
 
         private fun <T, K> List<T>.facet(
             key: (T) -> K,

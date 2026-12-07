@@ -2,6 +2,7 @@ package com.guturner.longbox.server.collecting.rest
 
 import com.guturner.longbox.contract.collecting.dtos.PublisherSearchResponse
 import com.guturner.longbox.contract.collecting.dtos.SeriesSearchResponse
+import com.guturner.longbox.contract.collecting.dtos.StoryArcSearchResponse
 import com.guturner.longbox.contract.collecting.mappers.CatalogSearchMapper
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
@@ -22,7 +23,7 @@ import io.ktor.server.routing.route
 /** Longest search text accepted; Metron names are far shorter, and this keeps junk off its API. */
 internal const val MAX_SEARCH_QUERY_LENGTH = 100
 
-/** Type-ahead search over the catalog, for building pull list entries. */
+/** Type-ahead search over the catalog, for building pull list entries and the arcs list. */
 fun Route.catalogSearchRoutes(search: ComicBookCatalogSearchRepository) {
     authenticate(SESSION_AUTH) {
         rateLimit(API_RATE_LIMIT) {
@@ -32,6 +33,11 @@ fun Route.catalogSearchRoutes(search: ComicBookCatalogSearchRepository) {
                     call.respondOutcome(search.searchPublishers(query)) { publishers ->
                         PublisherSearchResponse(publishers.map(CatalogSearchMapper::asComicBookPublisherDto))
                     }
+                }
+
+                get("arcs") {
+                    val query = call.searchQuery() ?: return@get call.respondBadSearch()
+                    call.respondOutcome(search.searchStoryArcs(query)) { arcs -> StoryArcSearchResponse(arcs.map(CatalogSearchMapper::asStoryArcRefDto)) }
                 }
 
                 get("series") {

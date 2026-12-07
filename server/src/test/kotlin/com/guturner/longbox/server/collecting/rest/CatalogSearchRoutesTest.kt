@@ -3,13 +3,17 @@ package com.guturner.longbox.server.collecting.rest
 import com.guturner.longbox.contract.collecting.dtos.ComicBookSeriesSummaryDto
 import com.guturner.longbox.contract.collecting.dtos.PublisherSearchResponse
 import com.guturner.longbox.contract.collecting.dtos.SeriesSearchResponse
+import com.guturner.longbox.contract.collecting.dtos.StoryArcSearchResponse
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookPublisherDto
+import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
+import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.server.MockComicBookCatalogSearchRepository
 import com.guturner.longbox.server.TestSessions
@@ -34,6 +38,7 @@ class CatalogSearchRoutesTest {
         publishers += listOf(image, marvel)
         series += ComicBookSeriesSummary(ComicBookSeriesId(500), "Saga (2012)", image, yearBegan = 2012, issueCount = 72)
         series += ComicBookSeriesSummary(ComicBookSeriesId(600), "Savage Avengers (2019)", marvel)
+        storyArcs += StoryArcRef(StoryArcId(42), "Knightfall")
     }
 
     private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { catalogSearchRoutes(search) }
@@ -64,6 +69,32 @@ class CatalogSearchRoutesTest {
         // Then
         assertEquals(PublisherSearchResponse(listOf(ComicBookPublisherDto(7, "Image"))), response.body<PublisherSearchResponse>())
         assertEquals(listOf("imag"), search.publisherQueries)
+    }
+
+    @Test
+    fun testSearchStoryArcs() = testApplication {
+        // Given
+        api()
+
+        // When
+        val response = signedIn().get("$API_V1/catalog/arcs?q=%20knight%20")
+
+        // Then
+        assertEquals(StoryArcSearchResponse(listOf(StoryArcRefDto(42, "Knightfall"))), response.body<StoryArcSearchResponse>())
+        assertEquals(listOf("knight"), search.storyArcQueries)
+    }
+
+    @Test
+    fun testATooLongArcSearchIsRefused() = testApplication {
+        // Given
+        api()
+
+        // When
+        val response = signedIn().get("$API_V1/catalog/arcs?q=" + "a".repeat(101))
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(search.storyArcQueries.isEmpty())
     }
 
     @Test

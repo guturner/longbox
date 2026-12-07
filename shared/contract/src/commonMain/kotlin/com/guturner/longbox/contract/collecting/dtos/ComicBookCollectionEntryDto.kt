@@ -1,5 +1,6 @@
 package com.guturner.longbox.contract.collecting.dtos
 
+import com.guturner.longbox.contract.tagging.dtos.UserStoryArcRefDto
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -14,6 +15,8 @@ data class ComicBookCollectionEntryDto(
     val copyCount: Int = 1,
     val containerId: String? = null,
     val containerName: String? = null,
+    /** Arcs from the user's list attached to this copy by hand (FEAT-33). */
+    val userStoryArcs: List<UserStoryArcRefDto> = emptyList(),
 )
 
 @Serializable

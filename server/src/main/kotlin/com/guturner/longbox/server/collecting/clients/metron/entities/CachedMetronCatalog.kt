@@ -9,6 +9,7 @@ import com.guturner.longbox.contract.sorting.mappers.StoryArcMapper
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.StoryArc
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.common.ApplicationError
@@ -53,6 +54,7 @@ class CachedMetronCatalog(
     private val releasesCache = ConcurrentHashMap<String, Pair<Instant, List<ComicBook>>>()
     private val publisherSearchCache = ConcurrentHashMap<String, Pair<Instant, List<ComicBookPublisher>>>()
     private val seriesSearchCache = ConcurrentHashMap<String, Pair<Instant, List<ComicBookSeriesSummary>>>()
+    private val arcSearchCache = ConcurrentHashMap<String, Pair<Instant, List<StoryArcRef>>>()
 
     override suspend fun findComicBookByBarcode(barcode: String): Result<ComicBook?> {
         val cached = db.transaction {
@@ -135,6 +137,14 @@ class CachedMetronCatalog(
         if (name.length < MIN_SEARCH_LENGTH) return Result.Success(emptyList())
         return cachedSearch(publisherSearchCache, name.lowercase()) {
             metron.publishers(name).map { publishers -> publishers.map(MetronMapper::asPublisher).sortedBy { it.name.lowercase() } }
+        }
+    }
+
+    override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> {
+        val name = query.trim()
+        if (name.length < MIN_SEARCH_LENGTH) return Result.Success(emptyList())
+        return cachedSearch(arcSearchCache, name.lowercase()) {
+            metron.arcs(name).map { arcs -> arcs.map(MetronMapper::asStoryArcRef).sortedBy { it.name.lowercase() } }
         }
     }
 

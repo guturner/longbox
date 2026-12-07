@@ -59,9 +59,11 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.components.PendingCover
 import com.guturner.longbox.ui.components.coverImageLoader
+import com.guturner.longbox.ui.tagging.StoryArcDots
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -93,6 +95,8 @@ internal fun BoxBrowseContent(
     selectedComicBookCollectionEntryIds: List<ComicBookCollectionEntryId> = emptyList(),
     onEnterSelection: ((ComicBookCollectionEntryId) -> Unit)? = null,
     onToggleSelection: ((ComicBookCollectionEntryId) -> Unit)? = null,
+    /** Arcs on the user's list each comic is in, shown as dots on its cover (FEAT-33). */
+    arcsOn: (ComicBookCollectionEntry) -> List<UserStoryArc> = { emptyList() },
     modifier: Modifier = Modifier,
 ) {
     if (entries.isEmpty()) return
@@ -209,6 +213,7 @@ internal fun BoxBrowseContent(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            StoryArcDots(arcsOn(entry), Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 44.dp))
                         }
 
                         entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedBarcode}", colorKey)
