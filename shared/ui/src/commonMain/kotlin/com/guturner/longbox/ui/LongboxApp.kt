@@ -55,6 +55,7 @@ import com.guturner.longbox.presentation.tagging.views.StoryArcBuilderViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.collecting.ComicBookCollectionScreen
 import com.guturner.longbox.ui.collecting.ComicBookDetailScreen
+import com.guturner.longbox.ui.collecting.ComicDetailOrigin
 import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.LocalCoverImageLoader
@@ -72,7 +73,11 @@ import kotlinx.serialization.Serializable
 
 @Serializable internal data object LibraryRoute
 
-@Serializable internal data class ComicRoute(val id: Long)
+/** A comic's detail page; [origin] is a [ComicDetailOrigin] name, deciding the actions it offers (FEAT-34). */
+@Serializable internal data class ComicRoute(
+    val id: Long,
+    val origin: String = ComicDetailOrigin.LIBRARY.name,
+)
 
 @Serializable internal data class CreatorRoute(val id: Long)
 
@@ -260,7 +265,8 @@ private fun SignedInApp(
             )
         }
         composable<ComicRoute> { entry ->
-            val id = ComicBookId(entry.toRoute<ComicRoute>().id)
+            val route = entry.toRoute<ComicRoute>()
+            val id = ComicBookId(route.id)
             val vm = viewModel(key = "comic-${id.value}") { ComicBookDetailViewModel(id, graph.lookupComicBookInCatalog, graph.collectionRepository) }
             ComicBookDetailScreen(
                 viewModel = vm,
@@ -277,6 +283,7 @@ private fun SignedInApp(
                 storyArcs = storyArcsVm,
                 onBrowseArcs = { nav.navigate(StoryArcsRoute) },
                 onShowArc = { key -> showInLibrary(ComicBookCollectionQueryFilter(storyArcs = setOf(key))) },
+                origin = ComicDetailOrigin.entries.firstOrNull { it.name == route.origin } ?: ComicDetailOrigin.LIBRARY,
             )
         }
         composable<CreatorRoute> { entry ->
@@ -302,7 +309,14 @@ private fun SignedInApp(
         }
         composable<ReleasesRoute> {
             val vm = viewModel { ComicBookReleaseWeekViewModel(graph.lookupWeeklyPullList, graph.collectionRepository, graph.clock) }
-            ReleasesScreen(vm, onBack = navigator::back, onGoHome = navigator::goHome, coverSize = coverSize, onCoverSizeChange = graph::setCoverSize)
+            ReleasesScreen(
+                vm,
+                onBack = navigator::back,
+                onGoHome = navigator::goHome,
+                coverSize = coverSize,
+                onCoverSizeChange = graph::setCoverSize,
+                onOpenComic = { nav.navigate(ComicRoute(it.value, ComicDetailOrigin.NEW_RELEASES.name)) },
+            )
         }
         composable<StoryArcsRoute> {
             val builderVm = viewModel {
@@ -331,6 +345,7 @@ private fun SignedInApp(
                 onGoHome = navigator::goHome,
                 coverSize = coverSize,
                 onCoverSizeChange = graph::setCoverSize,
+                onOpenComic = { nav.navigate(ComicRoute(it.value, ComicDetailOrigin.PULL_LIST.name)) },
             )
         }
         composable<HelpRoute> {
@@ -423,7 +438,8 @@ private fun HelpScreen(
             item {
                 HelpSection(
                     "Pull list",
-                    "Track new releases by publisher or series. Each Wednesday the list updates with that week's releases. Check off issues as you buy them.",
+                    "Track new releases by publisher or series. Each Wednesday the list updates with that week's releases. Check off issues as you buy them. " +
+                        "Tap a comic here or in New Releases to see its details.",
                 )
             }
             item {

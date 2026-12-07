@@ -72,6 +72,8 @@ fun ComicBookDetailScreen(
     storyArcs: UserStoryArcsViewModel? = null,
     onBrowseArcs: () -> Unit = {},
     onShowArc: (StoryArcKey) -> Unit = {},
+    /** Where the page was opened from, which decides the actions it offers (FEAT-34). */
+    origin: ComicDetailOrigin = ComicDetailOrigin.LIBRARY,
 ) {
     val comic by viewModel.comicBook.collectAsStateWithLifecycle()
     val copies by viewModel.ownedCopies.collectAsStateWithLifecycle()
@@ -143,10 +145,12 @@ fun ComicBookDetailScreen(
                                     )
                                 }
                             }
-                            Row {
-                                if (storyArcs != null && !copy.isQueuedOnDevice) TextButton(onClick = { arcsEntry = copy.id }) { Text("Arcs") }
-                                TextButton(onClick = { moveEntry = copy.id }) { Text("Move") }
-                                TextButton(onClick = { onRemoveCopy(copy.id) }) { Text("Remove") }
+                            if (origin.managesCopies) {
+                                Row {
+                                    if (storyArcs != null && !copy.isQueuedOnDevice) TextButton(onClick = { arcsEntry = copy.id }) { Text("Arcs") }
+                                    TextButton(onClick = { moveEntry = copy.id }) { Text("Move") }
+                                    TextButton(onClick = { onRemoveCopy(copy.id) }) { Text("Remove") }
+                                }
                             }
                         }
                         // Arcs from the user's list attached to this copy by hand (FEAT-33).
@@ -158,17 +162,19 @@ fun ComicBookDetailScreen(
                     }
                 }
                 HorizontalDivider()
-                TextButton(
-                    onClick = {
-                        onAddSeriesToPullList(
-                            PullListEntry.BySeries(
-                                comicBookSeriesId = c.value.series.id,
-                                seriesName = c.value.series.displayName,
-                                publisherName = c.value.publisher.name,
-                            ),
-                        )
-                    },
-                ) { Text("+ Track this series on pull list") }
+                if (origin.offersTrackSeries) {
+                    TextButton(
+                        onClick = {
+                            onAddSeriesToPullList(
+                                PullListEntry.BySeries(
+                                    comicBookSeriesId = c.value.series.id,
+                                    seriesName = c.value.series.displayName,
+                                    publisherName = c.value.publisher.name,
+                                ),
+                            )
+                        },
+                    ) { Text("+ Track this series on pull list") }
+                }
                 MetronAttribution()
             }
         }
