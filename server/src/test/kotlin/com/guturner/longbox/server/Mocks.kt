@@ -25,6 +25,7 @@ import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
@@ -200,7 +201,6 @@ class MockContainerStore : ContainerStore {
 
     /** The slots of every updateLayout call that reached the store. */
     val layouts = mutableListOf<List<UUID?>>()
-    val entryReorders = mutableListOf<Pair<UUID?, List<UUID>>>()
     var writeFailure: RuntimeException? = null
 
     /** When true, moving or unsorting an unknown entry treats it as an unsorted stack entry; when false, it's not found. */
@@ -277,14 +277,11 @@ class MockContainerStore : ContainerStore {
         return list(userId).sortedBy { it.sortOrder }
     }
 
-    override suspend fun reorderEntries(
+    override suspend fun updateEntrySort(
         userId: UUID,
-        containerId: UUID?,
-        entryIds: List<UUID>,
-    ) {
-        writeFailure?.let { throw it }
-        entryReorders += containerId to entryIds
-    }
+        containerId: UUID,
+        sort: ComicBookCollectionSortSpec,
+    ): Container? = update(userId, containerId) { it.copy(entrySort = sort) }
 
     override suspend fun delete(
         userId: UUID,

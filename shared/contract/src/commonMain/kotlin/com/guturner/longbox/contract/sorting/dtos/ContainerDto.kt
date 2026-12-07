@@ -15,7 +15,20 @@ data class ContainerDto(
     val labelShowInQr: Boolean = true,
     /** 1-based shelf slot (slot index + 1). Gaps are empty slots, so values needn't be contiguous. */
     val sortOrder: Int = 0,
+    /** How the container's comics are ordered; empty for the default order. */
+    val entrySort: List<EntrySortLevelDto> = emptyList(),
 )
+
+/** One level of a container's comic order: [field] is a ComicBookCollectionSortField name. */
+@Serializable
+data class EntrySortLevelDto(
+    val field: String,
+    val ascending: Boolean = true,
+)
+
+/** Saves how a container's comics are ordered; no levels goes back to the default order. */
+@Serializable
+data class UpdateContainerEntrySortRequest(val levels: List<EntrySortLevelDto> = emptyList())
 
 @Serializable
 data class ContainerListResponse(val containers: List<ContainerDto>)

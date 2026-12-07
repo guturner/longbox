@@ -4,6 +4,7 @@ import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.UpdateContainerEntrySortRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
@@ -14,7 +15,11 @@ import com.guturner.longbox.data.sorting.entities.PendingShelfLayout
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -352,6 +357,45 @@ class OfflineFirstContainerRepositoryTest {
     }
 
     @Test
+    fun testAContainersComicOrderIsSavedForEveryDevice() = runTest {
+        // Given
+        val repo = newRepo()
+        repo.refreshContainers()
+        val sort = ComicBookCollectionSortSpec(
+            listOf(
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE),
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER, false),
+            ),
+        )
+
+        // When
+        val result = repo.updateContainerEntrySort(ContainerId("a"), sort)
+
+        // Then: shown here at once, and on another device once it refreshes
+        assertEquals(sort, assertIs<Result.Success<Container>>(result).value.entrySort)
+        assertEquals(sort, repo.observeContainers().first().single { it.id == ContainerId("a") }.entrySort)
+        val otherDevice = newRepo()
+        otherDevice.refreshContainers()
+        assertEquals(sort, otherDevice.observeContainers().first().single { it.id == ContainerId("a") }.entrySort)
+    }
+
+    @Test
+    fun testAComicOrderThatCannotBeSavedIsReported() = runTest {
+        // Given
+        val repo = newRepo()
+        repo.refreshContainers()
+        online = false
+
+        // When
+        val sort = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE)))
+        val result = repo.updateContainerEntrySort(ContainerId("a"), sort)
+
+        // Then
+        assertEquals(ApplicationError.Offline, assertIs<Result.Failure>(result).error)
+        assertEquals(ComicBookCollectionSortSpec(), repo.observeContainers().first().single { it.id == ContainerId("a") }.entrySort)
+    }
+
+    @Test
     fun testShelvesCachedWhenTheyHeldThreeKeepTheirShelves() = runTest {
         // Given: cached when shelves held 3, so c (slot 4) was first on shelf 2
         val store = InMemoryKeyValueStore()
@@ -479,6 +523,13 @@ class OfflineFirstContainerRepositoryTest {
                 )
                 serverContainers = serverContainers + created
                 respond(json.encodeToString(ContainerDto.serializer(), created), HttpStatusCode.Created, jsonHeaders)
+            }
+
+            request.method == HttpMethod.Put && path.endsWith("/entry-sort") -> {
+                val body = json.decodeFromString(UpdateContainerEntrySortRequest.serializer(), (request.body as TextContent).text)
+                val id = path.removeSuffix("/entry-sort").substringAfterLast('/')
+                serverContainers = serverContainers.map { if (it.id == id) it.copy(entrySort = body.levels) else it }
+                respond(json.encodeToString(ContainerDto.serializer(), serverContainers.single { it.id == id }), HttpStatusCode.OK, jsonHeaders)
             }
 
             request.method == HttpMethod.Delete && path.startsWith("$API_V1/containers/") -> {

@@ -6,6 +6,7 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import kotlinx.coroutines.flow.Flow
 
@@ -26,10 +27,12 @@ interface ContainerRepository {
         label: ContainerLabel?,
     ): Result<Container>
     suspend fun reorderContainers(orderedIds: List<ContainerId>): Result<Unit>
-    suspend fun reorderComicBookCollectionEntriesInContainer(
-        containerId: ContainerId,
-        orderedComicBookCollectionEntryIds: List<ComicBookCollectionEntryId>,
-    ): Result<Unit>
+
+    /** Saves how [id]'s comics are ordered, for every device on the account; an empty [sort] goes back to the default order. */
+    suspend fun updateContainerEntrySort(
+        id: ContainerId,
+        sort: ComicBookCollectionSortSpec,
+    ): Result<Container>
     suspend fun deleteContainer(id: ContainerId): Result<Unit>
     suspend fun moveComicBookCollectionEntryToContainer(
         comicBookCollectionEntryId: ComicBookCollectionEntryId,

@@ -13,4 +13,6 @@ data class Container(
     val label: ContainerLabel? = null,
     /** 1-based shelf slot, shared by every device on the account (see [ShelfLayout]); 0 = not placed yet. */
     val sortOrder: Int = 0,
+    /** How the comics in this container are ordered, shared by every device on the account; empty for the default order. */
+    val entrySort: ComicBookCollectionSortSpec = ComicBookCollectionSortSpec(),
 )

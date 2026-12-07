@@ -1,6 +1,5 @@
 package com.guturner.longbox.server.sorting.rest
 
-import com.guturner.longbox.contract.collecting.dtos.ReorderComicBookEntriesRequest
 import com.guturner.longbox.contract.collecting.mappers.ComicBookCollectionEntryMapper
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
@@ -8,6 +7,7 @@ import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
+import com.guturner.longbox.contract.sorting.dtos.UpdateContainerEntrySortRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.contract.sorting.mappers.ContainerMapper
@@ -107,10 +107,10 @@ fun Route.containerRoutes(containers: ContainerService) {
                     }
                 }
 
-                put("{containerId}/entries/order") {
-                    val request = call.receive<ReorderComicBookEntriesRequest>()
-                    when (val result = containers.reorderEntries(call.userId(), call.parameters["containerId"].orEmpty(), request.entryIds)) {
-                        is Result.Success -> call.respond(HttpStatusCode.NoContent)
+                put("{id}/entry-sort") {
+                    val request = call.receive<UpdateContainerEntrySortRequest>()
+                    when (val result = containers.updateEntrySort(call.userId(), call.parameters["id"].orEmpty(), request.levels)) {
+                        is Result.Success -> call.respond(ContainerMapper.asContainerDto(result.value))
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }

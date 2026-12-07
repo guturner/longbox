@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -153,7 +154,10 @@ internal fun ComicBookCollectionScreen(
                                 )
                             }
                         }
-                        // Sort button
+                        IconButton(onClick = viewModel::refresh) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
+                        }
+                        // Sort button; in a container, the order is saved for every device
                         IconButton(onClick = { showSortDialog = true }) {
                             Icon(Icons.Filled.Sort, contentDescription = "Sort")
                         }
@@ -207,28 +211,12 @@ internal fun ComicBookCollectionScreen(
                                     openFacet = FacetKind.EVENT
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text("Refresh") },
-                                onClick = {
-                                    menuOpen = false
-                                    viewModel.refresh()
-                                },
-                            )
                             if (state.comicBookCollectionEntries.any { it.comicBook == null }) {
                                 DropdownMenuItem(
                                     text = { Text("Remove all unresolved") },
                                     onClick = {
                                         menuOpen = false
                                         viewModel.removeAllUnresolved()
-                                    },
-                                )
-                            }
-                            if (activeContainer != null && state.userSortSpec != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Save order") },
-                                    onClick = {
-                                        menuOpen = false
-                                        viewModel.saveEntryOrder(activeContainer.id)
                                     },
                                 )
                             }

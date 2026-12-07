@@ -1,10 +1,15 @@
 package com.guturner.longbox.contract.sorting.mappers
 
+import com.guturner.longbox.contract.sorting.dtos.ContainerDto
+import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,5 +46,42 @@ class ContainerMapperTest {
         assertEquals("ABOVE", containerDto.labelTextPosition)
         assertEquals(true, containerDto.labelShowInQr)
         assertEquals(0, containerDto.sortOrder)
+    }
+
+    @Test
+    fun testEntrySortRoundTrips() {
+        // Given
+        val sort = ComicBookCollectionSortSpec(
+            listOf(
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE),
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER, false),
+            ),
+        )
+        val container = Container(ContainerId("c"), "Long Box 1", ContainerKind.LONG_BOX, entryCount = 0, createdAtEpochMillis = 0, entrySort = sort)
+
+        // When
+        val dto = ContainerMapper.asContainerDto(container)
+
+        // Then
+        assertEquals(listOf(EntrySortLevelDto("TITLE", true), EntrySortLevelDto("ISSUE_NUMBER", false)), dto.entrySort)
+        assertEquals(sort, ContainerMapper.asContainer(dto)?.entrySort)
+    }
+
+    @Test
+    fun testEntrySortLeavesOutFieldsThisVersionDoesNotKnow() {
+        // When: saved by a newer version
+        val sort = ContainerMapper.asEntrySort(listOf(EntrySortLevelDto("SHOE_SIZE"), EntrySortLevelDto("TITLE")))
+
+        // Then
+        assertEquals(ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE))), sort)
+    }
+
+    @Test
+    fun testAContainerWithNoEntrySortHasTheDefaultOrder() {
+        // When
+        val container = ContainerMapper.asContainer(ContainerDto("c", "Long Box 1", "LONG_BOX", entryCount = 0, createdAtEpochMillis = 0))
+
+        // Then
+        assertEquals(ComicBookCollectionSortSpec(), container?.entrySort)
     }
 }

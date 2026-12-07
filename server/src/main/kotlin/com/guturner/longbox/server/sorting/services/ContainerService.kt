@@ -1,10 +1,13 @@
 package com.guturner.longbox.server.sorting.services
 
+import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
+import com.guturner.longbox.contract.sorting.mappers.ContainerMapper
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
@@ -107,19 +110,23 @@ class ContainerService(
             )
     }
 
-    suspend fun reorderEntries(
+    /** Saves how a container's comics are ordered, for every device on the account (FIX-64). */
+    suspend fun updateEntrySort(
         userId: UUID,
         containerId: String,
-        entryIds: List<String>,
-    ): Result<Unit> {
-        val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
+        levels: List<EntrySortLevelDto>,
+    ): Result<Container> {
+        val id = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
-        val ids = entryIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
-        if (ids.size != entryIds.size) return Result.Failure(ApplicationError.InvalidInput("One of those comics no longer exists."))
-        return runCatching { store.reorderEntries(userId, cId, ids) }
+        val sort = ContainerMapper.asEntrySort(levels)
+        if (sort.levels.size != levels.size) return Result.Failure(ApplicationError.InvalidInput("Unknown sort field."))
+        if (!sort.isValid) {
+            return Result.Failure(ApplicationError.InvalidInput("Sort by up to ${ComicBookCollectionSortSpec.MAX_LEVELS} different fields."))
+        }
+        return runCatching { store.updateEntrySort(userId, id, sort) }
             .fold(
-                onSuccess = { Result.Success(Unit) },
-                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "reorderEntries failed")) },
+                onSuccess = { updated -> updated?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound) },
+                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "updateEntrySort failed")) },
             )
     }
 

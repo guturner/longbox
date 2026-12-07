@@ -18,7 +18,9 @@ import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ComicBookCollectionSortSpecTest {
 
@@ -213,5 +215,41 @@ class ComicBookCollectionSortSpecTest {
 
         // When / Then
         assertEquals(listOf("e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.COVER_DATE to true)))
+    }
+
+    @Test
+    fun testUpToThreeDifferentFieldsIsValid() {
+        // Given
+        val fields = listOf(ComicBookCollectionSortField.TITLE, ComicBookCollectionSortField.ISSUE_NUMBER, ComicBookCollectionSortField.WRITER)
+
+        // Then
+        assertTrue(ComicBookCollectionSortSpec().isValid)
+        assertTrue(ComicBookCollectionSortSpec(fields.map { ComicBookCollectionSortLevel(it) }).isValid)
+    }
+
+    @Test
+    fun testMoreThanThreeLevelsIsNotValid() {
+        // Given
+        val fields = listOf(
+            ComicBookCollectionSortField.TITLE,
+            ComicBookCollectionSortField.ISSUE_NUMBER,
+            ComicBookCollectionSortField.WRITER,
+            ComicBookCollectionSortField.ARTIST,
+        )
+
+        // Then
+        assertFalse(ComicBookCollectionSortSpec(fields.map { ComicBookCollectionSortLevel(it) }).isValid)
+    }
+
+    @Test
+    fun testTheSameFieldTwiceIsNotValid() {
+        // Given
+        val levels = listOf(
+            ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE),
+            ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, false),
+        )
+
+        // Then
+        assertFalse(ComicBookCollectionSortSpec(levels).isValid)
     }
 }

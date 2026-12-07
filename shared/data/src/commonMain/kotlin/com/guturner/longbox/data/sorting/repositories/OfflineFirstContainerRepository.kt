@@ -1,7 +1,6 @@
 package com.guturner.longbox.data.sorting.repositories
 
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
-import com.guturner.longbox.contract.collecting.dtos.ReorderComicBookEntriesRequest
 import com.guturner.longbox.contract.collecting.mappers.ComicBookCollectionEntryMapper
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
@@ -10,6 +9,7 @@ import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
+import com.guturner.longbox.contract.sorting.dtos.UpdateContainerEntrySortRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.contract.sorting.mappers.ContainerMapper
@@ -26,6 +26,7 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
@@ -258,19 +259,36 @@ class OfflineFirstContainerRepository(
         }
     }
 
-    override suspend fun reorderComicBookCollectionEntriesInContainer(
-        containerId: ContainerId,
-        orderedComicBookCollectionEntryIds: List<ComicBookCollectionEntryId>,
-    ): Result<Unit> {
+    override suspend fun updateContainerEntrySort(
+        id: ContainerId,
+        sort: ComicBookCollectionSortSpec,
+    ): Result<Container> {
         val result = apiClient.send {
             method = HttpMethod.Put
-            url.takeFrom("$API_V1/containers/${containerId.value}/entries/order")
+            url.takeFrom("$API_V1/containers/${id.value}/entry-sort")
             contentType(ContentType.Application.Json)
-            setBody(ReorderComicBookEntriesRequest(orderedComicBookCollectionEntryIds.map { it.value }))
+            setBody(UpdateContainerEntrySortRequest(ContainerMapper.asEntrySortDtos(sort)))
         }
 
         return when (result) {
-            is Result.Success -> Result.Success(Unit)
+            is Result.Success -> {
+                val dto = try {
+                    result.value.body<ContainerDto>()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
+                }
+
+                cacheMutex.withLock {
+                    cache.value?.let { cached ->
+                        persistCache(cached.copy(containers = cached.containers.map { if (it.id == id.value) dto else it }))
+                    }
+                }
+
+                ContainerMapper.asContainer(dto)?.let { Result.Success(it) }
+                    ?: Result.Failure(ApplicationError.Unexpected("invalid container kind: ${dto.kind}"))
+            }
+
             is Result.Failure -> result
         }
     }
