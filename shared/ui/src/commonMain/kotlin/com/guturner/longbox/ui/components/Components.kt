@@ -19,6 +19,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,7 +27,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.LongboxRainbow
 import com.guturner.longbox.ui.rainbowFor
@@ -52,6 +56,15 @@ internal enum class CoverSize(
     LARGE(300, 128, "Large"),
 }
 
+/**
+ * The image loader covers are drawn with, provided by [com.guturner.longbox.ui.LongboxApp] from the
+ * app graph so web covers share the session's refresh (FIX-66). Falls back to Coil's own loader.
+ */
+internal val LocalCoverImageLoader = staticCompositionLocalOf<ImageLoader?> { null }
+
+@Composable
+internal fun coverImageLoader(): ImageLoader = LocalCoverImageLoader.current ?: SingletonImageLoader.get(LocalPlatformContext.current)
+
 @Composable
 fun CoverImage(
     url: String?,
@@ -70,6 +83,7 @@ fun CoverImage(
             AsyncImage(
                 model = platform.imageUrl(url),
                 contentDescription = contentDescription,
+                imageLoader = coverImageLoader(),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )

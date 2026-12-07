@@ -1,5 +1,8 @@
 package com.guturner.longbox.ui
 
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogRepository
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogSearchRepository
 import com.guturner.longbox.data.collecting.repositories.OfflineFirstComicBookCollectionRepository
@@ -49,6 +52,14 @@ class AppGraph(
     val nowMillis: () -> Long,
 ) {
     private val api = LongboxApiClient(engine, baseUrl, transport)
+
+    /** Draws covers through [LongboxApiClient.newImageHttpClient], so web covers survive an expired session. */
+    internal fun newImageLoader(context: PlatformContext): ImageLoader {
+        val httpClient = api.newImageHttpClient()
+        return ImageLoader.Builder(context)
+            .components { add(KtorNetworkFetcherFactory(httpClient = { httpClient })) }
+            .build()
+    }
 
     private val coverSizeState = MutableStateFlow(CoverSize.MEDIUM)
     internal val coverSize: StateFlow<CoverSize> = coverSizeState.asStateFlow()

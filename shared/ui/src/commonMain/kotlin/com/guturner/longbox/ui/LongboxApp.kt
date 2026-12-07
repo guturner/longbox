@@ -25,6 +25,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import coil3.compose.LocalPlatformContext
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
@@ -48,6 +49,7 @@ import com.guturner.longbox.ui.collecting.ComicBookCollectionScreen
 import com.guturner.longbox.ui.collecting.ComicBookDetailScreen
 import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
+import com.guturner.longbox.ui.components.LocalCoverImageLoader
 import com.guturner.longbox.ui.components.WindowFrame
 import com.guturner.longbox.ui.crediting.CreatorScreen
 import com.guturner.longbox.ui.pulling.PullListScreen
@@ -97,7 +99,9 @@ fun LongboxApp(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    CompositionLocalProvider(LocalPlatform provides platform) {
+    val context = LocalPlatformContext.current
+    val coverImageLoader = remember(graph, context) { graph.newImageLoader(context) }
+    CompositionLocalProvider(LocalPlatform provides platform, LocalCoverImageLoader provides coverImageLoader) {
         LongboxTheme(isDark = isDark) {
             WindowFrame(platform.windowControls) {
                 val session = viewModel { SessionViewModel(graph.sessionRepository) }
