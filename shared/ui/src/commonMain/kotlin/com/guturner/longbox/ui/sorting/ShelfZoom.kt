@@ -7,6 +7,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -237,4 +242,47 @@ internal fun Modifier.shelfZoomGestures(onZoom: (ZoomStep) -> Unit): Modifier = 
         } while (event.changes.any { it.pressed })
         stepper.endPinch()
     }
+}
+
+/** One press of an arrow key on the shelves (FIX-73). */
+enum class PanStep {
+    LEFT,
+    RIGHT,
+}
+
+/** Which way [key] pans the shelves: the left and right arrows; null for any other key. */
+internal fun shelfPanFor(key: Key): PanStep? = when (key) {
+    Key.DirectionLeft -> PanStep.LEFT
+    Key.DirectionRight -> PanStep.RIGHT
+    else -> null
+}
+
+/**
+ * Where the shelves scroll to for one [step], from [currentPx]: to the next container's edge, so
+ * each press shows one more container on that side and lines them up again after a drag or a
+ * trackpad swipe left them part way. [slotPx] is one container plus the gap after it; the result
+ * stays within 0..[maxPx].
+ */
+internal fun shelfPanTarget(
+    currentPx: Int,
+    maxPx: Int,
+    slotPx: Int,
+    step: PanStep,
+): Int {
+    val slot = slotPx.coerceAtLeast(1)
+    val target = when (step) {
+        PanStep.RIGHT -> (currentPx / slot + 1) * slot
+        PanStep.LEFT -> if (currentPx % slot == 0) currentPx - slot else currentPx / slot * slot
+    }
+    return target.coerceIn(0, maxOf(maxPx, 0))
+}
+
+/**
+ * Pans the shelves with the left and right arrow keys, for desktop and web, where there's no swipe
+ * (FIX-73). Takes only those two keys, while the shelves (or a container on them) have the keyboard.
+ */
+internal fun Modifier.shelfPanKeys(onPan: (PanStep) -> Unit): Modifier = onKeyEvent { event ->
+    val step = shelfPanFor(event.key) ?: return@onKeyEvent false
+    if (event.type == KeyEventType.KeyDown) onPan(step)
+    true
 }
