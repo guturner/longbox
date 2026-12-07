@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -77,6 +78,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +96,7 @@ import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
+import com.guturner.longbox.presentation.sorting.states.SearchState
 import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.ThemeMode
@@ -175,6 +179,8 @@ internal fun ContainersScreen(
     onThemeModeChange: (ThemeMode) -> Unit = {},
     shelfZoom: ShelfZoom = ShelfZoom.DEFAULT,
     onShelfZoomChange: (ShelfZoom) -> Unit = {},
+    /** Opens the camera to search by barcode (FEAT-35); null where there's no camera. */
+    onScanSearch: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -303,6 +309,13 @@ internal fun ContainersScreen(
                 .onGloballyPositioned { rootOffset = it.boundsInWindow().topLeft },
         ) {
             Column(Modifier.fillMaxSize()) {
+                ShelfSearchBar(
+                    initialText = remember { viewModel.currentSearchText },
+                    search = state.search,
+                    onTextChange = viewModel::setSearch,
+                    onScan = onScanSearch,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 if (state.containers.isEmpty() && !state.isLoading) {
                     Column(
                         Modifier.weight(1f).padding(32.dp),
@@ -368,6 +381,7 @@ internal fun ContainersScreen(
                                             detail = shelfZoom.detail,
                                             rowColor = rainbowFor(shelfIdx),
                                             draggingId = dragInfo?.containerId,
+                                            search = state.search,
                                             onContainerClick = onFilterByContainer,
                                             onRename = { renameTarget = it },
                                             onLabel = { labelTarget = it },
@@ -482,6 +496,7 @@ private fun GridRow(
     detail: PillDetail,
     rowColor: Color,
     draggingId: ContainerId?,
+    search: SearchState,
     onContainerClick: (Container) -> Unit,
     onRename: (Container) -> Unit,
     onLabel: (Container) -> Unit,
@@ -503,6 +518,8 @@ private fun GridRow(
                     container = container,
                     detail = detail,
                     isDragging = draggingId == container.id,
+                    highlighted = search.highlights(container.id),
+                    matchCount = search.matchesIn(container.id),
                     rowColor = rowColor,
                     onClick = { onContainerClick(container) },
                     onRename = { onRename(container) },
@@ -536,6 +553,10 @@ private fun ContainerPill(
     container: Container,
     detail: PillDetail,
     isDragging: Boolean,
+    /** Full colour; false greys it out while a search has no matches in it (FEAT-35). */
+    highlighted: Boolean,
+    /** How many of a search's matches are in it, shown as a badge; 0 shows none. */
+    matchCount: Int,
     rowColor: Color,
     onClick: () -> Unit,
     onRename: () -> Unit,
@@ -554,6 +575,7 @@ private fun ContainerPill(
     Box(
         modifier = modifier
             .height(detail.height)
+            .searchDimmed(highlighted)
             .clip(RoundedCornerShape(PILL_CORNER))
             .background(rowColor.copy(alpha = if (isDragging) 0.4f else 1f))
             .clickable(onClick = onClick)
@@ -616,6 +638,12 @@ private fun ContainerPill(
                 }
                 if (detail.showMenu) PillMenu(onRename, onLabel, onDelete)
             }
+        }
+        if (matchCount > 0) {
+            Badge(
+                Modifier.align(if (detail.vertical) Alignment.TopStart else Alignment.TopEnd).padding(4.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+            ) { Text("$matchCount", modifier = Modifier.semantics { contentDescription = "$matchCount matches" }) }
         }
     }
 }

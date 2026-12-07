@@ -24,12 +24,13 @@ Longbox keeps your collection in sync across Android, Windows, and the Web. Gene
 
 | Flow | How |
 |---|---|
-| Scan boxes / weekly pull | **Scan** → *Add to library*. Each barcode is validated on the device, queued, and looked up in the background at Metron's rate limit. |
+| Scan boxes / weekly pull | The barcode button in a container → *Add to Collection*. Each barcode is validated on the device, queued, and looked up in the background at Metron's rate limit. |
 | Library | Cover A thumbnails, grouped by series then issue number (handles `0`, `½`, `1.MU`, `Annual 1`…). Filter by series, writer, artist, story arc, publisher and container. Sort by series, newest release, or recently added. Long-press to multi-select, then move or remove in bulk. Grid view everywhere; open a container to flip through it like a real box. |
 | Comic detail | All main covers, release (store) date and cover date, summary, event tags, creators (tap for a bio), and your copies including variants. Track a series on your pull list from here. |
 | Containers | Organise your library into named stacks, short boxes (up to 150), and long boxes (up to 300). A full box takes no more comics: scanning or moving into it warns you and stops, and the fill label turns amber at 80% and red at 95%. Containers live on a 3-column grid; each row is colour-coded. Long-press to drag a container to any slot; dropping onto an occupied slot swaps. Each container can have a logo label (Marvel, DC, Batman, etc.); the logo appears as a badge on the grid pill and can be embedded in a generated QR code. Scan the QR code to jump straight to that container. |
-| In a shop | **Do I own this?** scan → owned / own a different cover or printing / not owned. **I bought it** queues the add until you're home. |
+| In a shop | **Already In Collection?** scan → owned / own a different cover or printing / not owned. **I bought it** queues the add until you're home. |
 | New releases | Per-publisher filter chips; DC Comics, Marvel, Dynamite Entertainment and Titan Comics on by default. Toggle chips to narrow or expand. Edit `DEFAULT_PULL_LIST_PUBLISHERS` in `ReleaseUseCases.kt` to change the defaults. |
+| Search | The search bar above the shelves searches the whole collection: `publisher IS DC Comics AND issue BETWEEN 30 AND 50`, `writer CONTAINS king`, `year >= 2020`, or plain words. Suggestions complete fields, operators and your own values as you type. Containers with matches stay in full colour with a count; the rest fade. The barcode button beside it scans to `barcode = …`. |
 | Story arcs | **Story Arcs** (in the Show All Comics menu) lists your arcs, synced across devices. Add Metron's story arcs and events, or make your own with the same fields (name, description, image) plus a colour. Attach arcs to a comic from its page, or to a selection with **Tag**. Arcs show on covers by colour and name (a long name ends in "…"; up to 3, then "+N more"), and in the arc filter. |
 | Pull list | Track publishers and series you want to buy each week. Add a publisher from the pull list screen or add a series from any comic's detail page. Stored locally on-device. |
 

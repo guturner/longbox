@@ -10,7 +10,9 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
+import com.guturner.longbox.presentation.sorting.search.CollectionSearch
 import com.guturner.longbox.presentation.sorting.states.ContainerState
+import com.guturner.longbox.presentation.sorting.states.SearchState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,6 +28,7 @@ class ContainerViewModel(
 ) : ViewModel() {
 
     private val transient = MutableStateFlow(Transient(isLoading = true))
+    private val searchText = MutableStateFlow("")
     private data class Transient(
         val isLoading: Boolean = false,
         val message: UiMessage? = null,
@@ -37,7 +40,8 @@ class ContainerViewModel(
             containersRepository.observeContainerSlotMap(),
             transient,
             observeComicBookCollectionEntries,
-        ) { list, rawSlotMap, t, entries ->
+            searchText,
+        ) { list, rawSlotMap, t, entries, text ->
             val counts: Map<ContainerId?, Int> = entries.groupingBy { it.containerId }.eachCount()
 
             val updatedList = list
@@ -57,6 +61,7 @@ class ContainerViewModel(
                 containersById = containersById,
                 isLoading = t.isLoading,
                 message = t.message,
+                search = searchStateFor(text, entries),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContainerState(isLoading = true))
 
@@ -126,4 +131,31 @@ class ContainerViewModel(
     }
 
     fun dismissMessage() = transient.update { it.copy(message = null) }
+
+    /** The shelves' search bar changed (FEAT-35); a scan from the shelves sets it to "barcode = …". */
+    fun setSearch(text: String) {
+        searchText.value = text
+    }
+
+    /** The search text right now, read synchronously, for the search bar to start from when the shelves open. */
+    val currentSearchText: String get() = searchText.value
+
+    fun searchForBarcode(
+        mainCode: String,
+        addOn: String?,
+    ) = setSearch("barcode = $mainCode${addOn.orEmpty()}")
+
+    private fun searchStateFor(
+        text: String,
+        entries: List<ComicBookCollectionEntry>,
+    ): SearchState {
+        if (text.isBlank()) return SearchState(text = text, suggestions = CollectionSearch.suggest(text, entries))
+        val query = CollectionSearch.parse(text)
+        return SearchState(
+            text = text,
+            suggestions = CollectionSearch.suggest(text, entries),
+            result = CollectionSearch.search(entries, query),
+            problem = query.problem,
+        )
+    }
 }

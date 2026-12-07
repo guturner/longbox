@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,7 +42,7 @@ import com.guturner.longbox.presentation.scanning.states.OwnershipCard
 import com.guturner.longbox.presentation.scanning.views.ScanViewModel
 import com.guturner.longbox.ui.ScannerContent
 
-/** Camera scanning with ADD (boxes, weekly pull) and CHECK ("do I own this?" in a shop) modes. */
+/** Camera scanning with ADD ("Add to Collection") and CHECK ("Already In Collection?", in a shop) modes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScanScreen(
@@ -59,7 +60,7 @@ fun ScanScreen(
             ModeToggle(state.mode, viewModel::setMode)
             when (state.mode) {
                 ScanMode.CHECK -> state.ownership?.let { OwnershipResult(it, onAdd = viewModel::addCheckedComic) }
-                    ?: Text("Point at a barcode to check your library. Works offline.")
+                    ?: Text("Point at a barcode to check your collection. Works offline.")
 
                 ScanMode.ADD -> {
                     ContainerPicker(
@@ -128,8 +129,10 @@ private fun ModeToggle(
     onMode: (ScanMode) -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = mode == ScanMode.ADD, onClick = { onMode(ScanMode.ADD) }, label = { Text("Add to library") })
-        FilterChip(selected = mode == ScanMode.CHECK, onClick = { onMode(ScanMode.CHECK) }, label = { Text("Do I own this?") })
+        FilterChip(selected = mode == ScanMode.ADD, onClick = { onMode(ScanMode.ADD) }, label = { Text("Add to Collection", maxLines = 1, softWrap = false) })
+        FilterChip(selected = mode == ScanMode.CHECK, onClick = {
+            onMode(ScanMode.CHECK)
+        }, label = { Text("Already In Collection?", maxLines = 1, softWrap = false) })
     }
 }
 
@@ -148,7 +151,7 @@ fun OwnershipResult(
             Text(card.title, style = MaterialTheme.typography.titleLarge)
             Text(card.detail, style = MaterialTheme.typography.bodyMedium)
             if (card.barcode != null) {
-                Button(onClick = onAdd) { Text("I bought it: add to library") }
+                Button(onClick = onAdd) { Text("I bought it: add to collection") }
             }
         }
     }
@@ -189,6 +192,9 @@ private fun DuplicateDialog(
     )
 }
 
+/** The Manual UPC Lookup dialog's least width: room for "Add to Collection" and "Already In Collection?" side by side. */
+internal val MANUAL_LOOKUP_MIN_WIDTH = 440.dp
+
 /**
  * Typed UPC entry for platforms without a camera (Windows, web) and for damaged barcodes.
  * Same two modes as the camera.
@@ -204,7 +210,9 @@ fun ManualEntryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Enter barcode") },
+        // Wide enough for both mode buttons on one line (FEAT-35); a narrower screen still caps it.
+        modifier = Modifier.widthIn(min = MANUAL_LOOKUP_MIN_WIDTH),
+        title = { Text("Manual UPC Lookup") },
         confirmButton = {
             Button(onClick = { viewModel.onDetected(upc.trim(), addOn.trim().ifEmpty { null }) }) {
                 Text(if (state.mode == ScanMode.ADD) "Add" else "Check")
