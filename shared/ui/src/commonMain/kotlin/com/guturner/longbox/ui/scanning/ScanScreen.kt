@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -128,8 +129,10 @@ private fun ModeToggle(
     onMode: (ScanMode) -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = mode == ScanMode.ADD, onClick = { onMode(ScanMode.ADD) }, label = { Text("Add to Collection") })
-        FilterChip(selected = mode == ScanMode.CHECK, onClick = { onMode(ScanMode.CHECK) }, label = { Text("Already In Collection?") })
+        FilterChip(selected = mode == ScanMode.ADD, onClick = { onMode(ScanMode.ADD) }, label = { Text("Add to Collection", maxLines = 1, softWrap = false) })
+        FilterChip(selected = mode == ScanMode.CHECK, onClick = {
+            onMode(ScanMode.CHECK)
+        }, label = { Text("Already In Collection?", maxLines = 1, softWrap = false) })
     }
 }
 
@@ -189,6 +192,9 @@ private fun DuplicateDialog(
     )
 }
 
+/** The Manual UPC Lookup dialog's least width: room for "Add to Collection" and "Already In Collection?" side by side. */
+internal val MANUAL_LOOKUP_MIN_WIDTH = 440.dp
+
 /**
  * Typed UPC entry for platforms without a camera (Windows, web) and for damaged barcodes.
  * Same two modes as the camera.
@@ -204,6 +210,8 @@ fun ManualEntryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        // Wide enough for both mode buttons on one line (FEAT-35); a narrower screen still caps it.
+        modifier = Modifier.widthIn(min = MANUAL_LOOKUP_MIN_WIDTH),
         title = { Text("Manual UPC Lookup") },
         confirmButton = {
             Button(onClick = { viewModel.onDetected(upc.trim(), addOn.trim().ifEmpty { null }) }) {

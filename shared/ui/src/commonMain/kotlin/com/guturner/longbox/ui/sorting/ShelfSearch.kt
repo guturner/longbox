@@ -4,9 +4,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -17,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +33,8 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -52,6 +58,14 @@ internal fun ShelfSearchBar(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    // Backing out of the keyboard on a phone deselects the search bar, as tapping elsewhere does on a computer.
+    val keyboardShowing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    var keyboardWasShowing by remember { mutableStateOf(false) }
+    LaunchedEffect(keyboardShowing) {
+        if (keyboardWasShowing && !keyboardShowing) focusManager.clearFocus()
+        keyboardWasShowing = keyboardShowing
+    }
     // Typing is kept here rather than read back from the view model, whose state lags a keystroke behind and
     // would move the cursor. A picked suggestion or a clear puts the cursor at the end, ready to keep typing.
     var field by remember { mutableStateOf(TextFieldValue(initialText, TextRange(initialText.length))) }
@@ -68,7 +82,7 @@ internal fun ShelfSearchBar(
                     field = it
                     onTextChange(it.text)
                 },
-                placeholder = { Text("Search: publisher IS DC Comics AND issue BETWEEN 30 AND 50") },
+                placeholder = { Text("Type to search") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = if (field.text.isNotEmpty()) {
                     { IconButton(onClick = { setText("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") } }
@@ -76,6 +90,8 @@ internal fun ShelfSearchBar(
                     null
                 },
                 singleLine = true,
+                // A pill, like the containers below it; the outline turns purple while it's selected.
+                shape = RoundedCornerShape(percent = 50),
                 modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
             )
             if (onScan != null) {
@@ -83,6 +99,7 @@ internal fun ShelfSearchBar(
             }
         }
 
+        // Only while the bar is selected: deselected, and empty, there's nothing to complete.
         if (focused && search.suggestions.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 search.suggestions.forEach { suggestion ->

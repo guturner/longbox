@@ -97,7 +97,7 @@ data class SearchQuery(
     val isEmpty: Boolean get() = clauses.isEmpty()
 }
 
-/** A completion offered below the search bar: [text] replaces the whole query when picked. */
+/** A completion offered below the search bar: [label] is shown, keywords in capitals and values as they are; [text] replaces the whole query when picked. */
 data class SearchSuggestion(
     val label: String,
     val text: String,
@@ -372,14 +372,14 @@ object CollectionSearch {
         val trailingSpace = text.isNotEmpty() && text.last().isWhitespace()
         val last = tokens.lastOrNull()
         val span = spans(tokens, typing = true).lastOrNull()
-        val and = SearchSuggestion("AND …", text.withSpace() + "AND ")
+        val and = SearchSuggestion("AND", text.withSpace() + "AND ")
 
         fun fields(
             partial: String,
             before: String,
         ) = SearchField.entries
             .filter { f -> f.names.any { it.startsWith(partial, ignoreCase = true) } }
-            .map { SearchSuggestion("${it.label} …", before + it.label + " ") }
+            .map { SearchSuggestion(it.label.uppercase(), before + it.label.uppercase() + " ") }
 
         val suggestions = when {
             // Nothing yet, or just after an AND that ends a clause: which field?
@@ -394,12 +394,12 @@ object CollectionSearch {
                 val partial = if (trailingSpace) "" else last!!.text
                 val before = if (trailingSpace) text else text.substring(0, last!!.start)
                 span.field.operators.filter { it.text.startsWith(partial, ignoreCase = true) }
-                    .map { SearchSuggestion("${span.field.label} ${it.text} …", before + it.text + " ") }
+                    .map { SearchSuggestion("${span.field.label} ${it.text}".uppercase(), before + it.text + " ") }
             }
 
             // BETWEEN with its first bound: the AND between the bounds.
             span.operator == SearchOperator.BETWEEN && span.betweenAnd == null ->
-                if (trailingSpace && span.until > span.valueFrom) listOf(SearchSuggestion("… AND", text + "AND ")) else emptyList()
+                if (trailingSpace && span.until > span.valueFrom) listOf(SearchSuggestion("AND", text + "AND ")) else emptyList()
 
             // Typing a value: the collection's own values for the field, those starting with it and most common first.
             span.field != null -> {

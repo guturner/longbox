@@ -155,8 +155,8 @@ class CollectionSearchTest {
     @Test
     fun testSuggestsFieldsFirst() {
         // Then
-        assertTrue("publisher " in suggest(""))
-        assertEquals(listOf("publisher "), suggest("pub"))
+        assertTrue("PUBLISHER " in suggest(""))
+        assertEquals(listOf("PUBLISHER "), suggest("pub"))
     }
 
     @Test
@@ -178,9 +178,9 @@ class CollectionSearchTest {
     fun testSuggestsAndAfterAFinishedClauseThenTheNextField() {
         // Then
         assertEquals("publisher IS DC Comics AND ", suggest("publisher IS DC Comics ").first())
-        assertTrue("publisher IS DC Comics AND issue " in suggest("publisher IS DC Comics AND "))
+        assertTrue("publisher IS DC Comics AND ISSUE " in suggest("publisher IS DC Comics AND "))
         // A field name half typed after AND
-        assertEquals(listOf("publisher IS DC Comics AND issue "), suggest("publisher IS DC Comics AND iss"))
+        assertEquals(listOf("publisher IS DC Comics AND ISSUE "), suggest("publisher IS DC Comics AND iss"))
     }
 
     @Test
@@ -195,5 +195,29 @@ class CollectionSearchTest {
     fun testFreeTextIsNotMistakenForAField() {
         // Then
         assertFalse(suggest("batman").any { it.startsWith("publisher") })
+    }
+
+    @Test
+    fun testKeywordsAreInCapitalsAndValuesAsTheyAre() {
+        // Then: PUBLISHER, then PUBLISHER IS, then the value in its own case, then AND
+        assertEquals("PUBLISHER", CollectionSearch.suggest("pub", all).single().label)
+        assertEquals(listOf("PUBLISHER IS", "PUBLISHER CONTAINS", "PUBLISHER IS NOT"), CollectionSearch.suggest("PUBLISHER ", all).map { it.label })
+        assertEquals("DC Comics", CollectionSearch.suggest("PUBLISHER IS d", all).first().label)
+        assertEquals("AND", CollectionSearch.suggest("PUBLISHER IS DC Comics ", all).first().label)
+    }
+
+    @Test
+    fun testPickingSuggestionsBuildsTheQueryInThatStyle() {
+        // Given: each pick's text is the next query
+        var query = CollectionSearch.suggest("", all).first { it.label == "PUBLISHER" }.text
+        query = CollectionSearch.suggest(query, all).first { it.label == "PUBLISHER IS" }.text
+        query = CollectionSearch.suggest(query, all).first { it.label == "DC Comics" }.text
+        query = CollectionSearch.suggest(query, all).first { it.label == "AND" }.text
+        query = CollectionSearch.suggest(query, all).first { it.label == "ARC" }.text
+        query = CollectionSearch.suggest(query, all).first { it.label == "ARC CONTAINS" }.text
+
+        // Then
+        assertEquals("PUBLISHER IS DC Comics AND ARC CONTAINS ", query)
+        assertEquals(listOf(batman30), hits(query + "bane"))
     }
 }
