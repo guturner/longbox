@@ -38,7 +38,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -82,8 +81,10 @@ import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.PendingCover
 import com.guturner.longbox.ui.components.RainbowStripe
+import com.guturner.longbox.ui.components.SearchTextField
 import com.guturner.longbox.ui.components.relativeTime
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
+import com.guturner.longbox.ui.sorting.ShelfSearchBar
 import com.guturner.longbox.ui.sorting.fillLabelColorOnSurface
 import com.guturner.longbox.ui.tagging.StoryArcBadges
 import com.guturner.longbox.ui.tagging.UserStoryArcSheet
@@ -180,7 +181,8 @@ internal fun ComicBookCollectionScreen(
         FacetKind.EVENT to state.query.filter.storyArcs.size,
         FacetKind.PUBLISHER to state.query.filter.publisherIds.size,
     )
-    val hasActiveFilters = !state.query.filter.isEmpty
+    // The filter menu's own filters; the search bar has its own clear button.
+    val hasActiveFilters = !state.query.filter.copy(text = "").isEmpty
     // Box view is the default when browsing a specific container; grid otherwise.
     var boxView by remember(activeContainer) { mutableStateOf(activeContainer != null) }
 
@@ -250,20 +252,23 @@ internal fun ComicBookCollectionScreen(
                                 }
                             }
                         }
-                        // Hamburger menu (operational actions only)
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                        // Hamburger menu (operational actions only). In a Box with its button, so the menu drops down
+                        // from the button rather than from the whole row of actions.
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                            }
+                            ComicBookCollectionMenu(
+                                expanded = menuOpen,
+                                showManualLookup = activeContainer != null,
+                                showStoryArcs = activeContainer == null,
+                                hasUnresolved = state.comicBookCollectionEntries.any { it.comicBook == null },
+                                onDismiss = { menuOpen = false },
+                                onAddManually = onAddManually,
+                                onBrowseArcs = onBrowseArcs,
+                                onRemoveAllUnresolved = viewModel::removeAllUnresolved,
+                            )
                         }
-                        ComicBookCollectionMenu(
-                            expanded = menuOpen,
-                            showManualLookup = activeContainer != null,
-                            showStoryArcs = activeContainer == null,
-                            hasUnresolved = state.comicBookCollectionEntries.any { it.comicBook == null },
-                            onDismiss = { menuOpen = false },
-                            onAddManually = onAddManually,
-                            onBrowseArcs = onBrowseArcs,
-                            onRemoveAllUnresolved = viewModel::removeAllUnresolved,
-                        )
                     },
                 )
                 RainbowStripe()
@@ -295,12 +300,14 @@ internal fun ComicBookCollectionScreen(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            OutlinedTextField(
-                value = state.query.filter.text,
-                onValueChange = viewModel::setText,
-                placeholder = { Text("Search title, creator, event") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            // The same search bar as the shelves', with the same query language and suggestions (FIX-78). It starts
+            // from the search this library screen was left with; typing is kept in the bar from then on.
+            ShelfSearchBar(
+                initialText = remember { viewModel.currentFilter.text },
+                search = state.search,
+                onTextChange = viewModel::setText,
+                onScan = null,
+                modifier = Modifier.fillMaxWidth(),
             )
 
             state.syncBanner?.let { banner ->
@@ -807,7 +814,7 @@ private fun <K> FacetPickerDialog(
         title = { Text("Filter by $title") },
         text = {
             Column {
-                OutlinedTextField(search, { search = it }, singleLine = true, placeholder = { Text("Search") })
+                SearchTextField(search, { search = it }, placeholder = "Search ${title.lowercase()}")
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(top = 8.dp)) {
                     val visible = facets.filter { it.label.contains(search, ignoreCase = true) }
                     items(visible.size) { index ->

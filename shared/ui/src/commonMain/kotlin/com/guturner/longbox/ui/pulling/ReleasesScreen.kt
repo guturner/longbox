@@ -3,6 +3,7 @@ package com.guturner.longbox.ui.pulling
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,21 +64,23 @@ internal fun ReleasesScreen(
                 actions = {
                     TextButton(onClick = viewModel::previousWeek) { Text("‹ Prev") }
                     TextButton(onClick = viewModel::nextWeek) { Text("Next ›") }
-                    TextButton(onClick = { sizeMenuOpen = true }) { Text("Size") }
-                    DropdownMenu(expanded = sizeMenuOpen, onDismissRequest = { sizeMenuOpen = false }) {
-                        CoverSize.entries.forEach { size ->
-                            DropdownMenuItem(
-                                text = { Text("Covers: ${size.label}") },
-                                trailingIcon = if (coverSize == size) {
-                                    { Text("✓") }
-                                } else {
-                                    null
-                                },
-                                onClick = {
-                                    sizeMenuOpen = false
-                                    onCoverSizeChange(size)
-                                },
-                            )
+                    Box {
+                        TextButton(onClick = { sizeMenuOpen = true }) { Text("Size") }
+                        DropdownMenu(expanded = sizeMenuOpen, onDismissRequest = { sizeMenuOpen = false }) {
+                            CoverSize.entries.forEach { size ->
+                                DropdownMenuItem(
+                                    text = { Text("Covers: ${size.label}") },
+                                    trailingIcon = if (coverSize == size) {
+                                        { Text("✓") }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        sizeMenuOpen = false
+                                        onCoverSizeChange(size)
+                                    },
+                                )
+                            }
                         }
                     }
                 },

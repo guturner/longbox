@@ -26,6 +26,8 @@ import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCa
 import com.guturner.longbox.presentation.collecting.states.ComicBookCollectionState
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
+import com.guturner.longbox.presentation.sorting.search.CollectionSearch
+import com.guturner.longbox.presentation.sorting.states.SearchState
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -83,11 +85,26 @@ class ComicBookCollectionViewModel(
         val pendingMoves: Map<ComicBookCollectionEntryId, ContainerId> = emptyMap(),
     )
 
+    /**
+     * The query without its search text. The text is searched with the shelves' query language below (FIX-78), not
+     * the domain filter's substring match, and typing doesn't need the library filtered again by the rest.
+     */
+    private val withoutSearchText: Flow<ComicBookCollectionQuery> =
+        query.map { it.copy(filter = it.filter.copy(text = "")) }.distinctUntilChanged()
+
     val state: StateFlow<ComicBookCollectionState> =
-        combine(viewComicBookCollectionUseCase(query), query, transient, syncRepository.state, userSort) { view, q, t, syncState, sort ->
-            val entries = sort?.comparator()?.let { view.entries.sortedWith(it) } ?: view.entries
+        combine(viewComicBookCollectionUseCase(withoutSearchText), query, transient, syncRepository.state, userSort) { view, q, t, syncState, sort ->
+            val inScope = sort?.comparator()?.let { view.entries.sortedWith(it) } ?: view.entries
+            val search = CollectionSearch.parse(q.filter.text)
+            val entries = if (search.isEmpty) inScope else inScope.filter { CollectionSearch.matches(it, search) }
             ComicBookCollectionState(
                 comicBookCollectionEntries = entries,
+                // Suggestions come from the comics in view before the search, so they only offer what's here.
+                search = SearchState(
+                    text = q.filter.text,
+                    suggestions = CollectionSearch.suggest(q.filter.text, inScope),
+                    problem = search.problem,
+                ),
                 facets = view.facets,
                 query = q,
                 totalInCollection = view.totalInCollection,
@@ -127,6 +144,10 @@ class ComicBookCollectionViewModel(
         }
     }
 
+    /**
+     * The search bar changed. Searched like the shelves' search (FIX-78): plain words match anywhere, or clauses such
+     * as "writer IS Tom King AND issue >= 10". Kept in the filter so each library screen remembers its own (FIX-74).
+     */
     fun setText(text: String) = updateFilter { it.copy(text = text) }
     fun toggleSeries(id: ComicBookSeriesId) = updateFilter { it.copy(seriesIds = it.seriesIds.toggle(id)) }
     fun togglePublisher(id: PublisherId) = updateFilter { it.copy(publisherIds = it.publisherIds.toggle(id)) }
@@ -134,7 +155,9 @@ class ComicBookCollectionViewModel(
     fun toggleArtist(id: ComicBookCreatorId) = updateFilter { it.copy(artistIds = it.artistIds.toggle(id)) }
     fun toggleStoryArc(key: StoryArcKey) = updateFilter { it.copy(storyArcs = it.storyArcs.toggle(key)) }
     fun toggleContainer(id: ContainerId) = updateFilter { it.copy(containerIds = it.containerIds.toggle(id)) }
-    fun clearFilters() = updateFilter { ComicBookCollectionQueryFilter() }
+
+    /** "Clear all" in the filter menu: the filters it lists. The search bar is cleared with its own button. */
+    fun clearFilters() = updateFilter { ComicBookCollectionQueryFilter(text = it.text) }
     fun setSort(sort: ComicBookCollectionSort) = query.update { it.copy(sort = sort) }
 
     /** Deep links from the detail screens ("show everything by this writer in my library"). */

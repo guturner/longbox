@@ -27,6 +27,7 @@ import com.guturner.longbox.presentation.MockContainerRepository
 import com.guturner.longbox.presentation.MockSyncRepository
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
+import com.guturner.longbox.presentation.sorting.search.SearchSuggestion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -237,20 +238,75 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
-    fun testSetTextFiltersEntries() {
+    fun testSetTextSearchesLikeTheShelves() {
         // Given
         comicBookCollectionRepository.entries.value = listOf(
             Fixtures.comicBookCollectionEntry(E1, dcComicBook),
             Fixtures.comicBookCollectionEntry(E2, imageComicBook),
         )
 
-        // When
-        viewModel.setText("Series 2")
+        // When: a clause in the shelves' query language (FIX-78)
+        viewModel.setText("series IS Series 2")
 
         // Then
-        assertEquals("Series 2", viewModel.state.value.query.filter.text)
+        assertEquals("series IS Series 2", viewModel.state.value.query.filter.text, "Kept in the filter, so the screen remembers it")
         assertEquals(listOf(E2), displayedIds())
         assertEquals(2, viewModel.state.value.totalInCollection, "The total counts the whole library, not just matches")
+    }
+
+    @Test
+    fun testPlainWordsMatchAnywhere() {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook),
+        )
+
+        // When: no field named
+        viewModel.setText(Fixtures.imageComicsComicBookPublisher.name)
+
+        // Then: found by its publisher, which the old title/creator/event search didn't look at
+        assertEquals(listOf(E2), displayedIds())
+    }
+
+    @Test
+    fun testIncompleteClauseKeepsShowingEverything() {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook),
+        )
+
+        // When: a field with no operator or value yet
+        viewModel.setText("series ")
+
+        // Then: nothing to search on yet, as on the shelves
+        assertEquals(listOf(E1, E2), displayedIds())
+    }
+
+    @Test
+    fun testSearchSuggestsFieldsToStart() {
+        // When
+        viewModel.setText("")
+
+        // Then
+        assertTrue(SearchSuggestion("SERIES", "SERIES ") in viewModel.state.value.search.suggestions)
+    }
+
+    @Test
+    fun testSuggestedValuesComeFromTheComicsInView() {
+        // Given: browsing C1, which holds only the DC comic
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook, containerId = C1),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook, containerId = C2),
+        )
+        viewModel.toggleContainer(C1)
+
+        // When
+        viewModel.setText("series IS ")
+
+        // Then: only this container's series are offered
+        assertEquals(listOf(SearchSuggestion("Series 1", "series IS Series 1 ")), viewModel.state.value.search.suggestions)
     }
 
     @Test
@@ -322,17 +378,17 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
-    fun testClearFiltersResetsFilterButKeepsSort() {
+    fun testClearFiltersResetsFilterButKeepsSortAndSearch() {
         // Given
         viewModel.setSort(ComicBookCollectionSort.RECENTLY_ADDED)
         viewModel.setText("Batman")
         viewModel.toggleSeries(ComicBookSeriesId(1))
 
-        // When
+        // When: "Clear all" in the filter menu
         viewModel.clearFilters()
 
-        // Then
-        assertEquals(ComicBookCollectionQueryFilter(), viewModel.state.value.query.filter)
+        // Then: the search bar keeps its text, which it clears with its own button
+        assertEquals(ComicBookCollectionQueryFilter(text = "Batman"), viewModel.state.value.query.filter)
         assertEquals(
             ComicBookCollectionSort.RECENTLY_ADDED,
             viewModel.state.value.query.sort,
