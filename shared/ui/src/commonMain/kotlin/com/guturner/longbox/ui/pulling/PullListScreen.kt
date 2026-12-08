@@ -3,6 +3,7 @@ package com.guturner.longbox.ui.pulling
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -141,36 +142,38 @@ internal fun PullListScreen(
                     if (platform.scanner != null) {
                         TextButton(onClick = { scanning = true }) { Text("Scan") }
                     }
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Edit") },
-                            onClick = {
-                                menuOpen = false
-                                editing = true
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Refresh") },
-                            onClick = {
-                                menuOpen = false
-                                viewModel.refresh()
-                            },
-                        )
-                        HorizontalDivider()
-                        CoverSize.entries.forEach { size ->
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text("Covers: ${size.label}") },
-                                trailingIcon = if (coverSize == size) {
-                                    { Text("✓") }
-                                } else {
-                                    null
-                                },
+                                text = { Text("Edit") },
                                 onClick = {
                                     menuOpen = false
-                                    onCoverSizeChange(size)
+                                    editing = true
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text("Refresh") },
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.refresh()
+                                },
+                            )
+                            HorizontalDivider()
+                            CoverSize.entries.forEach { size ->
+                                DropdownMenuItem(
+                                    text = { Text("Covers: ${size.label}") },
+                                    trailingIcon = if (coverSize == size) {
+                                        { Text("✓") }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onCoverSizeChange(size)
+                                    },
+                                )
+                            }
                         }
                     }
                 },

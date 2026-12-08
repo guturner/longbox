@@ -9,14 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +43,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.guturner.longbox.presentation.sorting.states.SearchState
 import com.guturner.longbox.ui.components.BarcodeIcon
+import com.guturner.longbox.ui.components.SearchTextField
 
 /** How faded a container without matches is while searching (FEAT-35). */
 internal const val DIMMED_ALPHA = 0.35f
@@ -100,22 +96,14 @@ internal fun ShelfSearchBar(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            SearchTextField(
                 value = field,
                 onValueChange = {
                     field = it
                     onTextChange(it.text)
                 },
-                placeholder = { Text("Type to search") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = if (field.text.isNotEmpty()) {
-                    { IconButton(onClick = { pick("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") } }
-                } else {
-                    null
-                },
-                singleLine = true,
-                // A pill, like the containers below it; the outline turns purple while it's selected.
-                shape = RoundedCornerShape(percent = 50),
+                placeholder = "Type to search",
+                onClear = { pick("") },
                 modifier = Modifier
                     .weight(1f)
                     .focusRequester(fieldFocus)

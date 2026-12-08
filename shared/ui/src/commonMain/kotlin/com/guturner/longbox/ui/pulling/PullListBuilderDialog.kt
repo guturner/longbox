@@ -31,6 +31,7 @@ import com.guturner.longbox.presentation.pulling.states.PullListBuilderState
 import com.guturner.longbox.presentation.pulling.states.PullListBuilderStep
 import com.guturner.longbox.presentation.pulling.states.PullListEntryKind
 import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
+import com.guturner.longbox.ui.components.SearchTextField
 
 /**
  * Step-by-step "add to pull list": (1) a publisher or a title from catalog search, then (2) an
@@ -97,11 +98,10 @@ private fun ChooseStep(
         FilterChip(selected = publishers, onClick = { actions.onChooseKind(PullListEntryKind.PUBLISHER) }, label = { Text("Publisher") })
         FilterChip(selected = !publishers, onClick = { actions.onChooseKind(PullListEntryKind.TITLE) }, label = { Text("Title") })
     }
-    OutlinedTextField(
+    SearchTextField(
         value = state.query,
         onValueChange = actions.onQueryChange,
-        singleLine = true,
-        placeholder = { Text(if (publishers) "Search publishers…" else "Search titles…") },
+        placeholder = if (publishers) "Search publishers…" else "Search titles…",
         modifier = Modifier.fillMaxWidth(),
     )
     // Until there's enough to search on, offer what's already in the collection.
@@ -175,11 +175,10 @@ private fun ExclusionsStep(
             }
         }
     }
-    OutlinedTextField(
+    SearchTextField(
         value = state.exclusionQuery,
         onValueChange = actions.onExclusionQueryChange,
-        singleLine = true,
-        placeholder = { Text("Filter ${publisher.name} titles…") },
+        placeholder = "Filter ${publisher.name} titles…",
         modifier = Modifier.fillMaxWidth(),
     )
     ResultList(state.exclusionResults, searching = true, emptyText = "No titles match.", key = { it.id.value }) { series ->

@@ -27,6 +27,7 @@ import com.guturner.longbox.presentation.tagging.states.StoryArcBuilderState
 import com.guturner.longbox.presentation.tagging.states.StoryArcBuilderStep
 import com.guturner.longbox.presentation.tagging.states.StoryArcSource
 import com.guturner.longbox.presentation.tagging.views.StoryArcBuilderViewModel
+import com.guturner.longbox.ui.components.SearchTextField
 
 /**
  * "Add an arc", step by step like the pull list builder (FEAT-33): (1) search Metron's story arcs
@@ -88,11 +89,10 @@ private fun ChooseStep(
     state: StoryArcBuilderState,
     viewModel: StoryArcBuilderViewModel,
 ) {
-    OutlinedTextField(
+    SearchTextField(
         value = state.query,
         onValueChange = viewModel::updateQuery,
-        singleLine = true,
-        placeholder = { Text("Search Metron's arcs and events…") },
+        placeholder = "Search Metron's arcs and events…",
         modifier = Modifier.fillMaxWidth(),
     )
     // Until there's enough to search on, offer arcs the user's comics are already in.

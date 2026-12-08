@@ -7,6 +7,7 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionFacets
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.presentation.common.UiMessage
+import com.guturner.longbox.presentation.sorting.states.SearchState
 
 data class ComicBookCollectionState(
     val comicBookCollectionEntries: List<ComicBookCollectionEntry> = emptyList(),
@@ -20,6 +21,8 @@ data class ComicBookCollectionState(
     val userSortSpec: ComicBookCollectionSortSpec? = null,
     val selectedEntries: List<ComicBookCollectionEntryId> = emptyList(),
     val pendingMoveEntries: Set<ComicBookCollectionEntryId> = emptySet(),
+    /** The search bar: its text, look-ahead suggestions, and any problem with the query (FIX-78). */
+    val search: SearchState = SearchState(),
 ) {
     val isInSelectionMode: Boolean get() = selectedEntries.isNotEmpty()
 
