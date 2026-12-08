@@ -32,7 +32,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -275,9 +274,17 @@ internal fun ComicBookCollectionScreen(
         },
         floatingActionButton = {
             when {
-                state.isInSelectionMode -> ExtendedFloatingActionButton(
-                    onClick = { showMultiMoveSheet = true },
-                ) { Text("Move ${state.selectedEntries.size}") }
+                // Move by default; the arrow also offers Add To Story Arc when arcs are available (#129).
+                state.isInSelectionMode -> SelectionActionButton(
+                    selectedCount = state.selectedEntries.size,
+                    actions = if (storyArcs != null) SelectionAction.entries else listOf(SelectionAction.MOVE),
+                    onAction = { action ->
+                        when (action) {
+                            SelectionAction.MOVE -> showMultiMoveSheet = true
+                            SelectionAction.ADD_TO_STORY_ARC -> arcSheetEntries = state.selectedEntries
+                        }
+                    },
+                )
 
                 // The barcode, large, in the same purple button that said "Scan" (FEAT-35).
                 onScan != null -> LargeFloatingActionButton(onClick = onScan) {
@@ -396,7 +403,6 @@ internal fun ComicBookCollectionScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
-                    if (storyArcs != null) TextButton(onClick = { arcSheetEntries = state.selectedEntries }) { Text("Tag") }
                     TextButton(onClick = viewModel::clearSelection) { Text("Cancel") }
                 }
             }
