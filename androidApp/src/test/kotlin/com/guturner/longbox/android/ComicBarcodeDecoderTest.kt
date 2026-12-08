@@ -212,7 +212,7 @@ class ComicBarcodeDecoderTest {
         /** Where the add-on's bars start, as a fraction of the height; real comics print its digits above it. */
         addOnBarsFrom: Double = 0.0,
     ): Triple<ByteArray, Int, Int> {
-        val modules = main + (addOn?.let { ean5(it) + BooleanArray(QUIET_ZONE) } ?: BooleanArray(0))
+        val modules = main + (addOn?.let { BarcodeHintArt.ean5(it) + BooleanArray(QUIET_ZONE) } ?: BooleanArray(0))
         val width = modules.size * moduleWidth
         val addOnTopRow = (addOnBarsFrom * barHeight).toInt()
         val luma = ByteArray(width * barHeight) { i ->
@@ -222,14 +222,6 @@ class ComicBarcodeDecoderTest {
             if (modules[module] && !inAddOnAboveItsBars) BLACK else WHITE
         }
         return Triple(luma, width, barHeight)
-    }
-
-    /** EAN-5 add-on: start guard 1011, five 7-module digits in an L/G pattern picked by checksum, 01 between digits. */
-    private fun ean5(digits: String): BooleanArray {
-        val d = digits.map { it.digitToInt() }
-        val checksum = (3 * (d[0] + d[2] + d[4]) + 9 * (d[1] + d[3])) % 10
-        val bits = "1011" + d.zip(EAN5_PARITY[checksum].toList()) { digit, parity -> (if (parity == 'G') G_CODES else L_CODES)[digit] }.joinToString("01")
-        return BooleanArray(bits.length) { bits[it] == '1' }
     }
 
     /**
@@ -264,10 +256,5 @@ class ComicBarcodeDecoderTest {
 
         val PHOTO_EXTENSIONS = setOf("jpg", "jpeg", "png")
         val PHOTO_NAME = Regex("""(\d{12,13})_(\d{5}|none)(?:_[^.]*)?\.(?:jpe?g|png)""", RegexOption.IGNORE_CASE)
-
-        // EAN-5 tables, from the GS1 add-on symbol spec (cross-checked against the 52495 worked example).
-        val L_CODES = listOf("0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011")
-        val G_CODES = listOf("0100111", "0110011", "0011011", "0100001", "0011101", "0111001", "0000101", "0010001", "0001001", "0010111")
-        val EAN5_PARITY = listOf("GGLLL", "GLGLL", "GLLGL", "GLLLG", "LGGLL", "LLGGL", "LLLGG", "LGLGL", "LGLLG", "LLGLG")
     }
 }
