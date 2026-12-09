@@ -24,6 +24,10 @@ class LongboxApplication : Application() {
     lateinit var graph: AppGraph
         private set
 
+    /** The status bar icon while scans are waiting (FEAT-39). */
+    internal lateinit var pendingScansNotifier: PendingScansNotifier
+        private set
+
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(
@@ -36,6 +40,7 @@ class LongboxApplication : Application() {
             nowMillis = System::currentTimeMillis,
         )
         registerNetworkCallback()
+        pendingScansNotifier = PendingScansNotifier(this, graph.observePendingScans).also { it.start(appScope) }
     }
 
     private fun registerNetworkCallback() {

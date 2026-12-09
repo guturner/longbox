@@ -39,10 +39,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Local network access permissions required to reach LAN IPs in debug.
-        // Production builds connect via Tailscale/internet and don't need these.
-        if (BuildConfig.DEBUG) {
-            val needed = buildList {
+        // One request for everything, since Android shows only one permission prompt at a time.
+        val needed = buildList {
+            // The pending scans status bar icon (FEAT-39) needs this grant from Android 13.
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                add(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+            // Local network access permissions required to reach LAN IPs in debug.
+            // Production builds connect via Tailscale/internet and don't need these.
+            if (BuildConfig.DEBUG) {
                 if (android.os.Build.VERSION.SDK_INT >= 31 &&
                     checkSelfPermission(android.Manifest.permission.NEARBY_WIFI_DEVICES) != android.content.pm.PackageManager.PERMISSION_GRANTED
                 ) {
@@ -52,8 +59,8 @@ class MainActivity : ComponentActivity() {
                     add("android.permission.ACCESS_LOCAL_NETWORK")
                 }
             }
-            if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), 0)
         }
+        if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), 0)
         pendingContainerId.value = extractContainerId(intent)
         val platform = object : PlatformServices {
             override suspend fun requestGoogleIdToken(): String? = signInWithGoogle()
@@ -132,6 +139,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Walking in the front door is the usual "back online" moment: try to drain the outbox.
         lifecycleScope.launch { app.graph.syncRepository.syncNow() }
+        // Covers coming back from the notifications prompt: post what's already waiting.
+        app.pendingScansNotifier.refresh()
         if (!updateCheckDone) {
             updateCheckDone = true
             lifecycleScope.launch { checkForUpdate() }

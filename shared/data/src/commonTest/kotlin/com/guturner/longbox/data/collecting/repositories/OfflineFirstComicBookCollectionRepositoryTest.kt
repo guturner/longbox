@@ -6,6 +6,8 @@ import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.InMemoryKeyValueStore
+import com.guturner.longbox.data.common.stores.KeyValueStore
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
@@ -20,7 +22,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -28,6 +33,7 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /** How scans queued into a container leave the outbox once the server has filed them. */
 class OfflineFirstComicBookCollectionRepositoryTest {
@@ -95,6 +101,35 @@ class OfflineFirstComicBookCollectionRepositoryTest {
 
         // Then: kept, so it shows in its box until the server confirms
         assertEquals(1, repo.state.value.pendingChanges)
+    }
+
+    @Test
+    fun testEmitsNothingUntilTheDevicesCopyIsRead() = runTest {
+        // Given: reading the device's copy is slow, as on a cold start for the status bar's Remove All (FEAT-39)
+        val gate = CompletableDeferred<Unit>()
+        val store = object : KeyValueStore by InMemoryKeyValueStore() {
+            override suspend fun read(key: String): String? {
+                gate.await()
+                return null
+            }
+        }
+        val repo = OfflineFirstComicBookCollectionRepository(
+            LongboxApiClient(engine, "http://longbox.test", SessionTransport.CookieSession),
+            store,
+            scope,
+        ) { 0L }
+        val seen = mutableListOf<List<ComicBookCollectionEntry>>()
+        scope.launch { repo.observeComicBookCollectionEntries().collect { seen += it } }
+
+        // Then: no empty list that would read as "nothing in the collection"
+        assertTrue(seen.isEmpty())
+
+        // When
+        gate.complete(Unit)
+
+        // Then
+        assertEquals(listOf(emptyList()), seen.take(1))
+        scope.coroutineContext.cancelChildren()
     }
 
     private fun MockRequestHandleScope.server(request: HttpRequestData): HttpResponseData {
