@@ -21,6 +21,8 @@ class ComicBookCollectionService(
     private val events: EntryEventPublisher,
     private val now: () -> Instant = Instant::now,
     private val containerAssigner: EntryContainerAssigner? = null,
+    /** Told when a removed comic leaves its container, so an unnamed one can rename itself (FEAT-37). */
+    private val containerContents: ContainerContentsListener? = null,
 ) {
 
     suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = store.list(userId)
@@ -86,8 +88,10 @@ class ComicBookCollectionService(
         entryId: String,
     ): Result<Unit> {
         val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
+        val leaving = containerContents?.containerOf(userId, id)
         return if (store.delete(userId, id)) {
             events.publish(ComicBookCollectionEntryEvent.Removed(id, now()))
+            containerContents?.contentsChanged(userId, leaving)
             Result.Success(Unit)
         } else {
             Result.Failure(ApplicationError.NotFound)

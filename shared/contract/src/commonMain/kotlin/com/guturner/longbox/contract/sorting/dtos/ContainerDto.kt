@@ -17,6 +17,8 @@ data class ContainerDto(
     val sortOrder: Int = 0,
     /** How the container's comics are ordered; empty for the default order. */
     val entrySort: List<EntrySortLevelDto> = emptyList(),
+    /** [name] was worked out from the titles inside rather than typed (FEAT-37). */
+    val autoNamed: Boolean = false,
 )
 
 /** One level of a container's comic order: [field] is a ComicBookCollectionSortField name. */
@@ -33,6 +35,7 @@ data class UpdateContainerEntrySortRequest(val levels: List<EntrySortLevelDto> =
 @Serializable
 data class ContainerListResponse(val containers: List<ContainerDto>)
 
+/** A blank [name] leaves the container to name itself from the titles inside (FEAT-37). */
 @Serializable
 data class CreateContainerRequest(
     val name: String,
@@ -40,6 +43,7 @@ data class CreateContainerRequest(
     val clientMutationId: String? = null,
 )
 
+/** A blank [name] goes back to naming the container from the titles inside (FEAT-37). */
 @Serializable
 data class RenameContainerRequest(val name: String)
 

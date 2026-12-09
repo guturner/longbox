@@ -68,6 +68,20 @@ class ContainerMapperTest {
     }
 
     @Test
+    fun testAutoNamedRoundTrips() {
+        // Given: named from its titles (FEAT-37)
+        val container = Container(ContainerId("c"), "BATMA-SUISQ", ContainerKind.SHORT_BOX, entryCount = 0, createdAtEpochMillis = 0, isAutoNamed = true)
+
+        // When
+        val dto = ContainerMapper.asContainerDto(container)
+
+        // Then
+        assertEquals(true, dto.autoNamed)
+        assertEquals(container, ContainerMapper.asContainer(dto))
+        assertEquals(false, ContainerMapper.asContainer(dto.copy(autoNamed = false))?.isAutoNamed)
+    }
+
+    @Test
     fun testEntrySortLeavesOutFieldsThisVersionDoesNotKnow() {
         // When: saved by a newer version
         val sort = ContainerMapper.asEntrySort(listOf(EntrySortLevelDto("SHOE_SIZE"), EntrySortLevelDto("TITLE")))

@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -45,6 +47,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -87,6 +90,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
@@ -451,7 +455,7 @@ internal fun ContainersScreen(
 
     renameTarget?.let { target ->
         RenameContainerDialog(
-            current = target.name,
+            container = target,
             onRename = { newName ->
                 viewModel.renameContainer(target.id, newName)
                 renameTarget = null
@@ -837,6 +841,7 @@ internal fun CreateContainerDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Name") },
+                    supportingText = { OneLineHint(AUTO_NAME_HINT) },
                     singleLine = true,
                 )
                 options.forEach { (option, label) ->
@@ -851,7 +856,8 @@ internal fun CreateContainerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (name.isNotBlank()) onCreate(name, kind) }, enabled = name.isNotBlank()) {
+            // Blank is fine: the container names itself from the titles inside (FEAT-37).
+            TextButton(onClick = { onCreate(name.trim(), kind) }) {
                 Text("Create")
             }
         },
@@ -1076,13 +1082,38 @@ private fun logoResourcePath(slug: ContainerLabelLogo): String = when (slug) {
     ContainerLabelLogo.TITAN_BOOKS -> "drawable/logo_titan_books.png"
 }
 
+/** Under the name field: a container left unnamed is named from what's in it (FEAT-37). */
+internal const val AUTO_NAME_HINT = "Leave blank to auto name after first and last titles inside."
+
+/** Under the name field when the container already names itself, so its current name is in view. */
+internal fun autoNamedHint(current: String) = "Auto named $current. Type a name to replace it."
+
+/**
+ * A name field's hint, kept to one line under the field: a size smaller than a usual hint, and smaller still
+ * only if a narrow dialog needs it.
+ */
 @Composable
-private fun RenameContainerDialog(
-    current: String,
+private fun OneLineHint(text: String) {
+    val style = MaterialTheme.typography.labelSmall
+    BasicText(
+        text,
+        style = style.copy(color = LocalContentColor.current),
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+    )
+}
+
+/**
+ * Renames [container]. One that names itself opens with the field empty and its current name in the hint,
+ * so saving without typing keeps it naming itself; clearing a typed name makes it name itself again (FEAT-37).
+ */
+@Composable
+internal fun RenameContainerDialog(
+    container: Container,
     onRename: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var name by remember { mutableStateOf(current) }
+    var name by remember { mutableStateOf(if (container.isAutoNamed) "" else container.name) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Rename container") },
@@ -1091,11 +1122,12 @@ private fun RenameContainerDialog(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text("Name") },
+                supportingText = { OneLineHint(if (container.isAutoNamed) autoNamedHint(container.name) else AUTO_NAME_HINT) },
                 singleLine = true,
             )
         },
         confirmButton = {
-            TextButton(onClick = { if (name.isNotBlank()) onRename(name) }, enabled = name.isNotBlank()) {
+            TextButton(onClick = { onRename(name.trim()) }) {
                 Text("Rename")
             }
         },

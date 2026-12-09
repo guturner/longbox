@@ -210,6 +210,23 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
+    fun testTakesContainerNamesAgainOnceScansResolve() {
+        // Given: a scan still being looked up, filed in a box that may name itself after it (FEAT-37)
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, state = ComicBookCollectionEntryLifecycleState.PENDING))
+        advancePastPollInterval()
+        val before = containerRepository.refreshContainersCount
+
+        // When: the catalog lookup resolves
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook))
+        advancePastPollInterval()
+
+        // Then: the containers are fetched again, once
+        assertEquals(before + 1, containerRepository.refreshContainersCount)
+        advancePastPollInterval()
+        assertEquals(before + 1, containerRepository.refreshContainersCount)
+    }
+
+    @Test
     fun testDoesNotPollWhileServerIsUnreachable() {
         // Given: roaming; the sync repository's own probe loop handles reconnection
         syncRepository.state.value = SyncState(isServerReachable = false, pendingChanges = 0, lastSyncedAtEpochMillis = null)

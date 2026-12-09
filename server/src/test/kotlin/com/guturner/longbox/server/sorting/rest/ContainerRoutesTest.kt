@@ -118,17 +118,33 @@ class ContainerRoutesTest {
     }
 
     @Test
-    fun testCreateWithBlankNameIsBadRequest() = testApplication {
+    fun testCreateWithBlankNameNamesItself() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+
+        // When: left unnamed (FEAT-37)
+        val response = client.post("$API_V1/containers") { jsonBody(CreateContainerRequest("   ", "STACK")) }
+
+        // Then: named from its titles later; for now, the placeholder
+        assertEquals(HttpStatusCode.Created, response.status)
+        val created = response.body<ContainerDto>()
+        assertEquals("New Stack", created.name)
+        assertTrue(created.autoNamed)
+    }
+
+    @Test
+    fun testCreateWithTooLongNameIsBadRequest() = testApplication {
         // Given
         api()
         val (client, _) = signedIn()
 
         // When
-        val response = client.post("$API_V1/containers") { jsonBody(CreateContainerRequest("   ", "STACK")) }
+        val response = client.post("$API_V1/containers") { jsonBody(CreateContainerRequest("a".repeat(101), "STACK")) }
 
         // Then: a message the app can show as-is
         assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertEquals("Names must be 1 to 100 characters.", response.body<ApplicationErrorDto>().message)
+        assertEquals("Names can be up to 100 characters.", response.body<ApplicationErrorDto>().message)
     }
 
     @Test

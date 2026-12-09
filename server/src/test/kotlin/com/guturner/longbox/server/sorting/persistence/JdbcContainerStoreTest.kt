@@ -600,4 +600,54 @@ class JdbcContainerStoreTest {
         const val BARCODE = "761941385480"
         const val OTHER_BARCODE = "75960609558200111"
     }
+
+    @Test
+    fun testAutoNamedContainersMayShareANameButTypedOnesMayNot() = runTest {
+        // Given: two unnamed boxes (FEAT-37)
+        val first = store.insert(owner, UUID.randomUUID(), "BATMA", ContainerKind.SHORT_BOX, autoNamed = true)
+        val second = store.insert(owner, UUID.randomUUID(), "BATMA", ContainerKind.SHORT_BOX, autoNamed = true)
+
+        // Then: both kept, flagged as auto-named
+        assertTrue(store.list(owner).filter { it.name == "BATMA" }.all { it.isAutoNamed })
+        assertEquals(setOf(first.id, second.id), store.list(owner).map { it.id }.toSet())
+
+        // And: typed names are still one per kind, even next to an auto name
+        givenContainer("Keepers", ContainerKind.SHORT_BOX)
+        val typedAgain = runCatching { givenContainer("Keepers", ContainerKind.SHORT_BOX) }
+        assertTrue(typedAgain.isFailure)
+        assertFalse(givenContainer("BATMA", ContainerKind.SHORT_BOX).isAutoNamed)
+    }
+
+    @Test
+    fun testRenameSetsWhetherTheNameIsAutomatic() = runTest {
+        // Given
+        val box = givenContainer("Keepers", ContainerKind.SHORT_BOX)
+
+        // When: cleared, so named from its titles
+        val auto = assertNotNull(store.rename(owner, box.uuid, "BATMA-SUISQ", autoNamed = true))
+
+        // Then
+        assertTrue(auto.isAutoNamed)
+        assertTrue(assertNotNull(store.find(owner, box.uuid)).isAutoNamed)
+
+        // When: typed again
+        val typed = assertNotNull(store.rename(owner, box.uuid, "Keepers"))
+
+        // Then
+        assertFalse(typed.isAutoNamed)
+        assertEquals("Keepers", typed.name)
+    }
+
+    @Test
+    fun testContainerOfFindsTheOwnerAndContainerOfAFiledComic() = runTest {
+        // Given: one comic in a box, one not in any (FEAT-37)
+        val box = givenContainer("Keepers", ContainerKind.SHORT_BOX)
+        val (filed) = givenEntriesIn(box, 1)
+        val loose = entries.insertPending(owner, "000000000001", addedAt, clientMutationId = null).first
+
+        // Then
+        assertEquals(owner to box.uuid, store.containerOf(filed))
+        assertNull(store.containerOf(loose))
+        assertNull(store.containerOf(UUID.randomUUID()))
+    }
 }

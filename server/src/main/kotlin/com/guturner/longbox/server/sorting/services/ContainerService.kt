@@ -9,6 +9,7 @@ import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.ContainerAutoName
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
@@ -23,7 +24,10 @@ class ContainerService(
     private val entryEvents: EntryEventPublisher,
     private val containerEvents: ContainerEventPublisher,
     private val now: () -> Instant = Instant::now,
+    /** The account's comics, for naming a container left unnamed from the titles inside (FEAT-37). */
+    private val listEntries: suspend (userId: UUID) -> List<ComicBookCollectionEntry> = { emptyList() },
 ) {
+    private val autoNamer = ContainerAutoNamer(store, listEntries)
 
     suspend fun list(userId: UUID): List<Container> = store.list(userId)
 
@@ -33,11 +37,14 @@ class ContainerService(
         kind: ContainerKind,
         clientMutationId: String? = null,
     ): Result<Container> {
-        if (name.isBlank() || name.length > 100) {
+        if (name.trim().length > 100) {
             return Result.Failure(ApplicationError.InvalidInput(NAME_LENGTH_MESSAGE))
         }
         val id = UUID.randomUUID()
-        return runCatching { store.insert(userId, id, name.trim(), kind) }
+        // Left blank, it names itself (FEAT-37); new and empty, it has no titles to go by yet.
+        val autoNamed = name.isBlank()
+        val given = if (autoNamed) ContainerAutoName.placeholder(kind) else name.trim()
+        return runCatching { store.insert(userId, id, given, kind, autoNamed) }
             .fold(
                 onSuccess = { container ->
                     containerEvents.publish(ContainerEvent.Created(id, now(), container.name, kind.name))
@@ -54,15 +61,18 @@ class ContainerService(
     ): Result<Container> {
         val id = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
-        if (newName.isBlank() || newName.length > 100) {
+        if (newName.trim().length > 100) {
             return Result.Failure(ApplicationError.InvalidInput(NAME_LENGTH_MESSAGE))
         }
         val existing = store.find(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
-        return runCatching { store.rename(userId, id, newName.trim()) }
+        // Cleared, it goes back to naming itself from the titles inside, in the order it shows them (FEAT-37).
+        val autoNamed = newName.isBlank()
+        val name = if (autoNamed) autoNamer.nameFor(userId, existing) else newName.trim()
+        return runCatching { store.rename(userId, id, name, autoNamed) }
             .fold(
                 onSuccess = { updated ->
                     if (updated == null) return Result.Failure(ApplicationError.NotFound)
-                    containerEvents.publish(ContainerEvent.Renamed(id, now(), existing.name, newName.trim()))
+                    containerEvents.publish(ContainerEvent.Renamed(id, now(), existing.name, name))
                     Result.Success(updated)
                 },
                 onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "rename failed")) },
@@ -124,11 +134,14 @@ class ContainerService(
         if (!sort.isValid) {
             return Result.Failure(ApplicationError.InvalidInput("Sort by up to ${ComicBookCollectionSortSpec.MAX_LEVELS} different fields."))
         }
-        return runCatching { store.updateEntrySort(userId, id, sort) }
-            .fold(
-                onSuccess = { updated -> updated?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound) },
-                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "updateEntrySort failed")) },
-            )
+        return runCatching {
+            val updated = store.updateEntrySort(userId, id, sort) ?: return Result.Failure(ApplicationError.NotFound)
+            // A container left unnamed is named again from its first and last titles in the new order (FEAT-37).
+            autoNamer.rename(userId, updated)
+        }.fold(
+            onSuccess = { Result.Success(it) },
+            onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "updateEntrySort failed")) },
+        )
     }
 
     suspend fun updateLabel(
@@ -172,6 +185,7 @@ class ContainerService(
         val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
         val container = store.find(userId, cId) ?: return Result.Failure(ApplicationError.NotFound)
+        val leaving = autoNamer.containerOf(userId, eId)
         val entry = when (val moved = store.moveEntry(userId, eId, cId)) {
             is EntryMoveResult.Moved -> moved.entry
 
@@ -189,6 +203,9 @@ class ContainerService(
                 containerKind = container.kind.name,
             ),
         )
+        // Both ends changed: the comic left one container and joined another (FEAT-37).
+        if (leaving != cId) autoNamer.refresh(userId, leaving)
+        autoNamer.refresh(userId, cId)
         return Result.Success(entry)
     }
 
@@ -198,13 +215,15 @@ class ContainerService(
     ): Result<ComicBookCollectionEntry> {
         val eId = runCatching { UUID.fromString(entryId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
+        val leaving = autoNamer.containerOf(userId, eId)
         val entry = store.removeFromContainer(userId, eId) ?: return Result.Failure(ApplicationError.NotFound)
         entryEvents.publish(ComicBookCollectionEntryEvent.RemovedFromContainer(entryId = eId, occurredAt = now()))
+        autoNamer.refresh(userId, leaving)
         return Result.Success(entry)
     }
 }
 
-private const val NAME_LENGTH_MESSAGE = "Names must be 1 to 100 characters."
+private const val NAME_LENGTH_MESSAGE = "Names can be up to 100 characters."
 
 /** Far more shelf slots than anyone fills by hand; keeps a bad request from writing a huge grid. */
 internal const val MAX_SHELF_SLOTS = 10_000
