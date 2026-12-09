@@ -181,10 +181,8 @@ class ComicBarcodeDecoderTest {
                 ?: return@mapNotNull "${photo.name}: name must look like 759606095582_00111_description.jpg"
             val expectedRead = ComicBarcodeRead(expected.groupValues[1], expected.groupValues[2].takeUnless { it == "none" })
 
-            val frame = readLuma(photo) ?: return@mapNotNull "${photo.name}: not a readable JPG/PNG"
-            // Try as saved, then turned — the same rotation the analyzer applies to sideways frames.
-            val read = decoder.decode(frame.first, frame.second, frame.third)
-                ?: ComicBarcodeDecoder.rotate90(frame.first, frame.second, frame.third).let { decoder.decode(it.first, it.second, it.third) }
+            val frame = BarcodePhotos.readLuma(photo) ?: return@mapNotNull "${photo.name}: not a readable JPG/PNG"
+            val read = BarcodePhotos.decode(decoder, frame)
 
             when {
                 read == null -> "${photo.name}: no barcode found"
@@ -222,31 +220,6 @@ class ComicBarcodeDecoderTest {
             if (modules[module] && !inAddOnAboveItsBars) BLACK else WHITE
         }
         return Triple(luma, width, barHeight)
-    }
-
-    /**
-     * Reads a JPG/PNG as one brightness byte per pixel, like the camera's Y plane. Unit tests run on the
-     * desktop JVM, which has javax.imageio, but compile against android.jar, which doesn't — so it's
-     * reached by reflection rather than imported.
-     */
-    private fun readLuma(photo: File): Triple<ByteArray, Int, Int>? {
-        val image = Class.forName("javax.imageio.ImageIO").getMethod("read", File::class.java).invoke(null, photo) ?: return null
-        val bufferedImage = image.javaClass
-        val width = bufferedImage.getMethod("getWidth").invoke(image) as Int
-        val height = bufferedImage.getMethod("getHeight").invoke(image) as Int
-        val rgb = IntArray(width * height)
-        val int = Int::class.javaPrimitiveType!!
-        // BufferedImage.getRGB(startX, startY, w, h, rgbArray, offset, scansize)
-        bufferedImage.getMethod("getRGB", int, int, int, int, IntArray::class.java, int, int)
-            .invoke(image, 0, 0, width, height, rgb, 0, width)
-        return Triple(ByteArray(rgb.size) { luma(rgb[it]) }, width, height)
-    }
-
-    private fun luma(rgb: Int): Byte {
-        val r = rgb shr 16 and 0xFF
-        val g = rgb shr 8 and 0xFF
-        val b = rgb and 0xFF
-        return ((r * 299 + g * 587 + b * 114) / 1000).toByte()
     }
 
     private companion object {

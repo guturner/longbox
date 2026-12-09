@@ -83,15 +83,15 @@ class QueueComicBookScanUseCaseTest {
     }
 
     @Test
-    fun testUnknownCoverAReturnsNullWithoutSecondLookup() = runTest {
+    fun testUnknownCoverAOnlyAlsoTriesMetronsMistypedForm() = runTest {
         // Given
         val lookup = MockComicBookBarcodeRepository(emptyMap())
 
         // When
         val result = ResolveBarcodeUseCase(lookup)(barcode(coverA))
 
-        // Then
+        // Then: no printing or cover fallbacks for a Cover A first printing, just the mistyped form (FIX-86)
         assertNull(assertIs<Result.Success<*>>(result).value)
-        assertEquals(1, lookup.queried.size)
+        assertEquals(listOf(coverA, "${upc}20011"), lookup.queried)
     }
 }

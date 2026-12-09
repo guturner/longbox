@@ -243,6 +243,21 @@ class ContainerServiceTest {
     }
 
     @Test
+    fun testMovingAComicIntoTheBoxItIsAlreadyInRenamesItOnce() = runTest {
+        // Given: an unnamed box not yet named from its comics
+        val box = assertIs<Result.Success<Container>>(service.create(userId, "", ContainerKind.SHORT_BOX)).value
+        val (batman) = givenComicsIn(box, "Batman")
+
+        // When: moved to where it already is
+        val moved = service.moveComicBookCollectionEntry(userId, batman.toString(), box.id.value)
+
+        // Then: still there, and named from it
+        assertIs<Result.Success<ComicBookCollectionEntry>>(moved)
+        assertEquals("BATMA", store.containers.getValue(box.uuid).name)
+        assertEquals(box.id, store.entries.getValue(batman).containerId)
+    }
+
+    @Test
     fun testMovingIntoAFullBoxRenamesNothing() = runTest {
         // Given: an unnamed short box already holding 150
         val from = assertIs<Result.Success<Container>>(service.create(userId, "", ContainerKind.SHORT_BOX)).value

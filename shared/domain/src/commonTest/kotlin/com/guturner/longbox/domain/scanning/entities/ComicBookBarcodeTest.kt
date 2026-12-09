@@ -63,6 +63,30 @@ class ComicBookBarcodeTest {
     }
 
     @Test
+    fun testLaterPrintingAsFirstPrintingKeepsCover() {
+        // Given: Cover B, 2nd printing (FIX-86)
+        val second = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse(upc, "00122")).barcode
+
+        // Then
+        assertFalse(second.isFirstPrinting)
+        assertEquals("00121", second.asFirstPrinting().supplement)
+        assertEquals("00111", second.asCoverA().asFirstPrinting().supplement)
+    }
+
+    @Test
+    fun testFirstPrintingAndNoAddOnAreLeftAsTheyAre() {
+        // Given
+        val first = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse(upc, "00111")).barcode
+        val bare = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse(upc, null)).barcode
+
+        // Then
+        assertTrue(first.isFirstPrinting)
+        assertEquals(first, first.asFirstPrinting())
+        assertTrue(bare.isFirstPrinting)
+        assertEquals(bare, bare.asFirstPrinting())
+    }
+
+    @Test
     fun testParseRejectsBadCheckDigit() {
         // Given / When
         val result = ComicBookBarcode.parse("759606095583", "00111")

@@ -7,33 +7,65 @@ import com.guturner.longbox.domain.scanning.entities.ResolvedBarcodeScan
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
 
 /**
- * Server-side rule for turning a barcode into a catalog issue:
- *  1. exact match on UPC + supplement (works for Cover A and for variants the catalog lists),
- *  2. otherwise retry as Cover A (variant digit -> 1) and pick the matching variant cover.
+ * Server-side rule for turning a barcode into a catalog issue. Metron lists each issue's Cover A first printing
+ * and, usually, its variant covers' first printings, so the code is tried, until one matches:
+ *  1. exactly as scanned (Cover A, and variants the catalog lists),
+ *  2. as the same cover's first printing (a later printing of a listed cover; FIX-86),
+ *  3. as Cover A, same printing (variant digit -> 1),
+ *  4. as Cover A, first printing,
+ *  5. as Metron sometimes mistypes it (FIX-86): the main code's check digit entered twice, and the add-on cut to
+ *     fit 17 digits, so Blue & Gold #2's 761941373065 00211 is stored as 76194137306550021. A match this way only
+ *     counts if its issue number is the barcode's, since the mistyped form could be another issue's real code.
+ * The cover and printing actually owned are kept as [ResolvedBarcodeScan.ownedCoverName].
  */
 class ResolveBarcodeUseCase(private val comicBookBarcodeRepository: ComicBookBarcodeRepository) {
     suspend operator fun invoke(barcode: ComicBookBarcode): Result<ResolvedBarcodeScan?> {
-        val exact = comicBookBarcodeRepository.findComicBookByBarcode(barcode.fullBarcode)
-        if (exact is Result.Failure) return exact
-        (exact as Result.Success).value?.let { return Result.Success(resolved(it, barcode)) }
-
-        if (barcode.isCoverA) return Result.Success(null)
-
-        return when (val fallback = comicBookBarcodeRepository.findComicBookByBarcode(barcode.asCoverA().fullBarcode)) {
-            is Result.Failure -> fallback
-            is Result.Success -> Result.Success(fallback.value?.let { resolved(it, barcode) })
+        val tries = listOf(barcode, barcode.asFirstPrinting(), barcode.asCoverA(), barcode.asCoverA().asFirstPrinting())
+            .distinctBy { it.fullBarcode }
+        for (attempt in tries) {
+            when (val found = comicBookBarcodeRepository.findComicBookByBarcode(attempt.fullBarcode)) {
+                is Result.Failure -> return found
+                is Result.Success -> found.value?.let { return Result.Success(resolved(it, barcode)) }
+            }
         }
+        val mistyped = listOf(barcode, barcode.asCoverA().asFirstPrinting()).mapNotNull(::metronMistype).distinct()
+        for (code in mistyped) {
+            when (val found = comicBookBarcodeRepository.findComicBookByBarcode(code)) {
+                is Result.Failure -> return found
+                is Result.Success -> found.value?.takeIf { it.isIssue(barcode.issueNumberHint) }?.let { return Result.Success(resolved(it, barcode)) }
+            }
+        }
+        return Result.Success(null)
     }
+
+    /** [barcode] as Metron's mistyped entries hold it, or null without an add-on to mistype. */
+    private fun metronMistype(barcode: ComicBookBarcode): String? = barcode.supplement?.let { barcode.upc + barcode.upc.last() + it.dropLast(1) }
+
+    private fun ComicBook.isIssue(number: Int?): Boolean = number != null && issueNumber.raw.trim().toIntOrNull() == number
 
     private fun resolved(
         comicBook: ComicBook,
         barcode: ComicBookBarcode,
     ): ResolvedBarcodeScan {
-        if (barcode.isCoverA) return ResolvedBarcodeScan(comicBook, ownedCoverName = null)
-        val byUpc = comicBook.variantCovers.firstOrNull { it.upc == barcode.fullBarcode }
-        // Fall back to catalog order: variant digit 2 is usually the first listed variant.
-        val byPosition = barcode.coverVariant?.let { comicBook.variantCovers.getOrNull(it - 2) }
-        val name = (byUpc ?: byPosition)?.name ?: "Variant ${barcode.coverVariant}"
-        return ResolvedBarcodeScan(comicBook, ownedCoverName = name)
+        val cover = if (barcode.isCoverA) {
+            null
+        } else {
+            val listed = setOf(barcode.fullBarcode, barcode.asFirstPrinting().fullBarcode)
+            val byUpc = comicBook.variantCovers.firstOrNull { it.upc in listed }
+            // Fall back to catalog order: variant digit 2 is usually the first listed variant.
+            val byPosition = barcode.coverVariant?.let { comicBook.variantCovers.getOrNull(it - 2) }
+            (byUpc ?: byPosition)?.name ?: "Variant ${barcode.coverVariant}"
+        }
+        val printing = barcode.printing?.takeIf { !barcode.isFirstPrinting }?.let { "${ordinal(it)} Printing" }
+        val owned = listOfNotNull(cover, printing).joinToString(", ").ifEmpty { null }
+        return ResolvedBarcodeScan(comicBook, ownedCoverName = owned)
+    }
+
+    /** 2nd, 3rd, 4th…: printings stay in single digits, since the add-on has one digit for them. */
+    private fun ordinal(n: Int): String = n.toString() + when (n) {
+        1 -> "st"
+        2 -> "nd"
+        3 -> "rd"
+        else -> "th"
     }
 }

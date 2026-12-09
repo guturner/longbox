@@ -37,6 +37,19 @@ data class ComicBookBarcode(
         copy(supplement = supplement.substring(0, 3) + "1" + supplement.substring(4))
     }
 
+    /** A first printing, or a book that doesn't say (no add-on). */
+    val isFirstPrinting: Boolean get() = printing == null || printing == 1
+
+    /**
+     * Same issue and cover, first printing. Metron usually lists only a first printing's UPC, so a later
+     * printing (FIX-86: Batman/Superman #2, 00212) is looked up as the first.
+     */
+    fun asFirstPrinting(): ComicBookBarcode = if (supplement == null || isFirstPrinting) {
+        this
+    } else {
+        copy(supplement = supplement.substring(0, 4) + "1")
+    }
+
     override fun toString(): String = if (supplement == null) upc else "$upc $supplement"
 
     companion object {
