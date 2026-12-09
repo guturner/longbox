@@ -80,6 +80,7 @@ import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.PendingCover
+import com.guturner.longbox.ui.components.PendingScanStatus
 import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.components.SearchTextField
 import com.guturner.longbox.ui.components.relativeTime
@@ -543,9 +544,7 @@ private fun ComicBookCollectionTile(
             Box {
                 when {
                     comic != null -> CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
-                    entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedBarcode}", colorKey)
-                    entry.state == ComicBookCollectionEntryLifecycleState.PENDING -> PendingCover("Still Processing\n${entry.scannedBarcode}", colorKey)
-                    else -> PendingCover("Still Processing\n${entry.scannedBarcode}", colorKey, spinning = false)
+                    else -> PendingCover(PendingScanStatus.of(entry) ?: PendingScanStatus.PROCESSING, entry.scannedBarcode, colorKey)
                 }
                 StoryArcBadges(arcs, Modifier.align(Alignment.BottomStart).padding(4.dp))
             }
