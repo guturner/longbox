@@ -53,8 +53,10 @@ class ContainerAutoNameTest {
         assertEquals("FLASH", ContainerAutoName.abbreviate("The Flash"))
         assertEquals("BBB", ContainerAutoName.abbreviate("Batman: The Brave and the Bold"))
         assertEquals("SWAMP", ContainerAutoName.abbreviate("A Swamp"))
+        assertEquals("THEN", ContainerAutoName.abbreviate("And Then"))
         // Only small words: keep them rather than come up empty
-        assertEquals("ANDTH", ContainerAutoName.abbreviate("And Then"))
+        assertEquals("THE", ContainerAutoName.abbreviate("The"))
+        assertEquals("ANDOR", ContainerAutoName.abbreviate("And Or"))
     }
 
     @Test
