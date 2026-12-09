@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +32,6 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.LongboxRainbow
-import com.guturner.longbox.ui.rainbowFor
 import longbox.shared.ui.generated.resources.Res
 import longbox.shared.ui.generated.resources.longbox_logo
 import org.jetbrains.compose.resources.painterResource
@@ -90,27 +88,6 @@ fun CoverImage(
         } else {
             Text("No cover", style = MaterialTheme.typography.labelSmall)
         }
-    }
-}
-
-@Composable
-fun PendingCover(
-    label: String,
-    colorKey: Int = 0,
-    spinning: Boolean = true,
-    modifier: Modifier = Modifier,
-) {
-    val accent = rainbowFor(colorKey)
-    Box(
-        modifier
-            .aspectRatio(COVER_ASPECT)
-            .clip(RoundedCornerShape(4.dp))
-            .background(accent.copy(alpha = 0.18f))
-            .padding(8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (spinning) CircularProgressIndicator(color = accent)
-        Text(label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 

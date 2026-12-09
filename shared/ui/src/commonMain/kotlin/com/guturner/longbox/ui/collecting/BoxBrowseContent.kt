@@ -55,13 +55,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import coil3.compose.AsyncImage
-import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.components.PendingCover
+import com.guturner.longbox.ui.components.PendingScanStatus
 import com.guturner.longbox.ui.components.coverImageLoader
 import com.guturner.longbox.ui.tagging.StoryArcBadges
 import kotlinx.coroutines.delay
@@ -216,11 +216,10 @@ internal fun BoxBrowseContent(
                             StoryArcBadges(arcsOn(entry), Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 44.dp))
                         }
 
-                        entry.isQueuedOnDevice -> PendingCover("Saved offline\n${entry.scannedBarcode}", colorKey)
-
-                        entry.state == ComicBookCollectionEntryLifecycleState.PENDING -> PendingCover("Still Processing", colorKey)
-
-                        else -> PendingCover("Still Processing", colorKey, spinning = false)
+                        else -> {
+                            val status = PendingScanStatus.of(entry) ?: PendingScanStatus.PROCESSING
+                            PendingCover(status, entry.scannedBarcode.takeIf { status == PendingScanStatus.SAVED_OFFLINE }, colorKey)
+                        }
                     }
                     if (!isSelectionMode && entry.comicBook == null) {
                         onRemove?.let { remove ->
