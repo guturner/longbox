@@ -564,7 +564,7 @@ class ComicBookCollectionServiceTest {
             events,
             now = { now },
             containerAssigner = containerStore,
-            autoNamer = ContainerAutoNamer(containerStore) { store.list(it) },
+            containerContents = ContainerAutoNamer(containerStore) { store.list(it) },
         )
 
         // When

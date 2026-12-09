@@ -9,8 +9,8 @@ import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEve
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
 import com.guturner.longbox.server.collecting.persistence.QueuedScan
+import com.guturner.longbox.server.collecting.services.ContainerContentsListener
 import com.guturner.longbox.server.collecting.services.ScanWorker
-import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -32,8 +32,8 @@ class ScanComicBookConsumer(
     private val resolveBarcodeUseCase: ResolveBarcodeUseCase,
     private val events: EntryEventPublisher,
     private val now: () -> Instant = Instant::now,
-    /** Renames the container a comic is in once its title is known, if it names itself (FEAT-37). */
-    private val autoNamer: ContainerAutoNamer? = null,
+    /** Told once a comic's title is known, so an unnamed container it's in can rename itself (FEAT-37). */
+    private val containerContents: ContainerContentsListener? = null,
 ) : ScanWorker {
     private val log = LoggerFactory.getLogger(ScanComicBookConsumer::class.java)
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -70,7 +70,7 @@ class ScanComicBookConsumer(
                     store.markResolved(scan.entryId, resolved.comicBook.id.value, resolved.ownedCoverName)
                     events.publish(ComicBookCollectionEntryEvent.LookupSucceeded(scan.entryId, now(), resolved.comicBook.id.value, resolved.ownedCoverName))
                     // Its title is known now, so it counts toward the name of the container it was scanned into.
-                    autoNamer?.refreshContainerOf(scan.entryId)
+                    containerContents?.entryChanged(scan.entryId)
                 } else {
                     // New releases often reach Metron a few days after street date; keep checking daily.
                     store.markNotFound(scan.entryId, now().plus(NOT_FOUND_RECHECK))

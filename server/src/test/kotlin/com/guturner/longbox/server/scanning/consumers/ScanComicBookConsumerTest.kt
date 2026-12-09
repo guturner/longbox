@@ -79,7 +79,7 @@ class ScanComicBookConsumerTest {
             ResolveBarcodeUseCase(lookup),
             events,
             now = { fixedNow },
-            autoNamer = ContainerAutoNamer(containers) { listOf(resolved) },
+            containerContents = ContainerAutoNamer(containers) { listOf(resolved) },
         )
         lookup.responses["75960609558200111"] = Result.Success(Fixtures.comicBook(42))
 

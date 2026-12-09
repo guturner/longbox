@@ -3,6 +3,7 @@ package com.guturner.longbox.server.sorting.services
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ContainerAutoName
+import com.guturner.longbox.server.collecting.services.ContainerContentsListener
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
@@ -16,7 +17,7 @@ class ContainerAutoNamer(
     private val store: ContainerStore,
     /** The account's comics; only the container's own are looked at. */
     private val listEntries: suspend (userId: UUID) -> List<ComicBookCollectionEntry>,
-) {
+) : ContainerContentsListener {
     private val log = LoggerFactory.getLogger(ContainerAutoNamer::class.java)
 
     /** [container]'s name from the titles inside, in its own order, or the placeholder while it has none. */
@@ -61,7 +62,7 @@ class ContainerAutoNamer(
     }
 
     /** The container [userId]'s comic [entryId] is in, if any; looked up before it moves or goes, to rename after. */
-    suspend fun containerOf(
+    override suspend fun containerOf(
         userId: UUID,
         entryId: UUID,
     ): UUID? = ownerAndContainerOf(entryId)?.takeIf { (owner, _) -> owner == userId }?.second
@@ -71,6 +72,13 @@ class ContainerAutoNamer(
         val (userId, containerId) = ownerAndContainerOf(entryId) ?: return
         refresh(userId, containerId)
     }
+
+    override suspend fun contentsChanged(
+        userId: UUID,
+        containerId: UUID?,
+    ) = refresh(userId, containerId)
+
+    override suspend fun entryChanged(entryId: UUID) = refreshContainerOf(entryId)
 
     private suspend fun ownerAndContainerOf(entryId: UUID): Pair<UUID, UUID>? = try {
         store.containerOf(entryId)

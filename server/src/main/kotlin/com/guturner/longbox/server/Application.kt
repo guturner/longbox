@@ -89,8 +89,8 @@ fun Application.module(config: AppConfig) {
     val eventBus = AppEventBus()
     // Unnamed containers take their name from the titles inside, kept up to date as comics come and go (FEAT-37).
     val autoNamer = ContainerAutoNamer(containerStore, collectionStore::list)
-    val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus, autoNamer = autoNamer)
-    val collection = ComicBookCollectionService(collectionStore, worker, eventBus, containerAssigner = containerStore, autoNamer = autoNamer)
+    val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus, containerContents = autoNamer)
+    val collection = ComicBookCollectionService(collectionStore, worker, eventBus, containerAssigner = containerStore, containerContents = autoNamer)
     val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list)
     val pullListService = PullListService(JdbcPullListStore(db))
     val storyArcService = UserStoryArcService(JdbcUserStoryArcStore(db))

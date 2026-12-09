@@ -6,6 +6,7 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockContainerStore
+import com.guturner.longbox.server.collecting.services.ContainerContentsListener
 import kotlinx.coroutines.test.runTest
 import java.util.UUID
 import kotlin.test.Test
@@ -152,5 +153,24 @@ class ContainerAutoNamerTest {
 
         // When / Then: no write, so no failure
         assertEquals("BATMA", namer.rename(userId, box).name)
+    }
+
+    @Test
+    fun testWorksAsTheListenerCollectingAndScanningTalkTo() = runTest {
+        // Given: seen only through the interface collecting declares, so it never depends on sorting
+        val listener: ContainerContentsListener = namer
+        val box = givenAutoNamedBox()
+        val (batman, _) = givenComicsIn(box, "Batman", "Suicide Squad")
+
+        // When: the catalog resolves a comic, then one is removed
+        listener.entryChanged(batman)
+        val renamedOnResolve = nameOf(box)
+        assertEquals(box.uuid, listener.containerOf(userId, batman))
+        store.entries.remove(batman)
+        listener.contentsChanged(userId, box.uuid)
+
+        // Then
+        assertEquals("BATMA-SUISQ", renamedOnResolve)
+        assertEquals("SUISQ", nameOf(box))
     }
 }
