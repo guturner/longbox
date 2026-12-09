@@ -32,16 +32,22 @@ interface ContainerStore : EntryContainerAssigner {
         userId: UUID,
         containerId: UUID,
     ): Container?
+
+    /** [autoNamed]: [name] was worked out from the titles inside, not typed (FEAT-37). */
     suspend fun insert(
         userId: UUID,
         containerId: UUID,
         name: String,
         kind: ContainerKind,
+        autoNamed: Boolean = false,
     ): Container
+
+    /** [autoNamed]: [newName] was worked out from the titles inside, not typed (FEAT-37). */
     suspend fun rename(
         userId: UUID,
         containerId: UUID,
         newName: String,
+        autoNamed: Boolean = false,
     ): Container?
     suspend fun updateLabel(
         userId: UUID,
@@ -81,6 +87,9 @@ interface ContainerStore : EntryContainerAssigner {
         userId: UUID,
         entryId: UUID,
     ): ComicBookCollectionEntry?
+
+    /** The owner and container of the comic [entryId], or null when it isn't in one (FEAT-37). */
+    suspend fun containerOf(entryId: UUID): Pair<UUID, UUID>?
 }
 
 class JdbcContainerStore(
@@ -93,12 +102,12 @@ class JdbcContainerStore(
     private fun Connection.listContainers(userId: UUID): List<Container> = prepare(
         """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                   c.label_text_position, c.label_show_in_qr, c.entry_sort, count(e.id) as entry_count
+                   c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named, count(e.id) as entry_count
             from container c
             left join collection_entry e on e.container_id = c.id
             where c.user_id = ?
             group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                     c.label_text_position, c.label_show_in_qr, c.entry_sort
+                     c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named
             order by c.sort_order, c.created_at
         """.trimIndent(),
         userId,
@@ -111,12 +120,12 @@ class JdbcContainerStore(
         prepare(
             """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                   c.label_text_position, c.label_show_in_qr, c.entry_sort, count(e.id) as entry_count
+                   c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named, count(e.id) as entry_count
             from container c
             left join collection_entry e on e.container_id = c.id
             where c.user_id = ? and c.id = ?
             group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                     c.label_text_position, c.label_show_in_qr, c.entry_sort
+                     c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named
             """.trimIndent(),
             userId,
             containerId,
@@ -128,13 +137,15 @@ class JdbcContainerStore(
         containerId: UUID,
         name: String,
         kind: ContainerKind,
-    ): Container = db.transaction { insertContainer(userId, containerId, name, kind) }
+        autoNamed: Boolean,
+    ): Container = db.transaction { insertContainer(userId, containerId, name, kind, autoNamed) }
 
     private fun Connection.insertContainer(
         userId: UUID,
         containerId: UUID,
         name: String,
         kind: ContainerKind,
+        autoNamed: Boolean = false,
     ): Container {
         // sort_order is the 1-based shelf slot, so a new container takes the first empty slot.
         // There are at most n containers, so one of slots 1..n+1 is always free.
@@ -147,12 +158,13 @@ class JdbcContainerStore(
             userId,
         ).querySingle { it.getInt(1) } ?: 1
         prepare(
-            "insert into container (id, user_id, name, kind, sort_order) values (?, ?, ?, ?, ?)",
+            "insert into container (id, user_id, name, kind, sort_order, auto_named) values (?, ?, ?, ?, ?, ?)",
             containerId,
             userId,
             name,
             kind.name,
             nextOrder,
+            autoNamed,
         ).update()
         return Container(
             id = ContainerId(containerId.toString()),
@@ -161,6 +173,7 @@ class JdbcContainerStore(
             entryCount = 0,
             createdAtEpochMillis = Instant.now().toEpochMilli(),
             sortOrder = nextOrder,
+            isAutoNamed = autoNamed,
         )
     }
 
@@ -168,10 +181,12 @@ class JdbcContainerStore(
         userId: UUID,
         containerId: UUID,
         newName: String,
+        autoNamed: Boolean,
     ): Container? = db.transaction {
         val updated = prepare(
-            "update container set name = ? where id = ? and user_id = ?",
+            "update container set name = ?, auto_named = ? where id = ? and user_id = ?",
             newName,
+            autoNamed,
             containerId,
             userId,
         ).update()
@@ -179,11 +194,11 @@ class JdbcContainerStore(
         prepare(
             """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                   c.label_text_position, c.label_show_in_qr, c.entry_sort, count(e.id) as entry_count
+                   c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named, count(e.id) as entry_count
             from container c left join collection_entry e on e.container_id = c.id
             where c.id = ?
             group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                     c.label_text_position, c.label_show_in_qr, c.entry_sort
+                     c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named
             """.trimIndent(),
             containerId,
         ).querySingle(::asContainer)
@@ -207,11 +222,11 @@ class JdbcContainerStore(
         prepare(
             """
             select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                   c.label_text_position, c.label_show_in_qr, c.entry_sort, count(e.id) as entry_count
+                   c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named, count(e.id) as entry_count
             from container c left join collection_entry e on e.container_id = c.id
             where c.id = ?
             group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                     c.label_text_position, c.label_show_in_qr, c.entry_sort
+                     c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named
             """.trimIndent(),
             containerId,
         ).querySingle(::asContainer)
@@ -370,6 +385,11 @@ class JdbcContainerStore(
         ).querySingle { asComicBookCollectionEntry(json, it) }
     }
 
+    override suspend fun containerOf(entryId: UUID): Pair<UUID, UUID>? = db.transaction {
+        prepare("select user_id, container_id from collection_entry where id = ? and container_id is not null", entryId)
+            .querySingle { it.getObject("user_id", UUID::class.java) to it.getObject("container_id", UUID::class.java) }
+    }
+
     override suspend fun removeFromContainer(
         userId: UUID,
         entryId: UUID,
@@ -421,6 +441,7 @@ class JdbcContainerStore(
             label = label,
             sortOrder = rs.getInt("sort_order"),
             entrySort = asEntrySort(rs.getString("entry_sort")),
+            isAutoNamed = rs.getBoolean("auto_named"),
         )
     }
 }

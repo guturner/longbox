@@ -25,6 +25,7 @@ object ContainerMapper {
         labelShowInQr = container.label?.showInQr ?: true,
         sortOrder = container.sortOrder,
         entrySort = asEntrySortDtos(container.entrySort),
+        autoNamed = container.isAutoNamed,
     )
 
     fun asEntrySortDtos(sort: ComicBookCollectionSortSpec): List<EntrySortLevelDto> = sort.levels.map { EntrySortLevelDto(it.field.name, it.ascending) }
@@ -61,6 +62,7 @@ object ContainerMapper {
             label = label,
             sortOrder = dto.sortOrder,
             entrySort = asEntrySort(dto.entrySort),
+            isAutoNamed = dto.autoNamed,
         )
     }
 }

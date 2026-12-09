@@ -5,12 +5,15 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
+import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockComicBookBarcodeRepository
 import com.guturner.longbox.server.MockComicBookCollectionStore
+import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.persistence.QueuedScan
+import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
@@ -60,6 +63,31 @@ class ScanComicBookConsumerTest {
         assertEquals(42L, event.comicId)
         assertEquals(null, event.ownedCoverName)
         assertEquals(fixedNow, event.occurredAt)
+    }
+
+    @Test
+    fun testResolvedComicRenamesTheUnnamedBoxItWasScannedInto() = runTest {
+        // Given: scanned into an unnamed box (FEAT-37), and now the catalog knows it
+        val userId = UUID.randomUUID()
+        val containers = MockContainerStore()
+        val box = containers.insert(userId, UUID.randomUUID(), "New Short Box", ContainerKind.SHORT_BOX, autoNamed = true)
+        val resolved = Fixtures.comicBookCollectionEntry(entryId, state = ComicBookCollectionEntryLifecycleState.IN_BOX)
+            .copy(comicBook = Fixtures.comicBook(42), containerId = box.id)
+        containers.entries[entryId] = resolved
+        val naming = ScanComicBookConsumer(
+            store,
+            ResolveBarcodeUseCase(lookup),
+            events,
+            now = { fixedNow },
+            autoNamer = ContainerAutoNamer(containers) { listOf(resolved) },
+        )
+        lookup.responses["75960609558200111"] = Result.Success(Fixtures.comicBook(42))
+
+        // When
+        naming.process(pendingScan())
+
+        // Then: named after its one title, Batman
+        assertEquals("BATMA", containers.containers.getValue(UUID.fromString(box.id.value)).name)
     }
 
     @Test

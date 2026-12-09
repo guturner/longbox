@@ -4,6 +4,7 @@ import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
@@ -14,6 +15,7 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.RecordingContainerEventPublisher
 import com.guturner.longbox.server.RecordingEventPublisher
@@ -37,7 +39,7 @@ class ContainerServiceTest {
     private val store = MockContainerStore()
     private val entryEvents = RecordingEventPublisher()
     private val containerEvents = RecordingContainerEventPublisher()
-    private val service = ContainerService(store, entryEvents, containerEvents, now = { now })
+    private val service = ContainerService(store, entryEvents, containerEvents, now = { now }, listEntries = { store.entries.values.toList() })
 
     private val batmanLabel = ContainerLabel(ContainerLabelLogo.BATMAN, "BATMAN", ContainerLabelTextPosition.ABOVE, showInQr = true)
 
@@ -81,14 +83,15 @@ class ContainerServiceTest {
     }
 
     @Test
-    fun testCreateRejectsBlankName() = runTest {
-        // When
-        val result = service.create(userId, "   ", ContainerKind.STACK)
+    fun testCreateWithBlankNameNamesItself() = runTest {
+        // When: left unnamed (FEAT-37)
+        val result = service.create(userId, "   ", ContainerKind.SHORT_BOX)
 
-        // Then: rejected before reaching the database
-        assertEquals(Result.Failure(ApplicationError.InvalidInput("Names must be 1 to 100 characters.")), result)
-        assertTrue(store.containers.isEmpty())
-        assertTrue(containerEvents.recorded.isEmpty())
+        // Then: no titles inside yet, so the placeholder until it's resorted
+        val container = assertIs<Result.Success<Container>>(result).value
+        assertEquals("New Short Box", container.name)
+        assertTrue(container.isAutoNamed)
+        assertEquals("New Short Box", assertIs<ContainerEvent.Created>(containerEvents.recorded.single()).name)
     }
 
     @Test
@@ -99,7 +102,7 @@ class ContainerServiceTest {
 
         // Then
         assertIs<Result.Success<Container>>(atLimit)
-        assertEquals(Result.Failure(ApplicationError.InvalidInput("Names must be 1 to 100 characters.")), overLimit)
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Names can be up to 100 characters.")), overLimit)
     }
 
     @Test
@@ -132,16 +135,157 @@ class ContainerServiceTest {
     }
 
     @Test
-    fun testRenameRejectsBlankName() = runTest {
-        // Given
-        val container = store.givenContainer(userId, "Old Name")
+    fun testRenameToBlankNamesItFromTheTitlesInside() = runTest {
+        // Given: a named box of Batman … Suicide Squad
+        val container = store.givenContainer(userId, "Old Name", ContainerKind.SHORT_BOX)
+        givenComicsIn(container, "Suicide Squad", "Batman")
 
-        // When
+        // When: the name is cleared (FEAT-37)
         val result = service.rename(userId, container.id.value, "")
 
+        // Then: first and last titles in the box's order
+        val renamed = assertIs<Result.Success<Container>>(result).value
+        assertEquals("BATMA-SUISQ", renamed.name)
+        assertTrue(renamed.isAutoNamed)
+        assertEquals("BATMA-SUISQ", assertIs<ContainerEvent.Renamed>(containerEvents.recorded.single()).newName)
+    }
+
+    @Test
+    fun testRenameToBlankWithNoTitlesYetTakesThePlaceholder() = runTest {
+        // Given: only a scan the catalog hasn't resolved
+        val container = store.givenContainer(userId, "Old Name", ContainerKind.LONG_BOX)
+        store.givenEntriesIn(container, 1)
+
+        // When
+        val renamed = assertIs<Result.Success<Container>>(service.rename(userId, container.id.value, " ")).value
+
         // Then
-        assertEquals(Result.Failure(ApplicationError.InvalidInput("Names must be 1 to 100 characters.")), result)
-        assertEquals("Old Name", store.containers.getValue(container.uuid).name)
+        assertEquals("New Long Box", renamed.name)
+        assertTrue(renamed.isAutoNamed)
+    }
+
+    @Test
+    fun testTypingANameStopsAutoNaming() = runTest {
+        // Given
+        val container = assertIs<Result.Success<Container>>(service.create(userId, "", ContainerKind.SHORT_BOX)).value
+        givenComicsIn(container, "Batman")
+
+        // When: named by hand, then resorted
+        service.rename(userId, container.id.value, "Bat Box")
+        val resorted = service.updateEntrySort(userId, container.id.value, listOf(EntrySortLevelDto("TITLE", ascending = false)))
+
+        // Then: the typed name stays
+        val updated = assertIs<Result.Success<Container>>(resorted).value
+        assertEquals("Bat Box", updated.name)
+        assertEquals(false, updated.isAutoNamed)
+    }
+
+    @Test
+    fun testResortRenamesAnAutoNamedContainer() = runTest {
+        // Given: an unnamed box of Batman … Suicide Squad, other boxes' comics and an unresolved scan around it
+        val container = assertIs<Result.Success<Container>>(service.create(userId, "", ContainerKind.SHORT_BOX)).value
+        givenComicsIn(container, "Batman", "Legion of Super Heroes", "Suicide Squad")
+        store.givenEntriesIn(container, 1)
+        givenComicsIn(store.givenContainer(userId, "Elsewhere"), "Aquaman")
+
+        // When: sorted by title, A to Z, then Z to A
+        val ascending = service.updateEntrySort(userId, container.id.value, listOf(EntrySortLevelDto("TITLE")))
+        val descending = service.updateEntrySort(userId, container.id.value, listOf(EntrySortLevelDto("TITLE", ascending = false)))
+
+        // Then: the unresolved scan and the other box don't count
+        assertEquals("BATMA-SUISQ", assertIs<Result.Success<Container>>(ascending).value.name)
+        val last = assertIs<Result.Success<Container>>(descending).value
+        assertEquals("SUISQ-BATMA", last.name)
+        assertTrue(last.isAutoNamed)
+        assertEquals("SUISQ-BATMA", store.containers.getValue(container.uuid).name)
+    }
+
+    @Test
+    fun testResortKeepsTheNameWhenItWouldNotChange() = runTest {
+        // Given: one title only, already named from it
+        val container = assertIs<Result.Success<Container>>(service.create(userId, "", ContainerKind.SHORT_BOX)).value
+        givenComicsIn(container, "Batman")
+        service.updateEntrySort(userId, container.id.value, listOf(EntrySortLevelDto("TITLE")))
+
+        // When
+        val again = service.updateEntrySort(userId, container.id.value, emptyList())
+
+        // Then: one title, so just its abbreviation
+        assertEquals("BATMA", assertIs<Result.Success<Container>>(again).value.name)
+    }
+
+    @Test
+    fun testTwoAutoNamedBoxesMayShareAName() = runTest {
+        // When: two unnamed boxes, both still empty
+        val first = service.create(userId, "", ContainerKind.SHORT_BOX)
+        val second = service.create(userId, "", ContainerKind.SHORT_BOX)
+
+        // Then
+        assertEquals("New Short Box", assertIs<Result.Success<Container>>(first).value.name)
+        assertEquals("New Short Box", assertIs<Result.Success<Container>>(second).value.name)
+    }
+
+    @Test
+    fun testMovingAComicRenamesBothBoxes() = runTest {
+        // Given: two unnamed boxes, Batman … Suicide Squad and Aquaman
+        val from = assertIs<Result.Success<Container>>(service.create(userId, "", ContainerKind.SHORT_BOX)).value
+        val to = assertIs<Result.Success<Container>>(service.create(userId, "", ContainerKind.SHORT_BOX)).value
+        val (_, suicideSquad) = givenComicsIn(from, "Batman", "Suicide Squad")
+        givenComicsIn(to, "Aquaman")
+
+        // When: Suicide Squad moves over (FEAT-37)
+        val moved = service.moveComicBookCollectionEntry(userId, suicideSquad.toString(), to.id.value)
+
+        // Then: each named from what it holds now
+        assertIs<Result.Success<ComicBookCollectionEntry>>(moved)
+        assertEquals("BATMA", store.containers.getValue(from.uuid).name)
+        assertEquals("AQUAM-SUISQ", store.containers.getValue(to.uuid).name)
+    }
+
+    @Test
+    fun testMovingIntoAFullBoxRenamesNothing() = runTest {
+        // Given: an unnamed short box already holding 150
+        val from = assertIs<Result.Success<Container>>(service.create(userId, "", ContainerKind.SHORT_BOX)).value
+        val full = store.givenContainer(userId, "Full", ContainerKind.SHORT_BOX)
+        store.givenEntriesIn(full, 150)
+        val (batman) = givenComicsIn(from, "Batman")
+
+        // When
+        val moved = service.moveComicBookCollectionEntry(userId, batman.toString(), full.id.value)
+
+        // Then: refused, and the box it stayed in keeps its name
+        assertIs<Result.Failure>(moved)
+        assertEquals("New Short Box", store.containers.getValue(from.uuid).name)
+    }
+
+    @Test
+    fun testTakingAComicOutRenamesTheBox() = runTest {
+        // Given
+        val box = assertIs<Result.Success<Container>>(service.create(userId, "", ContainerKind.SHORT_BOX)).value
+        val (batman, _) = givenComicsIn(box, "Batman", "Suicide Squad")
+        service.updateEntrySort(userId, box.id.value, emptyList())
+        assertEquals("BATMA-SUISQ", store.containers.getValue(box.uuid).name)
+
+        // When
+        val removed = service.removeComicBookCollectionEntryFromContainer(userId, batman.toString())
+
+        // Then
+        assertIs<Result.Success<ComicBookCollectionEntry>>(removed)
+        assertEquals("SUISQ", store.containers.getValue(box.uuid).name)
+    }
+
+    /** One resolved comic per title, filed in [container]; returns their ids. */
+    private fun givenComicsIn(
+        container: Container,
+        vararg titles: String,
+    ): List<UUID> = titles.mapIndexed { index, title ->
+        val id = UUID.randomUUID()
+        val comic = Fixtures.comicBook(index.toLong() + 1).let {
+            it.copy(series = it.series.copy(id = ComicBookSeriesId(index.toLong() + 100), name = title, sortName = title))
+        }
+        store.entries[id] = Fixtures.comicBookCollectionEntry(id, state = ComicBookCollectionEntryLifecycleState.IN_BOX)
+            .copy(comicBook = comic, containerId = container.id, containerName = container.name)
+        id
     }
 
     @Test

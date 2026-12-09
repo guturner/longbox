@@ -23,6 +23,7 @@ import com.guturner.longbox.server.session.rest.authRoutes
 import com.guturner.longbox.server.session.services.TokenService
 import com.guturner.longbox.server.sorting.persistence.JdbcContainerStore
 import com.guturner.longbox.server.sorting.rest.containerRoutes
+import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
 import com.guturner.longbox.server.sorting.services.ContainerService
 import com.guturner.longbox.server.tagging.persistence.JdbcUserStoryArcStore
 import com.guturner.longbox.server.tagging.rest.userStoryArcRoutes
@@ -86,9 +87,11 @@ fun Application.module(config: AppConfig) {
     val collectionStore = JdbcCollectionStore(db)
     val containerStore = JdbcContainerStore(db)
     val eventBus = AppEventBus()
-    val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus)
-    val collection = ComicBookCollectionService(collectionStore, worker, eventBus, containerAssigner = containerStore)
-    val containerService = ContainerService(containerStore, eventBus, eventBus)
+    // Unnamed containers take their name from the titles inside, kept up to date as comics come and go (FEAT-37).
+    val autoNamer = ContainerAutoNamer(containerStore, collectionStore::list)
+    val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus, autoNamer = autoNamer)
+    val collection = ComicBookCollectionService(collectionStore, worker, eventBus, containerAssigner = containerStore, autoNamer = autoNamer)
+    val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list)
     val pullListService = PullListService(JdbcPullListStore(db))
     val storyArcService = UserStoryArcService(JdbcUserStoryArcStore(db))
 

@@ -4,9 +4,11 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookBarcodeError
+import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockComicBookBarcodeRepository
 import com.guturner.longbox.server.MockComicBookCollectionStore
 import com.guturner.longbox.server.MockContainerStore
@@ -14,6 +16,7 @@ import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
@@ -534,5 +537,41 @@ class ComicBookCollectionServiceTest {
 
         // Then
         assertEquals(listOf("75960609558200111"), entries.map { it.scannedBarcode })
+    }
+
+    @Test
+    fun testRemovingAComicRenamesTheUnnamedBoxItWasIn() = runTest {
+        // Given: an unnamed box of Batman … Suicide Squad (FEAT-37)
+        val box = containerStore.insert(userId, UUID.randomUUID(), "BATMA-SUISQ", ContainerKind.SHORT_BOX, autoNamed = true)
+        suspend fun file(
+            title: String,
+            code: String,
+        ): UUID {
+            val id = store.insertPending(userId, code, Instant.EPOCH, null).first
+            val comic = Fixtures.comicBook(title.length.toLong()).let {
+                it.copy(series = it.series.copy(id = ComicBookSeriesId(title.length.toLong()), name = title, sortName = title))
+            }
+            val entry = store.rows.getValue(id).copy(comicBook = comic, containerId = box.id, state = ComicBookCollectionEntryLifecycleState.IN_BOX)
+            store.rows[id] = entry
+            containerStore.entries[id] = entry
+            return id
+        }
+        val batman = file("Batman", "75960609558200111")
+        file("Suicide Squad", "76194134192400111")
+        val service = ComicBookCollectionService(
+            store,
+            consumer,
+            events,
+            now = { now },
+            containerAssigner = containerStore,
+            autoNamer = ContainerAutoNamer(containerStore) { store.list(it) },
+        )
+
+        // When
+        val result = service.remove(userId, batman.toString())
+
+        // Then: named from what's left
+        assertEquals(Result.Success(Unit), result)
+        assertEquals("SUISQ", containerStore.containers.getValue(UUID.fromString(box.id.value)).name)
     }
 }

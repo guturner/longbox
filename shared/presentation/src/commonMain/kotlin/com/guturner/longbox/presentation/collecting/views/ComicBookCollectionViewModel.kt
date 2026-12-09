@@ -122,12 +122,16 @@ class ComicBookCollectionViewModel(
         refresh()
         // Pending scans resolve server-side at the catalog's pace; poll gently until they settle.
         viewModelScope.launch {
+            var wasPending = false
             // Only while home: when roaming, the repository's own probe loop handles reconnection.
             state.map { current ->
                 current.sync.isServerReachable &&
                     current.comicBookCollectionEntries.any { e -> e.state == ComicBookCollectionEntryLifecycleState.PENDING && !e.isQueuedOnDevice }
             }
                 .distinctUntilChanged().collectLatest { hasPending ->
+                    // Resolved scans can rename the unnamed containers they're in (FEAT-37): fetch the new names.
+                    if (wasPending && !hasPending) containerRepository?.refreshContainers()
+                    wasPending = hasPending
                     while (hasPending) {
                         delay(POLL_INTERVAL_MS)
                         refreshComicBookCollectionUseCase()

@@ -10,6 +10,7 @@ import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
 import com.guturner.longbox.server.collecting.persistence.EntryContainerAssigner
 import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
+import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -21,6 +22,8 @@ class ComicBookCollectionService(
     private val events: EntryEventPublisher,
     private val now: () -> Instant = Instant::now,
     private val containerAssigner: EntryContainerAssigner? = null,
+    /** Renames the container a removed comic was in, if it names itself (FEAT-37). */
+    private val autoNamer: ContainerAutoNamer? = null,
 ) {
 
     suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = store.list(userId)
@@ -86,8 +89,10 @@ class ComicBookCollectionService(
         entryId: String,
     ): Result<Unit> {
         val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
+        val leaving = autoNamer?.containerOf(userId, id)
         return if (store.delete(userId, id)) {
             events.publish(ComicBookCollectionEntryEvent.Removed(id, now()))
+            autoNamer?.refresh(userId, leaving)
             Result.Success(Unit)
         } else {
             Result.Failure(ApplicationError.NotFound)

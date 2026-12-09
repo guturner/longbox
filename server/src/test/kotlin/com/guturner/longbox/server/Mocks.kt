@@ -253,9 +253,10 @@ class MockContainerStore : ContainerStore {
         containerId: UUID,
         name: String,
         kind: ContainerKind,
+        autoNamed: Boolean,
     ): Container {
         writeFailure?.let { throw it }
-        val container = Container(ContainerId(containerId.toString()), name, kind, entryCount = 0, createdAtEpochMillis = 0)
+        val container = Container(ContainerId(containerId.toString()), name, kind, entryCount = 0, createdAtEpochMillis = 0, isAutoNamed = autoNamed)
         containers[containerId] = container
         owners[containerId] = userId
         return container
@@ -265,7 +266,8 @@ class MockContainerStore : ContainerStore {
         userId: UUID,
         containerId: UUID,
         newName: String,
-    ): Container? = update(userId, containerId) { it.copy(name = newName) }
+        autoNamed: Boolean,
+    ): Container? = update(userId, containerId) { it.copy(name = newName, isAutoNamed = autoNamed) }
 
     override suspend fun updateLabel(
         userId: UUID,
@@ -362,6 +364,15 @@ class MockContainerStore : ContainerStore {
         val updated = entry.copy(state = state, containerId = null, containerName = null)
         entries[entryId] = updated
         return updated
+    }
+
+    /** Thrown by [containerOf], to check a failed lookup doesn't fail the change that asked. */
+    var containerOfFailure: RuntimeException? = null
+
+    override suspend fun containerOf(entryId: UUID): Pair<UUID, UUID>? {
+        containerOfFailure?.let { throw it }
+        val containerId = entries[entryId]?.containerId?.let { UUID.fromString(it.value) } ?: return null
+        return owners[containerId]?.let { it to containerId }
     }
 
     private fun ComicBookCollectionEntryLifecycleState.isAwaitingLookup() =
