@@ -61,6 +61,7 @@ import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.LocalCoverImageLoader
 import com.guturner.longbox.ui.components.WindowFrame
 import com.guturner.longbox.ui.crediting.CreatorScreen
+import com.guturner.longbox.ui.pulling.PullListScanScreen
 import com.guturner.longbox.ui.pulling.PullListScreen
 import com.guturner.longbox.ui.pulling.ReleasesScreen
 import com.guturner.longbox.ui.scanning.ManualEntryDialog
@@ -86,6 +87,9 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object ReleasesRoute
 
 @Serializable internal data object PullListRoute
+
+/** The camera, to check off the pull list at the shop (FIX-87). */
+@Serializable internal data object PullListScanRoute
 
 @Serializable internal data object StoryArcsRoute
 
@@ -172,7 +176,9 @@ private fun SignedInApp(
         ContainerViewModel(graph.containerRepository, graph.collectionRepository.observeComicBookCollectionEntries())
     }
     val containersState: ContainerState by containersVm.state.collectAsStateWithLifecycle()
-    val pullListVm: PullListViewModel = viewModel { PullListViewModel(graph.pullList, graph.lookupWeeklyPullList, graph.clock) }
+    val pullListVm: PullListViewModel = viewModel {
+        PullListViewModel(graph.pullList, graph.lookupWeeklyPullList, graph.clock, graph.lookupComicBookInCatalog)
+    }
     // Activity/window-scoped: the library, comic detail and arcs screens share the arcs list (FEAT-33).
     val storyArcsVm: UserStoryArcsViewModel = viewModel {
         UserStoryArcsViewModel(
@@ -347,10 +353,13 @@ private fun SignedInApp(
                 builderViewModel = builderVm,
                 onBack = navigator::back,
                 onGoHome = navigator::goHome,
-                coverSize = coverSize,
-                onCoverSizeChange = graph::setCoverSize,
+                onScan = platform.scanner?.let { { nav.navigate(PullListScanRoute) } },
                 onOpenComic = { nav.navigate(ComicRoute(it.value, ComicDetailOrigin.PULL_LIST.name)) },
             )
+        }
+        composable<PullListScanRoute> {
+            val scanner = platform.scanner ?: return@composable
+            PullListScanScreen(pullListVm, scanner, onClose = navigator::back)
         }
         composable<HelpRoute> {
             HelpScreen(onBack = navigator::back, onGoHome = navigator::goHome)

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
@@ -17,11 +19,16 @@ import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
+import com.guturner.longbox.presentation.pulling.states.PullListScanItem
+import com.guturner.longbox.presentation.pulling.states.PullListScanState
 import com.guturner.longbox.presentation.pulling.states.PullListState
+import com.guturner.longbox.presentation.pulling.states.allUpcs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -32,7 +39,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class UpcScanResult { CHECKED, NOT_FOUND, NOT_READY }
+enum class UpcScanResult {
+    CHECKED,
+
+    /** The comic was already scanned this session; it stays checked off. */
+    ALREADY_SCANNED,
+    NOT_FOUND,
+
+    /** No scan session yet, or the comics' UPCs are still loading. */
+    NOT_READY,
+}
 
 /** A change to the pull list's entries, kept so it can be undone. */
 data class PullListEdit(
@@ -45,6 +61,7 @@ class PullListViewModel(
     private val pullListRepository: PullListRepository,
     private val lookupWeeklyPullListUseCase: LookupWeeklyPullListUseCase,
     clock: Clock,
+    private val lookupComicBookInCatalogUseCase: LookupComicBookInCatalogUseCase,
 ) : ViewModel() {
 
     private val week = MutableStateFlow(ComicBookReleaseWeek.containing(clock.today()))
@@ -53,6 +70,12 @@ class PullListViewModel(
     private val pullListPickUps: StateFlow<Set<ComicBookId>> = week
         .flatMapLatest { w -> pullListRepository.observeThisWeekPickUps(w.start) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    private val scanSession = MutableStateFlow<PullListScanState?>(null)
+    private var scanLookups: Job? = null
+
+    /** The scanning session in progress, or null when the pull list isn't being scanned. */
+    val scanState: StateFlow<PullListScanState?> = scanSession.asStateFlow()
 
     private val skippedIds: StateFlow<Set<ComicBookId>> = week
         .flatMapLatest { w -> pullListRepository.observeThisWeekSkips(w.start) }
@@ -142,9 +165,49 @@ class PullListViewModel(
     }
 
     /**
-     * Called when a barcode is scanned from the pull list screen. Checks off the matching comic if found.
+     * Starts scanning the pull list for the week on screen: lists every comic on it not yet checked off or
+     * skipped, then loads each one's UPCs from the catalog, since Metron's weekly releases come without them.
+     * Waits for the week to load first; if it can't, there's no session and [checkOffByUpc] answers NOT_READY.
+     */
+    fun startScanSession() {
+        scanLookups?.cancel()
+        scanSession.value = null
+        scanLookups = viewModelScope.launch {
+            val loaded = loadedComicBooks.first { it !is Loadable.Loading }
+            val comics = (loaded as? Loadable.Ready)?.value ?: return@launch
+            val sessionWeek = week.value
+            val entries = pullListRepository.observePullList().first()
+            val pickedUp = pullListRepository.observeThisWeekPickUps(sessionWeek.start).first()
+            val skipped = pullListRepository.observeThisWeekSkips(sessionWeek.start).first()
+            val toScan = comics.filter { comic ->
+                entries.any { it.matches(comic) } && comic.id !in pickedUp && comic.id !in skipped
+            }
+            scanSession.value = PullListScanState(sessionWeek, toScan.map { PullListScanItem(it) })
+
+            // One at a time: the server caches each issue, but a cold cache means a Metron call per comic.
+            toScan.forEach { comic ->
+                val upcs = when (val detail = lookupComicBookInCatalogUseCase(comic.id)) {
+                    is Result.Success -> detail.value.allUpcs()
+                    is Result.Failure -> comic.allUpcs()
+                }
+                scanSession.update { session -> session?.withItem(comic.id) { it.copy(upcs = upcs, isLoading = false) } }
+            }
+        }
+    }
+
+    /** Ends the scanning session. Comics scanned during it stay checked off. */
+    fun endScanSession() {
+        scanLookups?.cancel()
+        scanLookups = null
+        scanSession.value = null
+    }
+
+    /**
+     * Called for each barcode read while scanning the pull list. Checks off the matching comic straight away,
+     * so leaving the scanner midway keeps every comic scanned so far.
      *
-     * Matching strategy (handles publishers that store 12-digit vs 17-digit UPCs in Metron):
+     * Matching strategy (handles publishers that store 12-digit vs 17-digit UPCs in Metron), over every
+     * cover's UPC so a variant cover counts too:
      * 1. Full exact match on 12-digit + 5-digit supplement (most precise, when addOn is available)
      * 2. Prefix match on 12-digit main code only (covers Titan Comics and others whose Metron UPC
      *    includes the supplement but the scanner only returns the main code)
@@ -153,23 +216,38 @@ class PullListViewModel(
         mainCode: String,
         addOn: String? = null,
     ): UpcScanResult {
-        val comics = (loadedComicBooks.value as? Loadable.Ready)?.value
-        if (comics == null) {
-            println("LONGBOX-PULL: NOT_READY — comics not loaded (state=${loadedComicBooks.value::class.simpleName})")
-            return UpcScanResult.NOT_READY
-        }
+        val session = scanSession.value ?: return UpcScanResult.NOT_READY
         val normMain = mainCode.trimStart('0')
         val normFull = addOn?.let { (mainCode + it).trimStart('0') }
-        println("LONGBOX-PULL: scan mainCode=$mainCode addOn=$addOn normMain=$normMain normFull=$normFull comics=${comics.size}")
-        val comic = normFull?.let { full -> comics.firstOrNull { it.upc?.trimStart('0') == full } }
-            ?: comics.firstOrNull { it.upc?.trimStart('0').let { upc -> upc != null && upc.startsWith(normMain) } }
-        if (comic == null) {
-            println("LONGBOX-PULL: NOT_FOUND — sample UPCs: ${comics.take(8).map { it.upc }}")
-            return UpcScanResult.NOT_FOUND
+        val normalized = session.items.associate { item -> item.comicBook.id to item.upcs.map { it.trimStart('0') } }
+
+        fun firstOf(matches: List<PullListScanItem>) = matches.firstOrNull { !it.isScanned } ?: matches.firstOrNull()
+        val item = normFull?.let { full -> firstOf(session.items.filter { full in normalized.getValue(it.comicBook.id) }) }
+            ?: firstOf(session.items.filter { item -> normalized.getValue(item.comicBook.id).any { it.startsWith(normMain) } })
+
+        return when {
+            item == null && session.items.any { it.isLoading } -> UpcScanResult.NOT_READY
+
+            item == null -> UpcScanResult.NOT_FOUND
+
+            item.isScanned -> UpcScanResult.ALREADY_SCANNED
+
+            else -> {
+                scanSession.update { current -> current?.withItem(item.comicBook.id) { it.copy(isScanned = true) } }
+                viewModelScope.launch { checkOff(session.week.start, item.comicBook.id) }
+                UpcScanResult.CHECKED
+            }
         }
-        println("LONGBOX-PULL: CHECKED — matched \"${comic.displayTitle}\" upc=${comic.upc}")
-        viewModelScope.launch { pullListRepository.togglePickedUp(week.value.start, comic.id) }
-        return UpcScanResult.CHECKED
+    }
+
+    /** Checks [comicBookId] off, leaving it checked if another device already did. */
+    private suspend fun checkOff(
+        weekStart: CalendarDate,
+        comicBookId: ComicBookId,
+    ) {
+        if (comicBookId !in pullListRepository.observeThisWeekPickUps(weekStart).first()) {
+            pullListRepository.togglePickedUp(weekStart, comicBookId)
+        }
     }
 
     private suspend fun edit(change: (List<PullListEntry>) -> List<PullListEntry>): PullListEdit? {

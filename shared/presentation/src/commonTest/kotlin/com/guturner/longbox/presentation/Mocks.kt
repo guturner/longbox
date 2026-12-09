@@ -77,9 +77,15 @@ class MockComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList
     val gatesByWeekStart = mutableMapOf<CalendarDate, CompletableDeferred<Unit>>()
     var releasesError: ApplicationError? = null
 
+    /**
+     * Full catalog records by id, for comics whose record differs from their weekly release listing (Metron's
+     * releases leave out UPCs). Ids without one fall back to [comicBooks].
+     */
+    val details = mutableMapOf<ComicBookId, ComicBook>()
+
     override suspend fun findComicBookById(id: ComicBookId): Result<ComicBook> {
         lookups += id
-        return lookUp { comicBooks.firstOrNull { it.id == id } }
+        return lookUp { details[id] ?: comicBooks.firstOrNull { it.id == id } }
     }
     override suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator> {
         creatorLookups += id

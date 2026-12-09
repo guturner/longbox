@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.collecting.entities.ComicBook
@@ -46,12 +48,11 @@ import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListEdit
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
-import com.guturner.longbox.presentation.pulling.views.UpcScanResult
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.components.BackAndHomeButtons
+import com.guturner.longbox.ui.components.COVER_ASPECT
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
-import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.MetronAttribution
 import kotlinx.coroutines.launch
 
@@ -64,8 +65,8 @@ internal fun PullListScreen(
     builderViewModel: PullListBuilderViewModel,
     onBack: () -> Unit,
     onGoHome: () -> Unit,
-    coverSize: CoverSize,
-    onCoverSizeChange: (CoverSize) -> Unit,
+    /** Opens the pull list scanner (FIX-87); null on platforms without a camera. */
+    onScan: (() -> Unit)?,
     /** Opens a comic's detail page (FEAT-34); long-press still opens the exclude menu. */
     onOpenComic: (ComicBookId) -> Unit = {},
 ) {
@@ -81,7 +82,8 @@ internal fun PullListScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val platform = LocalPlatform.current
-    var scanning by remember { mutableStateOf(false) }
+    // Fixed rather than the Covers setting (FIX-87): pull list covers are for spotting books on a shop's rack.
+    val coverWidth = if (platform.isCompactLayout) PULL_LIST_COVER_WIDTH_COMPACT else PULL_LIST_COVER_WIDTH
 
     var menuComicId by remember { mutableStateOf<ComicBookId?>(null) }
 
@@ -139,8 +141,8 @@ internal fun PullListScreen(
                 actions = {
                     TextButton(onClick = viewModel::previousWeek) { Text("‹") }
                     TextButton(onClick = viewModel::nextWeek) { Text("›") }
-                    if (platform.scanner != null) {
-                        TextButton(onClick = { scanning = true }) { Text("Scan") }
+                    if (onScan != null && state.hasComicBooks) {
+                        TextButton(onClick = onScan) { Text("Scan") }
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
@@ -159,21 +161,6 @@ internal fun PullListScreen(
                                     viewModel.refresh()
                                 },
                             )
-                            HorizontalDivider()
-                            CoverSize.entries.forEach { size ->
-                                DropdownMenuItem(
-                                    text = { Text("Covers: ${size.label}") },
-                                    trailingIcon = if (coverSize == size) {
-                                        { Text("✓") }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = {
-                                        menuOpen = false
-                                        onCoverSizeChange(size)
-                                    },
-                                )
-                            }
                         }
                     }
                 },
@@ -223,22 +210,42 @@ internal fun PullListScreen(
                                     CoverImage(
                                         comic.coverA.imageUrl,
                                         comic.displayTitle,
-                                        Modifier.width(coverSize.listWidthDp.dp),
+                                        Modifier.width(coverWidth),
                                     )
-                                    Column(Modifier.weight(1f)) {
-                                        Text(comic.displayTitle, style = MaterialTheme.typography.titleSmall)
-                                        Text(comic.publisher.name, style = MaterialTheme.typography.labelMedium)
-                                    }
-                                    if (!checked) {
-                                        TextButton(
-                                            onClick = { toggleSkip(comic, skipped) },
-                                        ) { Text(if (skipped) "Undo" else "Skip") }
-                                    }
-                                    if (!skipped) {
-                                        Checkbox(
-                                            checked = checked,
-                                            onCheckedChange = { viewModel.toggleCheck(comic.id) },
-                                        )
+                                    // As tall as the cover: series, issue and publisher at the top, then the checkbox and Skip
+                                    // centered in the bottom third, where a thumb finds them.
+                                    Column(Modifier.weight(1f).height(coverWidth / COVER_ASPECT).padding(top = 4.dp)) {
+                                        Column(Modifier.weight(2f).fillMaxWidth()) {
+                                            Text(
+                                                comic.series.name,
+                                                style = MaterialTheme.typography.titleLarge,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text("#${comic.issueNumber.raw}", style = MaterialTheme.typography.titleLarge)
+                                            Text(
+                                                comic.publisher.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                modifier = Modifier.padding(top = 4.dp),
+                                            )
+                                        }
+                                        Row(
+                                            Modifier.weight(1f).fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (!skipped) {
+                                                Checkbox(
+                                                    checked = checked,
+                                                    onCheckedChange = { viewModel.toggleCheck(comic.id) },
+                                                )
+                                            }
+                                            if (!checked) {
+                                                TextButton(
+                                                    onClick = { toggleSkip(comic, skipped) },
+                                                ) { Text(if (skipped) "Undo" else "Skip") }
+                                            }
+                                        }
                                     }
                                     PullListComicMenu(
                                         comicBook = comic,
@@ -278,26 +285,11 @@ internal fun PullListScreen(
             onDismiss = { building = false },
         )
     }
-
-    if (scanning) {
-        platform.scanner?.Content(
-            onDetected = { mainCode, addOn ->
-                val result = viewModel.checkOffByUpc(mainCode, addOn)
-                when (result) {
-                    UpcScanResult.CHECKED -> {
-                        scope.launch { snackbar.showSnackbar("Checked off!") }
-                        scanning = false
-                    }
-
-                    UpcScanResult.NOT_FOUND ->
-                        scope.launch { snackbar.showSnackbar("Not on your pull list this week") }
-
-                    UpcScanResult.NOT_READY ->
-                        scope.launch { snackbar.showSnackbar("Still loading your pull list…") }
-                }
-                result == UpcScanResult.CHECKED
-            },
-            onClose = { scanning = false },
-        )
-    }
 }
+
+/**
+ * Pull list cover widths, independent of the Covers setting (FIX-87): big enough to make a cover out at a glance
+ * down at the phone in the shop.
+ */
+internal val PULL_LIST_COVER_WIDTH = 320.dp
+internal val PULL_LIST_COVER_WIDTH_COMPACT = 208.dp
