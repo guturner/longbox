@@ -2,6 +2,8 @@ package com.guturner.longbox.presentation.pulling.views
 
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookCover
+import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookSeriesId
@@ -14,6 +16,7 @@ import com.guturner.longbox.presentation.MockComicBookCatalogRepository
 import com.guturner.longbox.presentation.MockPullListRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
+import com.guturner.longbox.presentation.pulling.states.PullListScanState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,6 +32,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -63,7 +68,7 @@ class PullListViewModelTest {
     private fun TestScope.viewModel(comics: List<ComicBook>): PullListViewModel {
         catalogRepository.comicBooks = comics
         val useCase = LookupWeeklyPullListUseCase(catalogRepository, clock)
-        val vm = PullListViewModel(pullListRepository, useCase, clock)
+        val vm = PullListViewModel(pullListRepository, useCase, clock, LookupComicBookInCatalogUseCase(catalogRepository))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
         return vm
     }
@@ -441,6 +446,12 @@ class PullListViewModelTest {
         )
     }
 
+    /** Starts a scan session on [vm] and returns it, once its comics' UPCs have loaded. */
+    private fun PullListViewModel.scanSession(): PullListScanState {
+        startScanSession()
+        return assertNotNull(scanState.value, "The session must start once the week has loaded")
+    }
+
     @Test
     fun testCheckOffByUpcMatchesExactIssueUsingSupplement() = runTest {
         // Given: issues #1 and #2 of a monthly share the 12-digit code and differ only in the 5-digit add-on
@@ -448,6 +459,7 @@ class PullListViewModelTest {
         val issue2 = Fixtures.comicBook(4, Fixtures.dcComicBookPublisher).copy(upc = "75960609558200211")
         pullListRepository.entries.value = listOf(dcOnPullList)
         val vm = viewModel(listOf(issue1, issue2))
+        vm.scanSession()
 
         // When: scanning issue #2
         val result = vm.checkOffByUpc("759606095582", "00211")
@@ -463,6 +475,7 @@ class PullListViewModelTest {
         val titanStyleComic = dynamiteComic.copy(upc = "72513025474200111")
         pullListRepository.entries.value = listOf(PullListEntry.ByPublisher("Dynamite Entertainment"))
         val vm = viewModel(listOf(titanStyleComic))
+        vm.scanSession()
 
         // When
         val result = vm.checkOffByUpc("725130254742")
@@ -476,7 +489,9 @@ class PullListViewModelTest {
     fun testCheckOffByUpcIgnoresLeadingZeros() = runTest {
         // Given: Metron stores the UPC zero-padded to EAN-13 style
         val paddedUpcComic = dcComic.copy(upc = "075960609558200111")
+        pullListRepository.entries.value = listOf(dcOnPullList)
         val vm = viewModel(listOf(paddedUpcComic))
+        vm.scanSession()
 
         // When: the scanner returns the unpadded code
         val result = vm.checkOffByUpc("759606095582", "00111")
@@ -489,7 +504,9 @@ class PullListViewModelTest {
     @Test
     fun testCheckOffByUpcNotFoundWhenNoComicMatches() = runTest {
         // Given: this week's comic has a different UPC, and one has no UPC at all
+        pullListRepository.entries.value = listOf(dcOnPullList, imageSeriesOnPullList)
         val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111"), imageComic))
+        vm.scanSession()
 
         // When
         val result = vm.checkOffByUpc("123456789012", "00111")
@@ -503,14 +520,36 @@ class PullListViewModelTest {
     fun testCheckOffByUpcNotReadyWhileWeekIsLoading() = runTest {
         // Given: the week hasn't loaded yet
         catalogRepository.gatesByWeekStart[THIS_WEEK.start] = CompletableDeferred()
+        pullListRepository.entries.value = listOf(dcOnPullList)
         val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111")))
+        vm.startScanSession()
 
         // When
         val result = vm.checkOffByUpc("759606095582", "00111")
 
         // Then: the screen can tell the user to wait, rather than "not found"
+        assertNull(vm.scanState.value)
         assertEquals(UpcScanResult.NOT_READY, result)
         assertTrue(pullListRepository.pickUpToggles.isEmpty())
+    }
+
+    @Test
+    fun testScanSessionOpenedWhileWeekIsLoadingStartsOnceItLoads() = runTest {
+        // Given: the scanner opens before the week has loaded
+        val gate = CompletableDeferred<Unit>()
+        catalogRepository.gatesByWeekStart[THIS_WEEK.start] = gate
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111")))
+        vm.startScanSession()
+        assertNull(vm.scanState.value)
+
+        // When
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+
+        // Then
+        assertEquals(listOf(dcComic.id), vm.scanState.value?.items?.map { it.comicBook.id })
+        assertEquals(UpcScanResult.CHECKED, vm.checkOffByUpc("759606095582", "00111"))
     }
 
     @Test
@@ -518,6 +557,7 @@ class PullListViewModelTest {
         // Given
         catalogRepository.releasesError = ApplicationError.Offline
         val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111")))
+        vm.startScanSession()
 
         // When
         val result = vm.checkOffByUpc("759606095582", "00111")
@@ -527,17 +567,217 @@ class PullListViewModelTest {
     }
 
     @Test
+    fun testCheckOffByUpcNotReadyWithoutAScanSession() = runTest {
+        // Given: the week is loaded, but the scanner was never opened
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111")))
+
+        // When
+        val result = vm.checkOffByUpc("759606095582", "00111")
+
+        // Then
+        assertEquals(UpcScanResult.NOT_READY, result)
+        assertTrue(pullListRepository.pickUpToggles.isEmpty())
+    }
+
+    @Test
     fun testCheckOffByUpcTogglesForCurrentWeek() = runTest {
         // Given: browsing next week
         val comic = dcComic.copy(upc = "75960609558200111")
+        pullListRepository.entries.value = listOf(dcOnPullList)
         val vm = viewModel(listOf(comic))
         vm.nextWeek()
+        vm.scanSession()
 
         // When
         vm.checkOffByUpc("759606095582", "00111")
 
         // Then: recorded against the week on screen, not the week the app opened on
         assertEquals(listOf(NEXT_WEEK.start to comic.id), pullListRepository.pickUpToggles)
+    }
+
+    @Test
+    fun testScanSessionLoadsUpcsTheWeeklyReleasesLeaveOut() = runTest {
+        // Given: Metron's weekly listing has no UPCs (FIX-87); the issue's catalog record does, with a variant
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        catalogRepository.details[dcComic.id] = dcComic.copy(
+            upc = "75960609558200111",
+            coverA = ComicBookCover("Cover A", null, "75960609558200111"),
+            variantCovers = listOf(ComicBookCover("Cover B", null, "75960609558200121"), ComicBookCover("Cover C", null, "")),
+        )
+        val vm = viewModel(listOf(dcComic))
+
+        // When
+        val session = vm.scanSession()
+
+        // Then: Cover A's UPC first, each variant's after, no blanks or repeats
+        val item = session.items.single()
+        assertFalse(item.isLoading)
+        assertEquals(listOf("75960609558200111", "75960609558200121"), item.upcs)
+        assertEquals("75960609558200111", item.primaryUpc)
+        assertEquals(listOf(dcComic.id), catalogRepository.lookups)
+    }
+
+    @Test
+    fun testScanningAVariantCoverChecksOffItsIssue() = runTest {
+        // Given
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        catalogRepository.details[dcComic.id] = dcComic.copy(
+            upc = "75960609558200111",
+            variantCovers = listOf(ComicBookCover("Cover B", null, "75960609558200121")),
+        )
+        val vm = viewModel(listOf(dcComic))
+        vm.scanSession()
+
+        // When: the shop had Cover B
+        val result = vm.checkOffByUpc("759606095582", "00121")
+
+        // Then
+        assertEquals(UpcScanResult.CHECKED, result)
+        assertEquals(setOf(dcComic.id), vm.state.value.checkedComicIds)
+    }
+
+    @Test
+    fun testScanSessionListsOnlyComicsStillToPickUp() = runTest {
+        // Given: three followed comics this week, one already checked off and one skipped; Dynamite isn't followed
+        val second = Fixtures.comicBook(4, Fixtures.dcComicBookPublisher)
+        pullListRepository.entries.value = listOf(dcOnPullList, imageSeriesOnPullList)
+        val vm = viewModel(listOf(dcComic, imageComic, second, dynamiteComic))
+        vm.toggleCheck(imageComic.id)
+        vm.toggleSkip(second.id)
+
+        // When
+        val session = vm.scanSession()
+
+        // Then
+        assertEquals(THIS_WEEK, session.week)
+        assertEquals(listOf(dcComic), session.items.map { it.comicBook })
+        assertEquals(0, session.scannedCount)
+    }
+
+    @Test
+    fun testScannedComicTurnsScannedAndScanningItAgainLeavesItCheckedOff() = runTest {
+        // Given
+        val comic = dcComic.copy(upc = "75960609558200111")
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(comic))
+        vm.scanSession()
+
+        // When: the same book passes under the camera twice
+        val first = vm.checkOffByUpc("759606095582", "00111")
+        val second = vm.checkOffByUpc("759606095582", "00111")
+
+        // Then: checked off once, not toggled back off
+        assertEquals(UpcScanResult.CHECKED, first)
+        assertEquals(UpcScanResult.ALREADY_SCANNED, second)
+        assertEquals(1, vm.scanState.value?.scannedCount)
+        assertTrue(vm.scanState.value!!.items.single().isScanned)
+        assertEquals(listOf(THIS_WEEK.start to comic.id), pullListRepository.pickUpToggles)
+        assertEquals(setOf(comic.id), vm.state.value.checkedComicIds)
+    }
+
+    @Test
+    fun testScanDoesNotUncheckAComicCheckedOffElsewhereMidSession() = runTest {
+        // Given: a session is open, then the comic is checked off on another device
+        val comic = dcComic.copy(upc = "75960609558200111")
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(comic))
+        vm.scanSession()
+        vm.toggleCheck(comic.id)
+
+        // When
+        val result = vm.checkOffByUpc("759606095582", "00111")
+
+        // Then: still checked off
+        assertEquals(UpcScanResult.CHECKED, result)
+        assertEquals(setOf(comic.id), vm.state.value.checkedComicIds)
+        assertEquals(1, pullListRepository.pickUpToggles.size)
+    }
+
+    @Test
+    fun testLeavingMidSessionKeepsWhatWasScanned() = runTest {
+        // Given: two comics to find, only one found before leaving
+        val found = dcComic.copy(upc = "75960609558200111")
+        val notFound = Fixtures.comicBook(4, Fixtures.dcComicBookPublisher).copy(upc = "75960609558200211")
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(found, notFound))
+        vm.scanSession()
+        vm.checkOffByUpc("759606095582", "00111")
+
+        // When
+        vm.endScanSession()
+
+        // Then: the scanned one stays checked off, and the session is gone
+        assertNull(vm.scanState.value)
+        assertEquals(setOf(found.id), vm.state.value.checkedComicIds)
+        assertEquals(UpcScanResult.NOT_READY, vm.checkOffByUpc("759606095582", "00211"))
+    }
+
+    @Test
+    fun testScanSessionKeepsItsWeekWhenThePullListMovesOn() = runTest {
+        // Given: a session started on this week
+        val comic = dcComic.copy(upc = "75960609558200111")
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(comic))
+        vm.scanSession()
+
+        // When: the week changes before the scan
+        vm.nextWeek()
+        vm.checkOffByUpc("759606095582", "00111")
+
+        // Then
+        assertEquals(listOf(THIS_WEEK.start to comic.id), pullListRepository.pickUpToggles)
+    }
+
+    @Test
+    fun testCatalogLookupFailureFallsBackToTheReleaseListing() = runTest {
+        // Given: the catalog record can't be fetched (offline) and the listing has no UPC
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(dcComic))
+        catalogRepository.lookupError = ApplicationError.Offline
+
+        // When
+        val session = vm.scanSession()
+
+        // Then: no longer loading, so a scan says "not found" rather than "still loading"
+        val item = session.items.single()
+        assertFalse(item.isLoading)
+        assertNull(item.primaryUpc)
+        assertEquals(UpcScanResult.NOT_FOUND, vm.checkOffByUpc("759606095582", "00111"))
+    }
+
+    @Test
+    fun testScanWhileUpcsAreStillLoadingIsNotReady() = runTest {
+        // Given: the catalog is slow to answer
+        val gate = CompletableDeferred<Unit>()
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111")))
+        catalogRepository.lookupGate = gate
+        val session = vm.scanSession()
+        assertTrue(session.items.single().isLoading)
+
+        // When / Then: nothing matches yet, but that's because the UPCs aren't in
+        assertEquals(UpcScanResult.NOT_READY, vm.checkOffByUpc("759606095582", "00111"))
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(UpcScanResult.CHECKED, vm.checkOffByUpc("759606095582", "00111"))
+    }
+
+    @Test
+    fun testRestartingTheSessionStartsOver() = runTest {
+        // Given: one comic scanned in a first session
+        val comic = dcComic.copy(upc = "75960609558200111")
+        val other = Fixtures.comicBook(4, Fixtures.dcComicBookPublisher).copy(upc = "75960609558200211")
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(comic, other))
+        vm.scanSession()
+        vm.checkOffByUpc("759606095582", "00111")
+
+        // When: the scanner is opened again
+        val session = vm.scanSession()
+
+        // Then: only what's still to pick up
+        assertEquals(listOf(other), session.items.map { it.comicBook })
     }
 
     private companion object {
