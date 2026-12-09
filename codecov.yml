@@ -25,6 +25,9 @@ ignore:
   - "androidApp/src/main/kotlin/**/LongboxApplication.kt"
   - "androidApp/src/main/kotlin/**/CameraBarcodeScanner.kt"
   - "androidApp/src/main/kotlin/**/Storage.kt"
+  # The pending scans notification's Android calls (FEAT-39); PendingScansNotifier and PendingScanNotice decide
+  # what it shows and stay measured.
+  - "androidApp/src/main/kotlin/**/AndroidPendingScanNotifications.kt"
 
 comment:
   layout: "diff, flags, files"

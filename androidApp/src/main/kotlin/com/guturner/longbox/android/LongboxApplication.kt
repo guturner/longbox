@@ -40,7 +40,7 @@ class LongboxApplication : Application() {
             nowMillis = System::currentTimeMillis,
         )
         registerNetworkCallback()
-        pendingScansNotifier = PendingScansNotifier(this, graph.observePendingScans).also { it.start(appScope) }
+        pendingScansNotifier = PendingScansNotifier(graph.observePendingScans(), AndroidPendingScanNotifications(this)).also { it.start(appScope) }
     }
 
     private fun registerNetworkCallback() {

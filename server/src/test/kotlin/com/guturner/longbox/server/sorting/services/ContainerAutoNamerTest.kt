@@ -7,10 +7,12 @@ import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.collecting.services.ContainerContentsListener
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 /** FEAT-37: keeping an unnamed container's name in step with what's in it. */
@@ -172,5 +174,28 @@ class ContainerAutoNamerTest {
         // Then
         assertEquals("BATMA-SUISQ", renamedOnResolve)
         assertEquals("SUISQ", nameOf(box))
+    }
+
+    @Test
+    fun testCancellationIsNotSwallowedWhileRenaming() = runTest {
+        // Given: the rename is cancelled (the request went away), not failed
+        val box = givenAutoNamedBox()
+        givenComicsIn(box, "Batman")
+        store.writeFailure = CancellationException("request cancelled")
+
+        // When / Then: database errors are only logged, but cancellation must still stop the caller
+        assertFailsWith<CancellationException> { namer.refresh(userId, box.uuid) }
+    }
+
+    @Test
+    fun testCancellationIsNotSwallowedWhileFindingTheContainer() = runTest {
+        // Given
+        val box = givenAutoNamedBox()
+        val (batman) = givenComicsIn(box, "Batman")
+        store.containerOfFailure = CancellationException("request cancelled")
+
+        // When / Then
+        assertFailsWith<CancellationException> { namer.containerOf(userId, batman) }
+        assertFailsWith<CancellationException> { namer.refreshContainerOf(batman) }
     }
 }
