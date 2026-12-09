@@ -22,7 +22,9 @@ import kotlin.test.assertNotNull
 
 /**
  * FIX-86 (#151), end to end: the photo from the issue, read by the camera's decoder, then resolved against
- * Metron's catalog as it actually stands, typos included (looked up 2026-12-09).
+ * Metron's catalog as it actually stands, typos included (looked up 2026-12-09). City Boy #3's photo isn't here:
+ * its add-on is too blurred to read in one frame (the live scanner read it), and its Metron typo is covered by
+ * ResolveBarcodeUseCaseTest.
  */
 class ScannedPhotoResolutionTest {
 
@@ -52,25 +54,12 @@ class ScannedPhotoResolutionTest {
 
     private val batmanSuperman2 = comic(49716, "Batman / Superman", 2013, "2")
     private val blueAndGold2 = comic(36486, "Blue & Gold", 2021, "2")
-    private val cityBoy3 = comic(
-        72424,
-        "City Boy",
-        2023,
-        "3",
-        variants = listOf(
-            ComicBookCover("Cover B Creees Lee Variant", null, "76194137799500321"),
-            ComicBookCover("Cover C 1:25 Mike Choi Variant", null, "76194137799500331"),
-        ),
-    )
 
     /** Metron's `upc` filter as it answered for these books: only the first printing, and two Cover A typos. */
     private val metron = object : ComicBookBarcodeRepository {
         private val byUpc = mapOf(
             "76194131581200211" to batmanSuperman2,
             "76194137306550021" to blueAndGold2,
-            "76194137799550031" to cityBoy3,
-            "76194137799500321" to cityBoy3,
-            "76194137799500331" to cityBoy3,
         )
 
         override suspend fun findComicBookByBarcode(barcode: String): Result<ComicBook?> = Result.Success(byUpc[barcode])
@@ -100,11 +89,5 @@ class ScannedPhotoResolutionTest {
     fun testCoverAThatMetronMistypedResolves() {
         // Metron has 76194137306550021 for 761941373065 00211
         assertEquals(ResolvedBarcodeScan(blueAndGold2, ownedCoverName = null), scanAndResolve("761941373065_00211_blue-and-gold-2.jpg"))
-    }
-
-    @Test
-    fun testCoverAThatMetronMistypedResolvesBesideCorrectVariants() {
-        // Metron has 76194137799550031 for 761941377995 00311; its variants are entered correctly
-        assertEquals(ResolvedBarcodeScan(cityBoy3, ownedCoverName = null), scanAndResolve("761941377995_00311_city-boy-3.jpg"))
     }
 }
