@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The pending scans status bar icon (FEAT-39); asked for at first launch on Android 13+. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <!--
@@ -34,5 +36,9 @@
                 <data android:scheme="longbox" android:host="containers" />
             </intent-filter>
         </activity>
+        <!-- The pending scans notification's Remove All (FEAT-39). Only this app's own PendingIntent sends it. -->
+        <receiver
+            android:name=".RemoveFailedScansReceiver"
+            android:exported="false" />
     </application>
 </manifest>

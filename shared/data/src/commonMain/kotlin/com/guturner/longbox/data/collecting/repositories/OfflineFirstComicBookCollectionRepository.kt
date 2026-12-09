@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -124,8 +126,12 @@ class OfflineFirstComicBookCollectionRepository(
         }
     }
 
-    override fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>> =
-        combine(comicBookCollectionCache, pendingChangeOutbox) { cached, queued -> merge(cached, queued) }
+    override fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>> = flow {
+        // Nothing until the device's copy is read, so "not loaded yet" is never mistaken for an empty collection:
+        // the status bar's Remove All (FEAT-39) can run in a process just started for it.
+        loaded.await()
+        emitAll(combine(comicBookCollectionCache, pendingChangeOutbox) { cached, queued -> merge(cached, queued) })
+    }
 
     override suspend fun refreshComicBookCollection(): Result<Unit> = syncNow()
 

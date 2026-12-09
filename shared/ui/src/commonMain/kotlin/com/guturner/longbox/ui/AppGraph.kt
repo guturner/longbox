@@ -20,8 +20,10 @@ import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRe
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
+import com.guturner.longbox.domain.collecting.usecases.ObservePendingScansUseCase
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
+import com.guturner.longbox.domain.collecting.usecases.RemoveFailedLookupsUseCase
 import com.guturner.longbox.domain.collecting.usecases.ToggleUserStoryArcUseCase
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
@@ -117,6 +119,10 @@ class AppGraph(
     val viewComicBookCollection = ViewComicBookCollectionUseCase(collectionRepository)
     val refreshComicBookCollection = RefreshComicBookCollectionUseCase(collectionRepository)
     val removeComicBookFromCollection = RemoveComicBookFromCollectionUseCase(collectionRepository)
+
+    /** The Android status bar's pending scan count and its Remove All (FEAT-39). */
+    val observePendingScans = ObservePendingScansUseCase(collectionRepository)
+    val removeFailedLookups = RemoveFailedLookupsUseCase(collectionRepository)
     val queueComicBookScan = QueueComicBookScanUseCase(offlineFirst)
     val checkComicBookOwnership = CheckComicBookOwnershipUseCase(collectionRepository)
     val checkContainerRoom = CheckContainerRoomUseCase(collectionRepository, containerRepository)

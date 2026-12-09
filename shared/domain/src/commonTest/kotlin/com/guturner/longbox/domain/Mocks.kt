@@ -51,7 +51,11 @@ class MockComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> 
         return Result.Success(entry)
     }
 
+    /** Entries whose removal fails with this error instead of going through. */
+    val removalErrors = mutableMapOf<ComicBookCollectionEntryId, ApplicationError>()
+
     override suspend fun removeComicBookCollectionEntry(id: ComicBookCollectionEntryId): Result<Unit> {
+        removalErrors[id]?.let { return Result.Failure(it) }
         entries.value = entries.value.filterNot { it.id == id }
         return Result.Success(Unit)
     }
