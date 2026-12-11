@@ -22,7 +22,7 @@ import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.map
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
-import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
+import com.guturner.longbox.domain.pulling.constants.NEW_RELEASE_PUBLISHERS
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
 import com.guturner.longbox.server.collecting.clients.metron.MetronClient
 import com.guturner.longbox.server.collecting.clients.metron.mappers.MetronMapper
@@ -123,7 +123,7 @@ class CachedMetronCatalog(
         publisherNames: Set<String>,
     ): Result<List<ComicBook>> {
         val all = mutableListOf<ComicBook>()
-        for (publisherName in publisherNames.ifEmpty { DEFAULT_PULL_LIST_PUBLISHERS }) {
+        for (publisherName in publisherNames.ifEmpty { NEW_RELEASE_PUBLISHERS }) {
             when (val releases = releasesFor(from, to, publisherName)) {
                 is Result.Failure -> return releases
                 is Result.Success -> all += releases.value

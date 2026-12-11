@@ -6,6 +6,9 @@ import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.PublisherId
+import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
+import com.guturner.longbox.domain.pulling.constants.DEFAULT_NEW_RELEASE_PUBLISHERS
 import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
@@ -37,6 +40,10 @@ class ComicBookReleaseWeekViewModelTest {
     private val dcComic = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)
     private val imageComic = Fixtures.comicBook(2, Fixtures.imageComicsComicBookPublisher)
     private val dynamiteComic = Fixtures.comicBook(3, Fixtures.dynamiteEntertainmentComicBookPublisher)
+    /** Not one of the app's known publishers, so it starts unchecked on New Releases. */
+    private val oniComic = Fixtures.comicBook(5, ComicBookPublisher(PublisherId(0), "Oni Press"))
+    private val boomComic = Fixtures.comicBook(6, ComicBookPublisher(PublisherId(0), "Boom! Studios"))
+    private val archieComic = Fixtures.comicBook(7, ComicBookPublisher(PublisherId(0), "Archie Comics"))
 
     private val clock = Clock { CalendarDate(2024, 10, 2) } // a Wednesday: new comic book day
 
@@ -67,15 +74,46 @@ class ComicBookReleaseWeekViewModelTest {
     @Test
     fun testInitialStateShowsOnlyFollowedPublishers() = runTest {
         // Given
-        val vm = viewModel(listOf(dcComic, imageComic))
+        val vm = viewModel(listOf(dcComic, oniComic))
 
         // When
         val state = vm.state.value
 
         // Then
         val ready = assertIs<Loadable.Ready<List<ComicBook>>>(state.comicBooks)
-        assertEquals(listOf(dcComic), ready.value) // Image is not in DEFAULT_PULL_LIST_PUBLISHERS
-        assertEquals(DEFAULT_PULL_LIST_PUBLISHERS, state.enabledPublishers)
+        assertEquals(listOf(dcComic), ready.value) // Oni Press isn't a known publisher, so it isn't a default
+        assertEquals(DEFAULT_NEW_RELEASE_PUBLISHERS, state.enabledPublishers)
+    }
+
+    @Test
+    fun testNewReleasePublishersAreCheckedByDefault() = runTest {
+        // Given: a week with books from pull-list publishers and from the newly added ones
+        val vm = viewModel(listOf(dcComic, dynamiteComic, imageComic, boomComic))
+
+        // When
+        val state = vm.state.value
+
+        // Then: new releases default wider than the pull list
+        val ready = assertIs<Loadable.Ready<List<ComicBook>>>(state.comicBooks)
+        assertEquals(setOf(dcComic, dynamiteComic, imageComic, boomComic), ready.value.toSet())
+        assertTrue(state.enabledPublishers.containsAll(DEFAULT_PULL_LIST_PUBLISHERS))
+        assertTrue("Image Comics" in state.enabledPublishers)
+        assertTrue("Boom! Studios" in state.enabledPublishers)
+    }
+
+    @Test
+    fun testArchieIsListedButUncheckedByDefault() = runTest {
+        // Given
+        val vm = viewModel(listOf(dcComic, archieComic))
+
+        // When
+        val state = vm.state.value
+
+        // Then: Archie gets a chip but its books stay hidden until it's checked
+        assertTrue("Archie Comics" in state.availablePublishers)
+        assertFalse("Archie Comics" in state.enabledPublishers)
+        val ready = assertIs<Loadable.Ready<List<ComicBook>>>(state.comicBooks)
+        assertEquals(listOf(dcComic), ready.value)
     }
 
     @Test
@@ -133,10 +171,10 @@ class ComicBookReleaseWeekViewModelTest {
     @Test
     fun testAllComicBooksKeepsUnfilteredWeek() = runTest {
         // Given / When
-        val vm = viewModel(listOf(dcComic, imageComic))
+        val vm = viewModel(listOf(dcComic, oniComic))
 
         // Then: unfollowed publishers are hidden but kept, so toggling them on needs no network call
-        assertEquals(setOf(dcComic, imageComic), vm.state.value.allComicBooks.toSet())
+        assertEquals(setOf(dcComic, oniComic), vm.state.value.allComicBooks.toSet())
     }
 
     @Test
@@ -159,7 +197,7 @@ class ComicBookReleaseWeekViewModelTest {
         // Given
         val vm = viewModel(listOf(dcComic, dynamiteComic))
 
-        // When — both start enabled (both in DEFAULT_PULL_LIST_PUBLISHERS); remove DC
+        // When — both start enabled (both in DEFAULT_NEW_RELEASE_PUBLISHERS); remove DC
         vm.togglePublisher("DC Comics")
         val state = vm.state.value
 
@@ -172,18 +210,18 @@ class ComicBookReleaseWeekViewModelTest {
     @Test
     fun testTogglePublisherAddsItBack() = runTest {
         // Given
-        val vm = viewModel(listOf(dcComic, imageComic))
+        val vm = viewModel(listOf(dcComic, oniComic))
 
-        // When — add Image (not in defaults)
-        vm.togglePublisher("Image Comics")
+        // When — add Oni Press (not in defaults)
+        vm.togglePublisher("Oni Press")
         val state = vm.state.value
 
         // Then
-        assertTrue("Image Comics" in state.enabledPublishers)
+        assertTrue("Oni Press" in state.enabledPublishers)
         val ready = assertIs<Loadable.Ready<List<ComicBook>>>(state.comicBooks)
         val ids = ready.value.map { it.id }.toSet()
         assertTrue(dcComic.id in ids)
-        assertTrue(imageComic.id in ids)
+        assertTrue(oniComic.id in ids)
     }
 
     @Test
@@ -206,7 +244,7 @@ class ComicBookReleaseWeekViewModelTest {
         val vm = viewModel(listOf(dcComic, imageComic, dynamiteComic))
 
         // When: every default publisher is unchecked
-        DEFAULT_PULL_LIST_PUBLISHERS.forEach { vm.togglePublisher(it) }
+        DEFAULT_NEW_RELEASE_PUBLISHERS.forEach { vm.togglePublisher(it) }
 
         // Then: an empty filter means "show all", not "show nothing"
         assertTrue(vm.state.value.enabledPublishers.isEmpty())
@@ -217,10 +255,10 @@ class ComicBookReleaseWeekViewModelTest {
     @Test
     fun testTogglePublisherFiltersWithoutRefetching() = runTest {
         // Given
-        val vm = viewModel(listOf(dcComic, imageComic))
+        val vm = viewModel(listOf(dcComic, oniComic))
 
         // When
-        vm.togglePublisher("Image Comics")
+        vm.togglePublisher("Oni Press")
         vm.togglePublisher("DC Comics")
 
         // Then
@@ -319,14 +357,14 @@ class ComicBookReleaseWeekViewModelTest {
     @Test
     fun testPublisherFilterPersistsAcrossWeekNavigation() = runTest {
         // Given
-        val vm = viewModel(listOf(dcComic, imageComic))
-        vm.togglePublisher("Image Comics") // add Image to the enabled set
+        val vm = viewModel(listOf(dcComic, oniComic))
+        vm.togglePublisher("Oni Press") // add Oni Press to the enabled set
 
         // When
         vm.previousWeek()
 
         // Then — filter carries over to the new week
-        assertTrue("Image Comics" in vm.state.value.enabledPublishers)
+        assertTrue("Oni Press" in vm.state.value.enabledPublishers)
     }
 
     @Test

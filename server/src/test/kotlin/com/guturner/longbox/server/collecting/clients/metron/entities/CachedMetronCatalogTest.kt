@@ -11,7 +11,7 @@ import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
-import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
+import com.guturner.longbox.domain.pulling.constants.NEW_RELEASE_PUBLISHERS
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.cachedBarcodes
@@ -307,7 +307,7 @@ class CachedMetronCatalogTest {
     }
 
     @Test
-    fun testFindReleasesWithoutPublishersUsesTheDefaults() = runTest {
+    fun testFindReleasesWithoutPublishersFetchesEveryNewReleasePublisher() = runTest {
         // Given
         val catalog = catalog()
 
@@ -315,7 +315,7 @@ class CachedMetronCatalogTest {
         catalog.findComicBookReleasesInRange(FROM, TO).successValue()
 
         // Then
-        assertEquals(DEFAULT_PULL_LIST_PUBLISHERS.toList<String?>(), requestParameters.map { it["publisher_name"] })
+        assertEquals(NEW_RELEASE_PUBLISHERS.toList<String?>(), requestParameters.map { it["publisher_name"] })
     }
 
     @Test

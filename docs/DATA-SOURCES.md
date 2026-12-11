@@ -12,14 +12,25 @@
 
 ### Publisher names
 
-The `publisher_name` parameter is case-insensitive but must match a name in Metron's publisher index. Verify with `/api/publisher/?name=<term>` before adding a new entry to `FOLLOWED_PUBLISHERS`. Known verified names:
+The `publisher_name` parameter is case-insensitive but must match a name in Metron's publisher index. Verify with `/api/publisher/?name=<term>` (or run `scripts/metron-publishers.py`) before adding a new entry to `ComicBookPublishers`. Every entry is fetched for New Releases (`NEW_RELEASE_PUBLISHERS`) and gets a filter chip; most start checked (`DEFAULT_NEW_RELEASE_PUBLISHERS`); only the original four are pull list defaults (`DEFAULT_PULL_LIST_PUBLISHERS`). Known names:
 
-| Name in `FOLLOWED_PUBLISHERS` | Metron id | Notes |
-|---|---|---|
-| `DC Comics` | 2 | Correct. |
-| `Marvel` | — | Correct. |
-| `Dynamite Entertainment` | — | Correct. |
-| `Titan Comics` | 123 | Correct. `"Titan Books"` does **not** exist in Metron and always returns 0 results — verified via `/api/publisher/?name=Titan`. |
+| Name in `ComicBookPublishers` | Metron id | Checked on New Releases | Pull list | Notes |
+|---|---|---|---|---|
+| `Ablaze Publishing` | 53 | | | Fetched, unchecked by default. |
+| `Archie Comics` | 13 | | | Fetched, unchecked by default. |
+| `Benitez Productions` | 262 | ✓ | | |
+| `Boom! Studios` | 20 | ✓ | | Metron writes `Boom!`, not `BOOM!`. |
+| `Dark Horse Comics` | 3 | ✓ | | |
+| `DC Comics` | 2 | ✓ | ✓ | |
+| `Dynamite Entertainment` | 21 | ✓ | ✓ | |
+| `IDW Publishing` | 6 | ✓ | | |
+| `Image Comics` | 4 | ✓ | | |
+| `Marvel` | 1 | ✓ | ✓ | |
+| `Titan Comics` | 123 | ✓ | ✓ | `"Titan Books"` does **not** exist in Metron and always returns 0 results. |
+
+VIZ Media is not in Metron's publisher index (checked December 2026), so it can't be followed yet. Add it to `ComicBookPublishers` once Metron lists it.
+
+Each known publisher (checked or not) costs one Metron request per week viewed (then cached), so New Releases now spends eleven requests on a cold week instead of four.
 
 ### Numbering
 
