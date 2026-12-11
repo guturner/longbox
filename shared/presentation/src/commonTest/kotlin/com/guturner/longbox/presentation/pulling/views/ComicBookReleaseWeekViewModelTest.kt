@@ -40,6 +40,7 @@ class ComicBookReleaseWeekViewModelTest {
     private val dcComic = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)
     private val imageComic = Fixtures.comicBook(2, Fixtures.imageComicsComicBookPublisher)
     private val dynamiteComic = Fixtures.comicBook(3, Fixtures.dynamiteEntertainmentComicBookPublisher)
+
     /** Not one of the app's known publishers, so it starts unchecked on New Releases. */
     private val oniComic = Fixtures.comicBook(5, ComicBookPublisher(PublisherId(0), "Oni Press"))
     private val boomComic = Fixtures.comicBook(6, ComicBookPublisher(PublisherId(0), "Boom! Studios"))

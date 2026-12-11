@@ -5,7 +5,10 @@ package com.guturner.longbox.domain.crediting.constants
  * since Metron's `publisher_name` filter and release labels both use it.
  * Names and ids generated with `scripts/metron-publishers.py`.
  */
-enum class ComicBookPublishers(val value: String, val metronId: Long) {
+enum class ComicBookPublishers(
+    val value: String,
+    val metronId: Long,
+) {
     ABLAZE_PUBLISHING("Ablaze Publishing", 53),
     ARCHIE_COMICS("Archie Comics", 13),
     BENITEZ_PRODUCTIONS("Benitez Productions", 262),
