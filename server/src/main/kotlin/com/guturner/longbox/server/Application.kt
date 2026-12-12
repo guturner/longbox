@@ -13,6 +13,13 @@ import com.guturner.longbox.server.collecting.rest.imageProxyRoutes
 import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
 import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.marketplace.clients.ebay.EbayBrowseClient
+import com.guturner.longbox.server.marketplace.clients.ebay.EbayCredentialGuard
+import com.guturner.longbox.server.marketplace.clients.ebay.EbayMarketplace
+import com.guturner.longbox.server.marketplace.clients.ebay.EbayTokenProvider
+import com.guturner.longbox.server.marketplace.persistence.JdbcPreferredSellerStore
+import com.guturner.longbox.server.marketplace.rest.marketplaceRoutes
+import com.guturner.longbox.server.marketplace.services.MarketplaceService
 import com.guturner.longbox.server.pulling.persistence.JdbcPullListStore
 import com.guturner.longbox.server.pulling.rest.pullListRoutes
 import com.guturner.longbox.server.pulling.services.PullListService
@@ -94,6 +101,15 @@ fun Application.module(config: AppConfig) {
     val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list)
     val pullListService = PullListService(JdbcPullListStore(db))
     val storyArcService = UserStoryArcService(JdbcUserStoryArcStore(db))
+    // Price Check (FEAT-42): off unless eBay keys are set. One guard for token and search, so a rejected key
+    // stops every eBay request until restart.
+    val marketplace = config.ebay?.let { ebay ->
+        val guard = EbayCredentialGuard()
+        val ebayHttp = EbayBrowseClient.defaultHttpClient()
+        val ebayTokens = EbayTokenProvider(ebay, ebayHttp, guard)
+        EbayMarketplace(EbayBrowseClient(ebay, ebayTokens, MetronRateLimiter(EBAY_REQUESTS_PER_MINUTE, ebay.requestsPerDay), guard, ebayHttp))
+    }
+    log.info("eBay price check {}", if (config.ebay == null) "off (no EBAY_CLIENT_ID / EBAY_CLIENT_SECRET)" else "on: ${config.ebay}")
 
     val imageClient = HttpClient(OkHttp) {
         followRedirects = false // a redirect could point the proxy at an internal host
@@ -170,6 +186,7 @@ fun Application.module(config: AppConfig) {
         containerRoutes(containerService)
         pullListRoutes(pullListService)
         userStoryArcRoutes(storyArcService)
+        marketplaceRoutes(MarketplaceService(marketplace, marketplace, JdbcPreferredSellerStore(db)))
         imageProxyRoutes(imageClient, allowedHosts = IMAGE_HOSTS)
 
         // Serve the built Compose/Wasm web app from the same origin, so cookies can be SameSite=Strict.
@@ -177,7 +194,9 @@ fun Application.module(config: AppConfig) {
     }
 }
 
-/** Hosts the web client's image proxy may fetch from. Extend via IMAGE_HOSTS if Metron's CDN changes. */
+/** eBay publishes a daily Browse limit only; this just spreads a burst of price checks out. */
+private const val EBAY_REQUESTS_PER_MINUTE = 60
+
 private val IMAGE_HOSTS: Set<String> =
-    (System.getenv("IMAGE_HOSTS") ?: "static.metron.cloud,metron.cloud")
+    (System.getenv("IMAGE_HOSTS") ?: "static.metron.cloud,metron.cloud,i.ebayimg.com")
         .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()

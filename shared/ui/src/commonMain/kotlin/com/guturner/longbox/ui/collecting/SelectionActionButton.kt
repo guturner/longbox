@@ -30,16 +30,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
-/** What can be done to every selected comic at once (#129). */
-internal enum class SelectionAction(val menuLabel: String) {
+/**
+ * What can be done to the selected comics (#129). A [repeatable] action becomes the button's current one once
+ * picked, for doing the same to the next batch; Price Check (FEAT-42) looks at one comic, so it just runs.
+ */
+internal enum class SelectionAction(
+    val menuLabel: String,
+    val repeatable: Boolean = true,
+) {
     MOVE("Move"),
     ADD_TO_STORY_ARC("Add To Story Arc"),
+    PRICE_CHECK("Price Check", repeatable = false),
     ;
 
     /** The button's label while this action is the current one. */
     fun buttonLabel(count: Int): String = when (this) {
         MOVE -> "Move $count"
         ADD_TO_STORY_ARC -> "Add $count To Story Arc"
+        PRICE_CHECK -> "Price Check"
     }
 }
 
@@ -56,7 +64,9 @@ internal fun SelectionActionButton(
     onAction: (SelectionAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var current by remember { mutableStateOf(actions.first()) }
+    var picked by remember { mutableStateOf(actions.first()) }
+    // The actions on offer change with the selection (Price Check is for exactly one comic).
+    val current = picked.takeIf { it in actions } ?: actions.first()
     var menuOpen by remember { mutableStateOf(false) }
     val container = FloatingActionButtonDefaults.containerColor
 
@@ -98,7 +108,7 @@ internal fun SelectionActionButton(
                                 },
                                 onClick = {
                                     menuOpen = false
-                                    current = action
+                                    if (action.repeatable) picked = action
                                     onAction(action)
                                 },
                             )

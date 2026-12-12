@@ -34,8 +34,9 @@ services:
       DATABASE_USER: longbox
       DATABASE_PASSWORD_FILE: /run/secrets/db_password
       METRON_PASSWORD_FILE: /run/secrets/metron_password
+      EBAY_CLIENT_SECRET_FILE: /run/secrets/ebay_client_secret   # Price Check (FEAT-42); EBAY_CLIENT_ID is in .env
       BEHIND_PROXY: "true"        # DSM reverse proxy terminates TLS
-    secrets: [db_password, metron_password]
+    secrets: [db_password, metron_password, ebay_client_secret]
     ports:
       - "127.0.0.1:8080:8080"     # only the DSM reverse proxy (same box) talks to it
     networks: [internal, egress]
@@ -85,3 +86,5 @@ secrets:
     file: /volume1/docker/longbox/secrets/db_password
   metron_password:
     file: /volume1/docker/longbox/secrets/metron_password
+  ebay_client_secret:
+    file: /volume1/docker/longbox/secrets/ebay_client_secret

@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,6 +60,7 @@ import com.guturner.longbox.ui.components.COVER_ASPECT
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.MetronAttribution
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.grid.items as gridItems
 
@@ -75,7 +77,12 @@ internal fun PullListScreen(
     onScan: (() -> Unit)?,
     /** Opens a comic's detail page (FEAT-34); long-press still opens the exclude menu. */
     onOpenComic: (ComicBookId) -> Unit = {},
+    /** The marketplace's name for "Find on eBay" in the long-press menu (FEAT-42); null leaves the item out. */
+    marketplaceName: String? = null,
+    /** The link Find on eBay opens: the first preferred seller with the issue, or every seller. */
+    findOnMarketplace: (suspend (ComicBook) -> String)? = null,
 ) {
+    val uriHandler = LocalUriHandler.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val builderState by builderViewModel.state.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf(false) }
@@ -209,6 +216,21 @@ internal fun PullListScreen(
                                 onToggleSkip = { skipped -> toggleSkip(comic, skipped) },
                                 onExcludeSeries = { offerUndo(comic.series.displayName) { viewModel.excludeSeries(comic) } },
                                 onExcludePublisher = { offerUndo(comic.publisher.name) { viewModel.excludePublisher(comic) } },
+                                marketplaceName = marketplaceName,
+                                onFindOnMarketplace = findOnMarketplace?.let { find ->
+                                    {
+                                        scope.launch {
+                                            // Asking which preferred seller has it is usually quick; say so if it isn't.
+                                            val notice = launch {
+                                                delay(SLOW_LOOKUP_MILLIS)
+                                                snackbar.showSnackbar("Checking your preferred sellers on $marketplaceName…")
+                                            }
+                                            val link = find(comic)
+                                            notice.cancel()
+                                            uriHandler.openUri(link)
+                                        }
+                                    }
+                                },
                             )
                         }
                         if (platform.isCompactLayout) {
@@ -277,6 +299,8 @@ private fun PullListComicRow(
     onToggleSkip: (Boolean) -> Unit,
     onExcludeSeries: () -> Unit,
     onExcludePublisher: () -> Unit,
+    marketplaceName: String?,
+    onFindOnMarketplace: (() -> Unit)?,
 ) {
     Row(
         Modifier
@@ -335,6 +359,8 @@ private fun PullListComicRow(
             onExcludeIssue = { onToggleSkip(false) },
             onExcludeSeries = onExcludeSeries,
             onExcludePublisher = onExcludePublisher,
+            marketplaceName = marketplaceName,
+            onFindOnMarketplace = onFindOnMarketplace,
         )
     }
 }
@@ -344,6 +370,9 @@ private fun PullListComicRow(
  * down at the phone in the shop.
  */
 internal val PULL_LIST_COVER_WIDTH = 320.dp
+
+/** How long Find on eBay waits on the preferred seller lookup before saying it's checking. */
+private const val SLOW_LOOKUP_MILLIS = 400L
 internal val PULL_LIST_COVER_WIDTH_COMPACT = 208.dp
 
 /** Narrowest pull list card on desktop and web: the cover plus room for the title and controls beside it. */

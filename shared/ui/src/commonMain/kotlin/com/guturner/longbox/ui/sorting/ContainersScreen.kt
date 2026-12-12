@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -92,6 +93,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
@@ -100,6 +102,7 @@ import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
+import com.guturner.longbox.presentation.marketplace.views.PreferredSellersViewModel
 import com.guturner.longbox.presentation.sorting.states.SearchState
 import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.ui.LocalPlatform
@@ -181,6 +184,8 @@ internal fun ContainersScreen(
     onSignOut: () -> Unit = {},
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
+    /** Makes the Settings → Marketplace section's view model (FEAT-42); null leaves that section out. */
+    newPreferredSellersViewModel: (() -> PreferredSellersViewModel)? = null,
     shelfZoom: ShelfZoom = ShelfZoom.DEFAULT,
     onShelfZoomChange: (ShelfZoom) -> Unit = {},
     /** Opens the camera to search by barcode (FEAT-35); null where there's no camera. */
@@ -193,6 +198,9 @@ internal fun ContainersScreen(
     var labelTarget by remember { mutableStateOf<Container?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+
+    /** Counts openings of Settings, so each one starts from the server's current seller list. */
+    var settingsOpenings by remember { mutableIntStateOf(0) }
     var showLogs by remember { mutableStateOf(false) }
     val platform = LocalPlatform.current
     var dragInfo by remember { mutableStateOf<DragInfo?>(null) }
@@ -273,6 +281,7 @@ internal fun ContainersScreen(
                                 text = { Text("Settings") },
                                 onClick = {
                                     menuOpen = false
+                                    settingsOpenings++
                                     showSettings = true
                                 },
                             )
@@ -476,12 +485,14 @@ internal fun ContainersScreen(
     }
 
     if (showSettings) {
+        val sellers = newPreferredSellersViewModel?.let { make -> viewModel(key = "preferred-sellers-$settingsOpenings") { make() } }
         AppSettingsDialog(
             coverSize = coverSize,
             themeMode = themeMode,
             onCoverSizeChange = onCoverSizeChange,
             onThemeModeChange = onThemeModeChange,
             onDismiss = { showSettings = false },
+            preferredSellers = sellers,
         )
     }
 
