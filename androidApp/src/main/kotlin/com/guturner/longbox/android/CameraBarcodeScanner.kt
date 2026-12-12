@@ -78,7 +78,9 @@ object CameraBarcodeScanner : ScannerContent {
         val haptics = LocalHapticFeedback.current
         val latestOnDetected by rememberUpdatedState(onDetected)
         val lifecycleOwner = LocalLifecycleOwner.current
-        val previewView = remember { PreviewView(context) }
+        // Keeps the screen awake only while the camera is showing (FIX-88): Android lets the screen sleep again as
+        // soon as this view leaves, so every other screen keeps the phone's normal timeout.
+        val previewView = remember { PreviewView(context).apply { keepScreenOn = true } }
         var progress by remember { mutableStateOf(ScanProgress()) }
         val analyzer = remember {
             ComicBarcodeAnalyzer { next ->
