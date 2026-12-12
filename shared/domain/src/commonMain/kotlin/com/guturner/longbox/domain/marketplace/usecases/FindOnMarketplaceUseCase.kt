@@ -4,7 +4,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.marketplace.entities.MarketplaceSearch
 import com.guturner.longbox.domain.marketplace.entities.SellerLookup
-import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinks
+import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceRepository
 
 /**
@@ -16,7 +16,7 @@ import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplace
  */
 class FindOnMarketplaceUseCase(
     private val comicBookMarketplaceRepository: ComicBookMarketplaceRepository,
-    private val comicBookMarketplaceLinks: ComicBookMarketplaceLinks,
+    private val comicBookMarketplaceLinks: ComicBookMarketplaceLinkRepository,
 ) {
     suspend operator fun invoke(comicBook: ComicBook): String {
         val lookup = SellerLookup(comicBook.series.name, comicBook.issueNumber.raw)

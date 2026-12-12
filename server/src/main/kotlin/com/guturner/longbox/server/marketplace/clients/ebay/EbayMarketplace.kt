@@ -8,8 +8,9 @@ import com.guturner.longbox.domain.marketplace.entities.PreferredListing
 import com.guturner.longbox.domain.marketplace.entities.PriceCheck
 import com.guturner.longbox.domain.marketplace.entities.SellerLookup
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceRepository
+import com.guturner.longbox.domain.marketplace.repositories.MarketplaceSellerRepository
 import com.guturner.longbox.server.marketplace.clients.ebay.dtos.EbaySearchResponse
-import com.guturner.longbox.server.marketplace.mappers.EbayMapper
+import com.guturner.longbox.server.marketplace.clients.ebay.mappers.EbayMapper
 import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.time.Instant
@@ -32,11 +33,19 @@ class EbayMarketplace(
     private val browse: EbaySearch,
     private val now: () -> Instant = Instant::now,
     private val cacheFor: Duration = Duration.ofHours(1),
-) : ComicBookMarketplaceRepository {
+) : ComicBookMarketplaceRepository,
+    MarketplaceSellerRepository {
 
     private val cache = ConcurrentHashMap<PriceCheck, MarketplaceListings>()
     private val log = LoggerFactory.getLogger(EbayMarketplace::class.java)
     private val sellerCache = ConcurrentHashMap<SellerLookup, Pair<Long, PreferredListing?>>()
+
+    /** One call: the seller's listings across the Comics category, with no keywords. Not cached; it runs when a seller is added. */
+    override suspend fun sellsComics(seller: String): Result<Boolean> =
+        when (val found = browse.search(keywords = "", withAspects = false, sellers = listOf(seller))) {
+            is Result.Failure -> found
+            is Result.Success -> Result.Success(found.value.itemSummaries.isNotEmpty())
+        }
 
     override suspend fun findPreferredListing(lookup: SellerLookup): Result<PreferredListing?> {
         if (lookup.sellers.isEmpty()) return Result.Success(null)

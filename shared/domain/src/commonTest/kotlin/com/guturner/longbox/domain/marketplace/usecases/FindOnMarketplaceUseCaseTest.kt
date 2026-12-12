@@ -8,7 +8,7 @@ import com.guturner.longbox.domain.marketplace.entities.MarketplaceSearch
 import com.guturner.longbox.domain.marketplace.entities.PreferredListing
 import com.guturner.longbox.domain.marketplace.entities.PriceCheck
 import com.guturner.longbox.domain.marketplace.entities.SellerLookup
-import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinks
+import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceRepository
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -27,7 +27,7 @@ class FindOnMarketplaceUseCaseTest {
         }
     }
 
-    private val links = object : ComicBookMarketplaceLinks {
+    private val links = object : ComicBookMarketplaceLinkRepository {
         override val name = "eBay"
         override fun searchLink(search: MarketplaceSearch) = "search:${search.keywords}"
         override fun soldListingsLink(search: MarketplaceSearch) = error("not needed")

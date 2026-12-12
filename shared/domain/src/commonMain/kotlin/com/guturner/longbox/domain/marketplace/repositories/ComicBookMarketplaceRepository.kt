@@ -12,7 +12,7 @@ import com.guturner.longbox.domain.marketplace.entities.SellerLookup
  *
  * It returns listings only. eBay's API License Agreement (section 9.5) forbids using its content to suggest or
  * model prices, so nothing here estimates what a comic is worth; what copies sold for is a link to the
- * marketplace's own site ([ComicBookMarketplaceLinks.soldListingsLink]).
+ * marketplace's own site ([ComicBookMarketplaceLinkRepository.soldListingsLink]).
  */
 interface ComicBookMarketplaceRepository {
     suspend fun findListings(priceCheck: PriceCheck): Result<MarketplaceListings>

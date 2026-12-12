@@ -19,6 +19,7 @@ import com.guturner.longbox.server.marketplace.clients.ebay.EbayMarketplace
 import com.guturner.longbox.server.marketplace.clients.ebay.EbayTokenProvider
 import com.guturner.longbox.server.marketplace.persistence.JdbcPreferredSellerStore
 import com.guturner.longbox.server.marketplace.rest.marketplaceRoutes
+import com.guturner.longbox.server.marketplace.services.MarketplaceService
 import com.guturner.longbox.server.pulling.persistence.JdbcPullListStore
 import com.guturner.longbox.server.pulling.rest.pullListRoutes
 import com.guturner.longbox.server.pulling.services.PullListService
@@ -185,7 +186,7 @@ fun Application.module(config: AppConfig) {
         containerRoutes(containerService)
         pullListRoutes(pullListService)
         userStoryArcRoutes(storyArcService)
-        marketplaceRoutes(marketplace, JdbcPreferredSellerStore(db))
+        marketplaceRoutes(MarketplaceService(marketplace, marketplace, JdbcPreferredSellerStore(db)))
         imageProxyRoutes(imageClient, allowedHosts = IMAGE_HOSTS)
 
         // Serve the built Compose/Wasm web app from the same origin, so cookies can be SameSite=Strict.

@@ -41,7 +41,7 @@ import com.guturner.longbox.domain.marketplace.entities.ComicBookGrade
 import com.guturner.longbox.domain.marketplace.entities.MarketplaceListing
 import com.guturner.longbox.domain.marketplace.entities.MarketplaceListings
 import com.guturner.longbox.domain.marketplace.entities.SlabPreference
-import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinks
+import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.marketplace.states.CoverChoice
 import com.guturner.longbox.presentation.marketplace.views.PriceCheckViewModel
@@ -55,7 +55,7 @@ import com.guturner.longbox.ui.components.CoverImage
 @Composable
 internal fun PriceCheckDialog(
     viewModel: PriceCheckViewModel,
-    links: ComicBookMarketplaceLinks,
+    links: ComicBookMarketplaceLinkRepository,
     onDismiss: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()

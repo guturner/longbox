@@ -61,7 +61,8 @@ class EbayBrowseClient(
     ): Result<EbaySearchResponse> {
         guard.reason?.let { return Result.Failure(EbayErrors.credentialsRejected()) }
         val url = URLBuilder(config.browseUrl + "item_summary/search").apply {
-            parameters.append("q", keywords)
+            // No keywords searches the whole Comics category, e.g. to see whether a seller lists any comics.
+            if (keywords.isNotBlank()) parameters.append("q", keywords)
             parameters.append("category_ids", COMICS_CATEGORY_ID)
             parameters.append("limit", PAGE_SIZE.toString())
             if (withAspects) parameters.append("fieldgroups", "MATCHING_ITEMS,ASPECT_REFINEMENTS")

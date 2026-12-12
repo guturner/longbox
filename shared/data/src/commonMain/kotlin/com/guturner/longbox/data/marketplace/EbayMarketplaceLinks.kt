@@ -1,12 +1,12 @@
 package com.guturner.longbox.data.marketplace
 
 import com.guturner.longbox.domain.marketplace.entities.MarketplaceSearch
-import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinks
+import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
 import io.ktor.http.ParametersBuilder
 import io.ktor.http.URLBuilder
 
 /** eBay search links (FEAT-42). ebay.com links open in the eBay app on Android when it's installed. */
-class EbayMarketplaceLinks : ComicBookMarketplaceLinks {
+class EbayMarketplaceLinks : ComicBookMarketplaceLinkRepository {
     override val name: String = "eBay"
 
     override fun searchLink(search: MarketplaceSearch): String = link(search)

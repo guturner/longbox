@@ -32,7 +32,29 @@ object ListingFilters {
         return word.takeWhile { it.isDigit() }.toIntOrNull() ?: ORDINALS.indexOf(word).let { if (it < 0) 1 else it + 2 }
     }
 
-    /** Keeps listings for this one issue, in the wanted printing and slab preference; drops lots. */
+    /**
+     * The cover a title names: "A" to "H" for "CVR B", "Cover C", "Cov. D" or "#5B" (the letter right after the
+     * issue number), [VARIANT] for a variant without a letter ("Virgin Variant", "1:25 Ratio"), and null when
+     * it names none, which is how most regular-cover listings are written.
+     */
+    fun coverInTitle(
+        title: String,
+        issueNumber: String,
+    ): String? {
+        COVER_WORD.find(title)?.let { return it.groupValues[1].uppercase() }
+        val number = Regex.escape(issueNumber.trim())
+        Regex("""(?<![\d.])#?$number([A-Ha-h])\b""").find(title)?.let { return it.groupValues[1].uppercase() }
+        return if (VARIANT_WORD.containsMatchIn(title)) VARIANT else null
+    }
+
+    /** True when [title] is the cover [letter] asks for; a title naming no cover counts as Cover A. */
+    fun isCover(
+        title: String,
+        issueNumber: String,
+        letter: String,
+    ): Boolean = (coverInTitle(title, issueNumber) ?: COVER_A) == letter
+
+    /** Keeps listings for this one issue, in the wanted printing, cover and slab preference; drops lots. */
     fun matching(
         listings: List<MarketplaceListing>,
         priceCheck: PriceCheck,
@@ -42,6 +64,7 @@ object ListingFilters {
         !LOT.containsMatchIn(title) &&
             mentionsIssue(title, priceCheck.issueNumber) &&
             printingInTitle(title) == wantedPrinting &&
+            (priceCheck.coverLetter?.let { isCover(title, priceCheck.issueNumber, it) } ?: true) &&
             when (priceCheck.slab) {
                 SlabPreference.RAW -> !isSlabbed(title)
                 SlabPreference.SLABBED -> isSlabbed(title)
@@ -70,6 +93,12 @@ object ListingFilters {
     }
 
     private const val FILTER_SYNTAX = ",{}|"
+
+    /** What [coverInTitle] says for a variant that has a name but no letter. */
+    const val VARIANT = "VARIANT"
+    private const val COVER_A = "A"
+    private val COVER_WORD = Regex("""\b(?:CVR|COVER|COV)\.?\s*([A-H])\b""", RegexOption.IGNORE_CASE)
+    private val VARIANT_WORD = Regex("""\b(variant|var|virgin|foil|ratio|incentive|sketch|\d+:\d+)\b""", RegexOption.IGNORE_CASE)
 
     private val ORDINALS = listOf("second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 }

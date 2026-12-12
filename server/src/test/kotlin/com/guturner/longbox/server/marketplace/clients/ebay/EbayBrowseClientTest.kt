@@ -239,6 +239,17 @@ class EbayBrowseClientTest {
     }
 
     @Test
+    fun testNoKeywordsSearchesTheWholeCategory() = runTest {
+        // Given / When
+        client().search("", withAspects = false, sellers = listOf("tfaw"))
+
+        // Then
+        val request = searchRequests.single()
+        assertNull(request.url.parameters["q"])
+        assertEquals("259104", request.url.parameters["category_ids"])
+    }
+
+    @Test
     fun testAspectFilterIsWrittenTheWayEbayReadsIt() {
         // Given / When
         val value = EbayBrowseClient.aspectFilterValue(mapOf("Grade" to listOf("9.8 Near Mint/Mint", "9.6 Near Mint+")))

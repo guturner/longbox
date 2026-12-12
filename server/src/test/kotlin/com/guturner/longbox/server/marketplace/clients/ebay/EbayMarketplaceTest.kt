@@ -236,6 +236,54 @@ class EbayMarketplaceTest {
     }
 
     @Test
+    fun testASellerWithOnlyOtherCoversIsSkipped() = runTest {
+        // Given: the top seller has only Cover B and a ratio variant; the next has Cover A, written "#5A"
+        val coverA = item("Batman and Robin Year One Dynamic Duos #5A Stock Image", "4.99", seller = "mycomicshop")
+        val search = Search(
+            answer = { EbaySearchResponse() },
+            sellersAnswer = {
+                EbaySearchResponse(
+                    listOf(
+                        item("Batman & Robin Year One Dynamic Duos #5 CVR B Fiumara VAR", "5.98", seller = "imperium-collectibles"),
+                        item("Batman & Robin Year One Dynamic Duos #5 1:25 Ratio Variant", "24.99", seller = "imperium-collectibles"),
+                        coverA,
+                    ),
+                )
+            },
+        )
+
+        // When
+        val listing = EbayMarketplace(search, now = { now })
+            .findPreferredListing(SellerLookup("Batman & Robin: Year One – Dynamic Duos", "5", listOf("imperium-collectibles", "mycomicshop")))
+
+        // Then: a pull list wants Cover A, so the first seller with one wins
+        assertEquals(Result.Success(PreferredListing("mycomicshop", coverA.itemWebUrl!!)), listing)
+    }
+
+    @Test
+    fun testSellsComicsSearchesTheWholeCategory() = runTest {
+        // Given
+        val search = Search(answer = { EbaySearchResponse() }, sellersAnswer = { EbaySearchResponse(listOf(item("Saga #1", "3.00", seller = "tfaw"))) })
+
+        // When
+        val sells = EbayMarketplace(search, now = { now }).sellsComics("tfaw")
+
+        // Then: no keywords, just the seller
+        assertEquals(Result.Success(true), sells)
+        assertEquals(listOf(""), search.sellerKeywords)
+        assertEquals(listOf(listOf("tfaw")), search.sellerCalls.map { it.first.toList() })
+    }
+
+    @Test
+    fun testASellerWithNoComicsForSale() = runTest {
+        // Given
+        val search = Search(answer = { EbaySearchResponse() })
+
+        // When / Then
+        assertEquals(Result.Success(false), EbayMarketplace(search, now = { now }).sellsComics("not-a-real-seller"))
+    }
+
+    @Test
     fun testSellerLookupIsCachedForAnHour() = runTest {
         // Given
         val search = Search(answer = { EbaySearchResponse() }, sellersAnswer = { EbaySearchResponse(listOf(item("Batman #150", "4.99", seller = "tfaw"))) })

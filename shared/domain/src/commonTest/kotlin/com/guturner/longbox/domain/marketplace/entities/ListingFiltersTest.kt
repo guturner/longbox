@@ -66,8 +66,39 @@ class ListingFiltersTest {
     }
 
     @Test
-    fun testPriceCheckSearchLeavesUpcOutAndAddsCover() {
+    fun testPriceCheckSearchLeavesUpcAndCoverLettersOut() {
+        // Lettered covers are matched in titles, since sellers write "CVR B" as often as "Cover B"
         assertEquals("Batman 150", PriceCheck("Batman", "150", printing = 2).search.keywords)
-        assertEquals("Batman 150 Cover B", PriceCheck("Batman", "150", cover = "Cover B").search.keywords)
+        assertEquals("Batman 150", PriceCheck("Batman", "150", cover = "Cover B").search.keywords)
+        assertEquals("Batman 150 Virgin Foil", PriceCheck("Batman", "150", cover = "Virgin Foil").search.keywords)
+    }
+
+    @Test
+    fun testCoverLetterOfAPriceCheck() {
+        assertEquals("A", PriceCheck("Batman", "150").coverLetter)
+        assertEquals("C", PriceCheck("Batman", "150", cover = "Cover C").coverLetter)
+        assertNull(PriceCheck("Batman", "150", cover = "1:25 Ratio").coverLetter)
+    }
+
+    @Test
+    fun testCoverInTitle() {
+        // The shapes sellers write
+        assertEquals("A", ListingFilters.coverInTitle("Batman & Robin Year One Dynamic Duos #5 CVR A Chris Samnee", "5"))
+        assertEquals("B", ListingFilters.coverInTitle("Batman & Robin Year One Dynamic Duos #5 CVR B Fiumara VAR 12/9/26", "5"))
+        assertEquals("C", ListingFilters.coverInTitle("Batman #150 Cover C Card Stock", "150"))
+        assertEquals("D", ListingFilters.coverInTitle("Batman and Robin Year One Dynamic Duos #5D Stock Image", "5"))
+        assertEquals("A", ListingFilters.coverInTitle("Batman and Robin Year One Dynamic Duos #5A Stock Image", "5"))
+        assertEquals(ListingFilters.VARIANT, ListingFilters.coverInTitle("Batman #150 1:25 Ratio Incentive", "150"))
+        assertEquals(ListingFilters.VARIANT, ListingFilters.coverInTitle("Batman #150 Virgin Variant", "150"))
+        assertNull(ListingFilters.coverInTitle("Batman #150 DC Comics 2024 NM", "150"))
+        assertNull(ListingFilters.coverInTitle("Batman #150 Cover Art by Jorge Jimenez", "150"), "\"Cover Art\" isn't Cover A")
+    }
+
+    @Test
+    fun testUnmarkedTitlesCountAsCoverA() {
+        assertTrue(ListingFilters.isCover("Batman #150", "150", "A"))
+        assertFalse(ListingFilters.isCover("Batman #150 CVR B", "150", "A"))
+        assertFalse(ListingFilters.isCover("Batman #150 Foil Variant", "150", "A"))
+        assertTrue(ListingFilters.isCover("Batman #150 CVR B", "150", "B"))
     }
 }

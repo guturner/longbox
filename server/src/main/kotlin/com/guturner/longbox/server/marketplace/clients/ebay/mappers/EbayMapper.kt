@@ -1,4 +1,4 @@
-package com.guturner.longbox.server.marketplace.mappers
+package com.guturner.longbox.server.marketplace.clients.ebay.mappers
 
 import com.guturner.longbox.domain.marketplace.entities.BuyingOption
 import com.guturner.longbox.domain.marketplace.entities.ListingFilters

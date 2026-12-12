@@ -29,7 +29,7 @@ import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollec
 import com.guturner.longbox.domain.collecting.usecases.RemoveFailedLookupsUseCase
 import com.guturner.longbox.domain.collecting.usecases.ToggleUserStoryArcUseCase
 import com.guturner.longbox.domain.logging.entities.AppLogger
-import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinks
+import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
 import com.guturner.longbox.domain.marketplace.repositories.PreferredSellerRepository
 import com.guturner.longbox.domain.marketplace.usecases.FindOnMarketplaceUseCase
 import com.guturner.longbox.domain.marketplace.usecases.PriceCheckComicBookUseCase
@@ -142,7 +142,7 @@ class AppGraph(
     val pullList: PullListRepository = OfflineFirstPullListRepository(api, localStore, appScope)
 
     /** Where "Find on eBay" and the sold-listings link go (FEAT-42). Plain links: no eBay keys needed. */
-    val marketplaceLinks: ComicBookMarketplaceLinks = EbayMarketplaceLinks()
+    val marketplaceLinks: ComicBookMarketplaceLinkRepository = EbayMarketplaceLinks()
 
     /** Price Check's live listings come through the server, which holds the eBay keys (FEAT-42). */
     private val marketplaceRepository = LongboxApiMarketplaceRepository(api)

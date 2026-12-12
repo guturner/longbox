@@ -5,20 +5,16 @@ import com.guturner.longbox.contract.marketplace.dtos.PreferredListingDto
 import com.guturner.longbox.contract.marketplace.dtos.PreferredSellersDto
 import com.guturner.longbox.contract.marketplace.mappers.MarketplaceMapper
 import com.guturner.longbox.domain.common.ApplicationError
-import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.marketplace.entities.ComicBookGrade
-import com.guturner.longbox.domain.marketplace.entities.MarketplaceListings
 import com.guturner.longbox.domain.marketplace.entities.PriceCheck
 import com.guturner.longbox.domain.marketplace.entities.SellerLookup
-import com.guturner.longbox.domain.marketplace.entities.SellerNames
 import com.guturner.longbox.domain.marketplace.entities.SlabPreference
-import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceRepository
 import com.guturner.longbox.server.common.API_RATE_LIMIT
 import com.guturner.longbox.server.common.SESSION_AUTH
 import com.guturner.longbox.server.common.respondError
 import com.guturner.longbox.server.common.respondOutcome
 import com.guturner.longbox.server.common.userId
-import com.guturner.longbox.server.marketplace.persistence.PreferredSellerStore
+import com.guturner.longbox.server.marketplace.services.MarketplaceService
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.ratelimit.rateLimit
@@ -35,43 +31,33 @@ private const val MAX_ISSUE_LENGTH = 10
 
 /**
  * Live marketplace listings for a price check, and the account's preferred sellers, which Find on eBay tries
- * first (FEAT-42). [marketplace] is null when no marketplace keys are set; preferred sellers can still be edited.
+ * first (FEAT-42). [marketplace] works without marketplace keys too: Price Check is off, everything else answers.
  */
-fun Route.marketplaceRoutes(
-    marketplace: ComicBookMarketplaceRepository?,
-    preferredSellers: PreferredSellerStore,
-) {
+fun Route.marketplaceRoutes(marketplace: MarketplaceService) {
     authenticate(SESSION_AUTH) {
         rateLimit(API_RATE_LIMIT) {
             route("$API_V1/marketplace") {
                 get("listings") {
-                    if (marketplace == null) return@get call.respondError(NOT_CONFIGURED)
                     val priceCheck = call.priceCheck() ?: return@get call.respondError(BAD_PRICE_CHECK)
-                    val outcome: Result<MarketplaceListings> = marketplace.findListings(priceCheck)
-                    call.respondOutcome(outcome, MarketplaceMapper::asMarketplaceListingsResponse)
+                    call.respondOutcome(marketplace.findListings(priceCheck), MarketplaceMapper::asMarketplaceListingsResponse)
                 }
 
                 // Find on eBay asks for a preferred seller's listing of an issue. Without eBay keys, or with no
                 // preferred sellers, the answer is "none", and the app searches every seller.
                 get("preferred-listing") {
                     val lookup = call.sellerLookup() ?: return@get call.respondError(BAD_PRICE_CHECK)
-                    val sellers = preferredSellers.list(call.userId())
-                    if (marketplace == null || sellers.isEmpty()) return@get call.respond(PreferredListingDto())
-                    call.respondOutcome(marketplace.findPreferredListing(lookup.copy(sellers = sellers))) { listing ->
+                    call.respondOutcome(marketplace.findPreferredListing(call.userId(), lookup)) { listing ->
                         PreferredListingDto(listing?.seller, listing?.listingUrl)
                     }
                 }
 
                 get("preferred-sellers") {
-                    call.respond(PreferredSellersDto(preferredSellers.list(call.userId())))
+                    call.respond(PreferredSellersDto(marketplace.preferredSellers(call.userId())))
                 }
 
                 put("preferred-sellers") {
                     val requested = call.receive<PreferredSellersDto>().sellers
-                    val sellers = requested.map { SellerNames.normalize(it) ?: return@put call.respondError(badSeller(it)) }
-                        .distinctBy { it.lowercase() }
-                    if (sellers.size > SellerNames.MAX_SELLERS) return@put call.respondError(TOO_MANY_SELLERS)
-                    call.respond(PreferredSellersDto(preferredSellers.replace(call.userId(), sellers)))
+                    call.respondOutcome(marketplace.savePreferredSellers(call.userId(), requested)) { PreferredSellersDto(it) }
                 }
             }
         }
@@ -96,10 +82,4 @@ private fun ApplicationCall.priceCheck(): PriceCheck? {
     return PriceCheck(series, issue, printing, cover, grade, slab)
 }
 
-private val NOT_CONFIGURED = ApplicationError.InvalidInput("Price Check isn't set up on the server yet: it needs EBAY_CLIENT_ID and EBAY_CLIENT_SECRET.")
 private val BAD_PRICE_CHECK = ApplicationError.InvalidInput("That search is missing the title or issue number.")
-private val TOO_MANY_SELLERS = ApplicationError.InvalidInput("Up to ${SellerNames.MAX_SELLERS} preferred sellers.")
-
-private fun badSeller(name: String) = ApplicationError.InvalidInput(
-    "\"${name.take(MAX_TEXT_LENGTH)}\" isn't an eBay username: use letters, numbers, dots, dashes and underscores.",
-)

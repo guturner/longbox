@@ -20,6 +20,7 @@ import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.jsonClient
 import com.guturner.longbox.server.longboxApi
 import com.guturner.longbox.server.marketplace.persistence.PreferredSellerStore
+import com.guturner.longbox.server.marketplace.services.MarketplaceService
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -76,7 +77,7 @@ class MarketplaceRoutesTest {
     }
 
     private fun ApplicationTestBuilder.api(configured: Boolean = true) = longboxApi(sessions.tokens) {
-        marketplaceRoutes(if (configured) marketplace else null, sellers)
+        marketplaceRoutes(MarketplaceService(if (configured) marketplace else null, sellerCheck = null, store = sellers))
     }
 
     private suspend fun ApplicationTestBuilder.signedIn(): HttpClient = jsonClient(sessions.signIn().tokens.accessToken)

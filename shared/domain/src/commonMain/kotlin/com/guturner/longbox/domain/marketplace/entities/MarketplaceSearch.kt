@@ -11,16 +11,14 @@ data class MarketplaceSearch(val keywords: String) {
          */
         fun forComicBook(comicBook: ComicBook): MarketplaceSearch = of(comicBook.series.name, comicBook.issueNumber.raw)
 
-        /** Keywords from [parts], tidied (see [tidy]); null parts are left out. */
-        fun of(vararg parts: String?): MarketplaceSearch = MarketplaceSearch(tidy(parts.filterNotNull().joinToString(" ")))
+        /** Keywords from [parts], tidied (see [dropPunctuation]); null parts are left out. */
+        fun of(vararg parts: String?): MarketplaceSearch = MarketplaceSearch(dropPunctuation(parts.filterNotNull().joinToString(" ")))
 
         /**
-         * Drops the punctuation catalog titles carry and sellers don't type: "Batman & Robin: Year One – Dynamic
-         * Duos 5" becomes "Batman Robin Year One Dynamic Duos 5". Every keyword has to match, so a colon, a dash or
-         * an "&" (sellers often write "and") can rule out the very listings being looked for. Hyphens, apostrophes,
-         * dots and slashes inside a word stay: "Spider-Man", "Ms.", "1/2".
+         * Drops punctuation that a comic title has but sellers don't usually type: "Batman & Robin: Year One – Dynamic
+         * Duos 5" becomes "Batman Robin Year One Dynamic Duos 5".
          */
-        fun tidy(text: String): String = text.replace(PUNCTUATION, " ")
+        fun dropPunctuation(text: String): String = text.replace(PUNCTUATION, " ")
             .split(' ')
             .filter { word -> word.any { it.isLetterOrDigit() } }
             .joinToString(" ")

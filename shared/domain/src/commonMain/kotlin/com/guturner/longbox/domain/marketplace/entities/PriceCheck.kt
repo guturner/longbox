@@ -20,10 +20,15 @@ data class PriceCheck(
 ) {
     /**
      * Keywords a marketplace can search on. The UPC stays out: sellers rarely type it, and every keyword
-     * must match. Printing and grade are checked against each listing instead of searched for.
+     * must match. Printing, grade and a lettered cover are checked against each listing's title instead of
+     * searched for, since sellers write a cover as "CVR B", "Cover B" or "#5B". A variant's own name is searched.
      */
     val search: MarketplaceSearch
-        get() = MarketplaceSearch.of(seriesName, issueNumber, cover?.takeIf { it.isNotBlank() })
+        get() = MarketplaceSearch.of(seriesName, issueNumber, cover?.takeIf { it.isNotBlank() && coverLetter == null })
+
+    /** "A" for the regular cover, "B" to "H" for those covers, and null for a variant known only by name. */
+    val coverLetter: String?
+        get() = if (cover == null) COVER_LETTERS.first() else COVER_LETTERS.firstOrNull { letteredCover(it) == cover }
 
     companion object {
         /** Covers A through H, which barcodes number 1 through 8. */

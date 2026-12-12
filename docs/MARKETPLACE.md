@@ -5,7 +5,7 @@ next to eBay:
 
 | Interface | What it does | eBay implementation | Needs keys? |
 |---|---|---|---|
-| `ComicBookMarketplaceLinks` | Links into the marketplace's own site: a search, and its sold listings | `EbayMarketplaceLinks` (client) | No |
+| `ComicBookMarketplaceLinkRepository` | Links into the marketplace's own site: a search, and its sold listings | `EbayMarketplaceLinks` (client) | No |
 | `ComicBookMarketplaceRepository` | Live listings for a price check | `EbayMarketplace` (server, Browse API), `LongboxApiMarketplaceRepository` (client) | Yes, on the server |
 
 **Find on eBay** (pull list long-press menu) builds a link, so it works with no setup. **Price Check**
@@ -20,6 +20,16 @@ seller in order with a copy wins, and Find on eBay opens their cheapest copy's l
 filter such as `_ssn` from search links, so a filtered search isn't used). When none has it, or there are no keys
 or no connection, it searches every seller. The server logs each lookup's keywords, matches and pick. Price Check
 ignores preferred sellers.
+
+Find on eBay wants Cover A, so only Cover A listings count for a preferred seller: a title saying "CVR B",
+"Cover C", "#5D" or a variant ("Foil Variant", "1:25 Ratio") is skipped, and a title naming no cover counts as A.
+Covers are read from titles rather than searched for, since sellers write the same cover several ways; Price
+Check matches a chosen lettered cover the same way.
+
+Adding a preferred seller checks them with eBay: one call listing their Comics-category items. A name with none
+is refused ("check the spelling: it's the username, not the store name"). eBay's search can't say whether an
+account exists, only what it has listed. With no eBay keys, or eBay unreachable, the name is saved unchecked.
+Nothing from that call is stored, so this stays within the "I do not persist eBay data" exemption.
 
 Keywords drop the punctuation catalog titles carry and sellers don't type ("Batman & Robin: Year One – Dynamic
 Duos 5" is searched as "Batman Robin Year One Dynamic Duos 5"), since every keyword must match.

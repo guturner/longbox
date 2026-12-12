@@ -7,7 +7,7 @@ import com.guturner.longbox.domain.marketplace.entities.MarketplaceSearch
  * They're plain web links: on a phone the marketplace's app opens them if it's installed, and a browser
  * opens them everywhere else. No API keys are involved.
  */
-interface ComicBookMarketplaceLinks {
+interface ComicBookMarketplaceLinkRepository {
     /** The marketplace's name, as shown on buttons ("Find on eBay"). */
     val name: String
 
