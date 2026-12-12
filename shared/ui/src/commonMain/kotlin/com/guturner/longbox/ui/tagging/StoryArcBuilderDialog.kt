@@ -92,7 +92,7 @@ private fun ChooseStep(
     SearchTextField(
         value = state.query,
         onValueChange = viewModel::updateQuery,
-        placeholder = "Search story arcs and events…",
+        placeholder = "Search arcs and events…",
         modifier = Modifier.fillMaxWidth(),
     )
     // Until there's enough to search on, offer arcs the user's comics are already in.
@@ -115,7 +115,8 @@ private fun ChooseStep(
 
             searching -> Hint("No arcs match.")
 
-            else -> Hint("Type at least ${StoryArcBuilderViewModel.MIN_QUERY_LENGTH} letters to search the catalog.")
+            // Says why nothing is offered, so an empty list doesn't look broken.
+            else -> Hint("Your comics' arcs are all on your list. Type at least ${StoryArcBuilderViewModel.MIN_QUERY_LENGTH} letters to search.")
         }
     }
     TextButton(onClick = viewModel::startCustomArc, modifier = Modifier.fillMaxWidth()) {

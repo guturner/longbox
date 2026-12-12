@@ -69,7 +69,6 @@ fun CoverImage(
     contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
-    val platform = LocalPlatform.current
     Box(
         modifier
             .aspectRatio(COVER_ASPECT)
@@ -79,7 +78,8 @@ fun CoverImage(
     ) {
         if (url != null) {
             AsyncImage(
-                model = platform.imageUrl(url),
+                // Read only when there's a picture to load, so a coverless comic needs no platform.
+                model = LocalPlatform.current.imageUrl(url),
                 contentDescription = contentDescription,
                 imageLoader = coverImageLoader(),
                 contentScale = ContentScale.Crop,
