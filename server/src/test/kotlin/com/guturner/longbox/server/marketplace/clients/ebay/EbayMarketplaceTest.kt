@@ -25,10 +25,11 @@ import kotlin.test.assertTrue
 
 class EbayMarketplaceTest {
 
+    /** [answer] stays last, so `Search { ... }` passes its trailing lambda to it. */
     private class Search(
-        var answer: (Map<String, List<String>>) -> EbaySearchResponse,
         /** What a search limited to preferred sellers returns. */
         var sellersAnswer: (Map<String, List<String>>) -> EbaySearchResponse = { EbaySearchResponse() },
+        var answer: (Map<String, List<String>>) -> EbaySearchResponse,
     ) : EbaySearch {
         val calls = mutableListOf<Triple<String, Boolean, Map<String, List<String>>>>()
         val sellerCalls = mutableListOf<Pair<Collection<String>, Map<String, List<String>>>>()
