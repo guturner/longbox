@@ -10,8 +10,9 @@ import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.constants.DEFAULT_NEW_RELEASE_PUBLISHERS
 import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
+import com.guturner.longbox.domain.pulling.constants.NEW_RELEASE_PUBLISHERS
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
-import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
+import com.guturner.longbox.domain.pulling.usecases.StreamWeeklyReleasesUseCase
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCatalogRepository
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
@@ -41,10 +42,11 @@ class ComicBookReleaseWeekViewModelTest {
     private val imageComic = Fixtures.comicBook(2, Fixtures.imageComicsComicBookPublisher)
     private val dynamiteComic = Fixtures.comicBook(3, Fixtures.dynamiteEntertainmentComicBookPublisher)
 
-    /** Not one of the app's known publishers, so it starts unchecked on New Releases. */
+    /** Fetched here but not a default, so it starts unchecked on New Releases. */
     private val oniComic = Fixtures.comicBook(5, ComicBookPublisher(PublisherId(0), "Oni Press"))
     private val boomComic = Fixtures.comicBook(6, ComicBookPublisher(PublisherId(0), "Boom! Studios"))
     private val archieComic = Fixtures.comicBook(7, ComicBookPublisher(PublisherId(0), "Archie Comics"))
+    private val marvelComic = Fixtures.comicBook(8, ComicBookPublisher(PublisherId(0), "Marvel"))
 
     private val clock = Clock { CalendarDate(2024, 10, 2) } // a Wednesday: new comic book day
 
@@ -63,8 +65,8 @@ class ComicBookReleaseWeekViewModelTest {
 
     private fun viewModel(comics: List<ComicBook>): ComicBookReleaseWeekViewModel {
         catalogRepository.comicBooks = comics
-        val useCase = LookupWeeklyPullListUseCase(catalogRepository, clock)
-        return ComicBookReleaseWeekViewModel(useCase, comicBookCollectionRepository, clock)
+        val useCase = StreamWeeklyReleasesUseCase(catalogRepository)
+        return ComicBookReleaseWeekViewModel(useCase, comicBookCollectionRepository, clock, publishers = FETCHED_PUBLISHERS)
     }
 
     /** ownedComicBookIds is WhileSubscribed: it only tracks the library while a screen is collecting it. */
@@ -122,9 +124,86 @@ class ComicBookReleaseWeekViewModelTest {
         // Given / When
         val vm = viewModel(listOf(dcComic))
 
-        // Then: the Sunday-to-Saturday week around today's Wednesday, fetched exactly once
+        // Then: the Sunday-to-Saturday week around today's Wednesday, one request per publisher
         assertEquals(THIS_WEEK, vm.state.value.week)
-        assertEquals(listOf(THIS_WEEK), catalogRepository.requestedWeeks)
+        assertEquals(setOf(THIS_WEEK), catalogRepository.requestedWeeks.toSet())
+        assertEquals(FETCHED_PUBLISHERS.map { setOf(it) }.toSet(), catalogRepository.requestedPublishers.toSet())
+        assertEquals(FETCHED_PUBLISHERS.size, catalogRepository.requestedPublishers.size)
+    }
+
+    @Test
+    fun testCoversStreamInAsEachPublisherAnswers() = runTest {
+        // Given: Marvel is slow
+        val marvelGate = CompletableDeferred<Unit>()
+        catalogRepository.gatesByPublisher["Marvel"] = marvelGate
+
+        // When
+        val vm = viewModel(listOf(dcComic, marvelComic))
+
+        // Then: DC is already on screen while Marvel is still on its way
+        val partial = assertIs<Loadable.Ready<List<ComicBook>>>(vm.state.value.comicBooks)
+        assertEquals(listOf(dcComic), partial.value)
+        assertEquals(setOf("Marvel"), vm.state.value.loadingPublishers)
+
+        marvelGate.complete(Unit)
+        testScheduler.runCurrent()
+        val complete = assertIs<Loadable.Ready<List<ComicBook>>>(vm.state.value.comicBooks)
+        assertEquals(listOf(dcComic, marvelComic), complete.value)
+        assertTrue(vm.state.value.loadingPublishers.isEmpty())
+    }
+
+    @Test
+    fun testCheckedPublishersAreRequestedFirst() = runTest {
+        // Given / When
+        viewModel(listOf(dcComic))
+
+        // Then: the covers the user will see come before the unchecked publishers'
+        val unchecked = FETCHED_PUBLISHERS - DEFAULT_NEW_RELEASE_PUBLISHERS
+        val requested = catalogRepository.requestedPublishers.map { it.single() }
+        assertEquals(unchecked, requested.takeLast(unchecked.size).toSet())
+    }
+
+    @Test
+    fun testOnePublisherFailingKeepsTheRestAndOffersRetry() = runTest {
+        // Given: Marvel's request fails while the others load
+        catalogRepository.releasesErrorsByPublisher["Marvel"] = ApplicationError.Offline
+        val vm = viewModel(listOf(dcComic, marvelComic))
+
+        // Then: DC still shows, and Marvel is flagged for retry instead of failing the whole week
+        val ready = assertIs<Loadable.Ready<List<ComicBook>>>(vm.state.value.comicBooks)
+        assertEquals(listOf(dcComic), ready.value)
+        assertEquals(listOf("Marvel"), vm.state.value.failedPublishers)
+    }
+
+    @Test
+    fun testRetryRequestsOnlyFailedPublishers() = runTest {
+        // Given
+        catalogRepository.releasesErrorsByPublisher["Marvel"] = ApplicationError.Offline
+        val vm = viewModel(listOf(dcComic, marvelComic))
+        val requestsBeforeRetry = catalogRepository.requestedPublishers.size
+
+        // When: back online
+        catalogRepository.releasesErrorsByPublisher.clear()
+        vm.retryFailedPublishers()
+
+        // Then
+        assertEquals(listOf(setOf("Marvel")), catalogRepository.requestedPublishers.drop(requestsBeforeRetry))
+        val ready = assertIs<Loadable.Ready<List<ComicBook>>>(vm.state.value.comicBooks)
+        assertEquals(listOf(dcComic, marvelComic), ready.value)
+        assertTrue(vm.state.value.failedPublishers.isEmpty())
+    }
+
+    @Test
+    fun testTogglingBeforeAnythingArrivesKeepsLoading() = runTest {
+        // Given: the whole week is slow
+        catalogRepository.gatesByWeekStart[THIS_WEEK.start] = CompletableDeferred()
+        val vm = viewModel(listOf(dcComic))
+
+        // When
+        vm.togglePublisher("DC Comics")
+
+        // Then: no empty list flashes up before the first publisher answers
+        assertEquals(Loadable.Loading, vm.state.value.comicBooks)
     }
 
     @Test
@@ -257,6 +336,7 @@ class ComicBookReleaseWeekViewModelTest {
     fun testTogglePublisherFiltersWithoutRefetching() = runTest {
         // Given
         val vm = viewModel(listOf(dcComic, oniComic))
+        val requestsAfterLoad = catalogRepository.requestedWeeks.size
 
         // When
         vm.togglePublisher("Oni Press")
@@ -264,7 +344,7 @@ class ComicBookReleaseWeekViewModelTest {
 
         // Then
         assertEquals(
-            1,
+            requestsAfterLoad,
             catalogRepository.requestedWeeks.size,
             "Publisher toggles must filter the cached week client-side, not hit Metron's rate limit",
         )
@@ -280,7 +360,7 @@ class ComicBookReleaseWeekViewModelTest {
 
         // Then
         assertEquals(PREVIOUS_WEEK, vm.state.value.week)
-        assertEquals(listOf(THIS_WEEK, PREVIOUS_WEEK), catalogRepository.requestedWeeks)
+        assertEquals(listOf(THIS_WEEK, PREVIOUS_WEEK), catalogRepository.requestedWeeks.distinct())
     }
 
     @Test
@@ -294,7 +374,7 @@ class ComicBookReleaseWeekViewModelTest {
 
         // Then
         assertEquals(NEXT_WEEK, vm.state.value.week)
-        assertEquals(listOf(THIS_WEEK, NEXT_WEEK), catalogRepository.requestedWeeks)
+        assertEquals(listOf(THIS_WEEK, NEXT_WEEK), catalogRepository.requestedWeeks.distinct())
         val ready = assertIs<Loadable.Ready<List<ComicBook>>>(vm.state.value.comicBooks)
         assertEquals(listOf(dynamiteComic), ready.value)
     }
@@ -437,5 +517,8 @@ class ComicBookReleaseWeekViewModelTest {
 
         val E1 = ComicBookCollectionEntryId("e1")
         val E2 = ComicBookCollectionEntryId("e2")
+
+        /** The app's publishers plus Oni Press, which stands in for a fetched-but-unchecked publisher. */
+        val FETCHED_PUBLISHERS = NEW_RELEASE_PUBLISHERS + "Oni Press"
     }
 }
