@@ -52,7 +52,7 @@ import com.guturner.longbox.ui.components.RainbowStripe
 
 /**
  * "Story Arcs" (FEAT-33; Show All Comics menu only since FIX-74): the user's list of arcs, the same on every device. Tap an arc
- * to see its comics; add Metron's arcs or your own with the builder, and edit or remove them.
+ * to see its comics; add catalog arcs or your own with the builder, and edit or remove them.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,7 +97,7 @@ internal fun StoryArcsScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (state.rows.isEmpty() && !state.isLoading) {
                 CenteredMessage(
-                    "No arcs yet.\nTap + to add one of Metron's story arcs or events, or make your own and attach it to your comics.",
+                    "No arcs yet.\nTap + to add a story arc or event from the catalog, or make your own and attach it to your comics.",
                     Modifier.weight(1f),
                 )
             } else {

@@ -30,7 +30,7 @@ import com.guturner.longbox.presentation.tagging.views.StoryArcBuilderViewModel
 import com.guturner.longbox.ui.components.SearchTextField
 
 /**
- * "Add an arc", step by step like the pull list builder (FEAT-33): (1) search Metron's story arcs
+ * "Add an arc", step by step like the pull list builder (FEAT-33): (1) search the catalog's story arcs
  * and events, or choose to make your own, then (2) its fields and a colour. Also edits an arc.
  */
 @Composable
@@ -48,7 +48,7 @@ internal fun StoryArcBuilderDialog(
                 when {
                     editing -> "Edit arc"
                     state.step == StoryArcBuilderStep.CHOOSE -> "Add a story arc"
-                    state.source == StoryArcSource.CATALOG -> "Add Metron's arc"
+                    state.source == StoryArcSource.CATALOG -> "Add catalog arc"
                     else -> "Make your own arc"
                 },
             )
@@ -92,7 +92,7 @@ private fun ChooseStep(
     SearchTextField(
         value = state.query,
         onValueChange = viewModel::updateQuery,
-        placeholder = "Search Metron's arcs and events…",
+        placeholder = "Search story arcs and events…",
         modifier = Modifier.fillMaxWidth(),
     )
     // Until there's enough to search on, offer arcs the user's comics are already in.
@@ -145,7 +145,7 @@ private fun CatalogDetails(
 ) {
     Text(state.name, style = MaterialTheme.typography.titleMedium)
     when {
-        state.catalogArc == Loadable.Loading -> Hint("Loading from Metron…")
+        state.catalogArc == Loadable.Loading -> Hint("Loading…")
         state.catalogArc is Loadable.Failed -> Hint("Couldn't load its description; it can still be added.")
         state.description.isNotBlank() -> Text(state.description, style = MaterialTheme.typography.bodyMedium, maxLines = 6)
     }

@@ -8,23 +8,20 @@ import kotlin.test.assertTrue
 class ComicDetailOriginTest {
 
     @Test
-    fun testFromTheLibraryEveryActionShows() {
+    fun testFromTheLibraryCopiesAreManaged() {
         // Then
         assertTrue(ComicDetailOrigin.LIBRARY.managesCopies)
-        assertTrue(ComicDetailOrigin.LIBRARY.offersTrackSeries)
     }
 
     @Test
     fun testFromNewReleasesCopiesAreNotManaged() {
-        // Then: browsing the week's releases, but the series can still be tracked
+        // Then: browsing the week's releases
         assertFalse(ComicDetailOrigin.NEW_RELEASES.managesCopies)
-        assertTrue(ComicDetailOrigin.NEW_RELEASES.offersTrackSeries)
     }
 
     @Test
-    fun testFromThePullListNeitherShows() {
-        // Then: it's already on the pull list
+    fun testFromThePullListCopiesAreNotManaged() {
+        // Then
         assertFalse(ComicDetailOrigin.PULL_LIST.managesCopies)
-        assertFalse(ComicDetailOrigin.PULL_LIST.offersTrackSeries)
     }
 }

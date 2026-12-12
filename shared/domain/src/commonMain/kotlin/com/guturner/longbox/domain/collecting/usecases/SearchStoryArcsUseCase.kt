@@ -2,24 +2,24 @@ package com.guturner.longbox.domain.collecting.usecases
 
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.StoryArcCatalogRepository
-import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 
 /**
- * Searches the first story arc catalog `integrations.yml` lists (FEAT-45). If it fails, such as when ComicVine's
- * hourly budget is spent, the next one answers instead.
+ * Searches the story arc catalogs `integrations.yml` lists, in order (FEAT-45): the first that finds something
+ * answers. One that finds nothing or fails, such as when ComicVine's hourly budget is spent, passes to the next.
+ * When none finds anything, the answer is an empty list, or the last failure if every catalog failed.
  */
 class SearchStoryArcsUseCase(private val catalogs: List<StoryArcCatalogRepository>) {
     suspend operator fun invoke(query: String): Result<List<StoryArcRef>> {
-        // No catalog listed: story arcs are switched off, so there's nothing to find.
-        if (catalogs.isEmpty()) return Result.Success(emptyList())
-        var failure: Result.Failure = Result.Failure(ApplicationError.NotFound)
+        var failure: Result.Failure? = null
+        var answered = false
         for (catalog in catalogs) {
             when (val found = catalog.searchStoryArcs(query)) {
-                is Result.Success -> return found
+                is Result.Success -> if (found.value.isNotEmpty()) return found else answered = true
                 is Result.Failure -> failure = found
             }
         }
-        return failure
+        // No catalog listed means story arcs are switched off, so there's nothing to find.
+        return failure.takeUnless { answered } ?: Result.Success(emptyList())
     }
 }

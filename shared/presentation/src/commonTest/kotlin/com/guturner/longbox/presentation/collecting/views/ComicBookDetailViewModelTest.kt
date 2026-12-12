@@ -2,13 +2,20 @@ package com.guturner.longbox.presentation.collecting.views
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
+import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.IntegrationId
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.pulling.entities.PullListEntry
+import com.guturner.longbox.domain.pulling.entities.PullListTracking
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCatalogRepository
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
+import com.guturner.longbox.presentation.MockPullListRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
@@ -206,5 +213,139 @@ class ComicBookDetailViewModelTest {
         val E2 = ComicBookCollectionEntryId("e2")
         val E3 = ComicBookCollectionEntryId("e3")
         val E4 = ComicBookCollectionEntryId("e4")
+    }
+
+    private val pullList = MockPullListRepository()
+
+    private fun fullViewModel() = ComicBookDetailViewModel(
+        comicBookId = dcComicBook.id,
+        lookupComicBookInCatalogUseCase = LookupComicBookInCatalogUseCase(catalogRepository),
+        comicBookCollectionRepository = comicBookCollectionRepository,
+        pullListRepository = pullList,
+        lookupStoryArcInCatalogUseCase = LookupStoryArcInCatalogUseCase(catalogRepository),
+    )
+
+    /** pullListTracking is WhileSubscribed, like ownedCopies. */
+    private fun TestScope.subscribeToTracking(vm: ComicBookDetailViewModel) {
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.pullListTracking.collect {} }
+    }
+
+    @Test
+    fun testTracksTheSeriesThenTheIssue() = runTest {
+        // Given (FEAT-45)
+        val vm = fullViewModel()
+        subscribeToTracking(vm)
+
+        // When
+        vm.setSeriesTracked(true)
+        vm.setIssueTracked(true)
+
+        // Then
+        assertEquals(listOf(PullListTracking.seriesEntry(dcComicBook), PullListTracking.issueEntry(dcComicBook)), pullList.entries.value)
+        assertEquals(PullListTracking(tracksSeries = true, tracksIssue = true, alsoCoveredBy = null), vm.pullListTracking.value)
+    }
+
+    @Test
+    fun testUntracksTheSeries() = runTest {
+        // Given
+        pullList.entries.value = listOf(PullListTracking.seriesEntry(dcComicBook))
+        val vm = fullViewModel()
+        subscribeToTracking(vm)
+
+        // When
+        vm.setSeriesTracked(false)
+
+        // Then
+        assertEquals(emptyList(), pullList.entries.value)
+        assertEquals(PullListTracking(false, false, null), vm.pullListTracking.value)
+    }
+
+    @Test
+    fun testShowsWhatElseCoversTheIssue() = runTest {
+        // Given
+        val dc = PullListEntry.ByPublisher(dcComicBook.publisher.name)
+        pullList.entries.value = listOf(dc)
+
+        // When
+        val vm = fullViewModel()
+        subscribeToTracking(vm)
+
+        // Then
+        assertEquals(dc, vm.pullListTracking.value?.alsoCoveredBy)
+    }
+
+    @Test
+    fun testWithoutAPullListThereAreNoToggles() = runTest {
+        // Given
+        val vm = viewModel()
+        subscribeToTracking(vm)
+
+        // When: nothing happens rather than failing
+        vm.setSeriesTracked(true)
+
+        // Then
+        assertEquals(null, vm.pullListTracking.value)
+    }
+
+    @Test
+    fun testTogglesWaitForTheComic() = runTest {
+        // Given: the comic is still loading
+        val gate = CompletableDeferred<Unit>()
+        catalogRepository.lookupGate = gate
+        val vm = fullViewModel()
+
+        // When
+        vm.setIssueTracked(true)
+
+        // Then
+        assertEquals(emptyList(), pullList.entries.value)
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun testAnExpandedArcLoadsOnce() = runTest {
+        // Given
+        val arc = StoryArc(StoryArcId(61292, IntegrationId.COMICVINE), "DC K.O.", "A tournament.", null)
+        catalogRepository.storyArcs += arc
+        val vm = fullViewModel()
+
+        // When
+        vm.loadStoryArc(arc.id)
+        vm.loadStoryArc(arc.id)
+
+        // Then
+        assertEquals(Loadable.Ready(arc), vm.storyArcs.value[arc.id])
+        assertEquals(listOf(arc.id), catalogRepository.storyArcLookups)
+    }
+
+    @Test
+    fun testAFailedArcCanBeTriedAgain() = runTest {
+        // Given
+        val id = StoryArcId(7)
+        val vm = fullViewModel()
+        catalogRepository.lookupError = ApplicationError.Offline
+
+        // When
+        vm.loadStoryArc(id)
+        val failed = vm.storyArcs.value[id]
+        catalogRepository.lookupError = null
+        catalogRepository.storyArcs += StoryArc(id, "The Zoo", null, null)
+        vm.loadStoryArc(id)
+
+        // Then
+        assertIs<Loadable.Failed>(failed)
+        assertEquals("The Zoo", assertIs<Loadable.Ready<StoryArc>>(vm.storyArcs.value[id]).value.name)
+    }
+
+    @Test
+    fun testWithoutALookupArcsStayNamesOnly() = runTest {
+        // Given
+        val vm = viewModel()
+
+        // When
+        vm.loadStoryArc(StoryArcId(7))
+
+        // Then
+        assertEquals(emptyMap(), vm.storyArcs.value)
     }
 }

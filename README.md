@@ -30,9 +30,9 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | 📚 | **Collect** | Easy to see comic book cover grids grouped by series. Filter, sort, and multi-select to move or remove in bulk. |
 | 🔍 | **Search** | Filter your collection in any view. `writer CONTAINS king`, `year >= 2020`, or plain words, with autocomplete. |
 | 🆕 | **New Releases** | This week's covers, streamed in publisher by publisher. |
-| 📋 | **Pull List** | Follow publishers and series. Long-press an issue → **Find on eBay**, preferred sellers first. |
+| 📋 | **Pull List** | Follow publishers, series or single issues. Long-press an issue → **Find on eBay**, preferred sellers first. |
 | 💲 | **Price Check** | Pick printing, cover, grade, raw or slabbed → live eBay listings plus recent sales. |
-| 📖 | **Summaries** | Issue summaries from ComicVine, falling back to Metron's. |
+| 📖 | **Comic pages** | Covers, release dates, and folding sections for the summary (from ComicVine, falling back to Metron), story arcs, credits, your copies, and pull list switches. |
 | 🌈 | **Story arcs** | ComicVine's or Metron's arcs and events, or your own, shown on covers in colour. |
 | 🔌 | **Integrations** | Turn Metron, ComicVine and eBay on or off, or swap who does what, in one [`integrations.yml`](docs/INTEGRATIONS.md). |
  

@@ -249,8 +249,10 @@ class CachedComicVineCatalogTest {
         val first = catalog.searchStoryArcs("Owls")
         val second = catalog.searchStoryArcs(" owls ")
 
-        // Then: by name (ComicVine's quote mark sorts first), nameless results dropped, one request
-        assertEquals(Result.Success(listOf(dcKo, StoryArcRef(StoryArcId(55766, IntegrationId.COMICVINE), "Court of Owls"))), first)
+        // Then: by name, nameless results dropped, one request
+        val courtOfOwls = StoryArcRef(StoryArcId(56683, IntegrationId.COMICVINE), "\"Batman\" A Court of Owls")
+        val nightOfTheOwls = StoryArcRef(StoryArcId(56675, IntegrationId.COMICVINE), "\"Batman\" The Night of the Owls")
+        assertEquals(Result.Success(listOf(courtOfOwls, nightOfTheOwls)), first)
         assertEquals(first, second)
         assertEquals(1, paths.size)
     }

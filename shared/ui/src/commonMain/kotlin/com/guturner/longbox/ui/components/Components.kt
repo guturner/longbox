@@ -156,3 +156,14 @@ fun MetronAttribution(modifier: Modifier = Modifier) {
         modifier = modifier,
     )
 }
+
+/** Where summaries and story arcs can come from, on the pages that show them (FEAT-45). */
+@Composable
+fun ComicVineAttribution(modifier: Modifier = Modifier) {
+    Text(
+        "Summaries and story arcs may come from Comic Vine (comicvine.gamespot.com)",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        modifier = modifier,
+    )
+}

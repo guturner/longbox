@@ -17,10 +17,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
 import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
+import com.guturner.longbox.ui.components.ComicVineAttribution
 import com.guturner.longbox.ui.components.MetronAttribution
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,7 +54,8 @@ fun StoryArcScreen(
                 Text(a.value.name, style = MaterialTheme.typography.headlineSmall)
                 Text(a.value.description ?: "No description yet.", style = MaterialTheme.typography.bodyMedium)
                 Button(onClick = onShowInLibrary) { Text("Show my issues in this event") }
-                MetronAttribution()
+                // Credit the catalog the arc came from (FEAT-45).
+                if (a.value.id.source == IntegrationId.COMICVINE) ComicVineAttribution() else MetronAttribution()
             }
         }
     }

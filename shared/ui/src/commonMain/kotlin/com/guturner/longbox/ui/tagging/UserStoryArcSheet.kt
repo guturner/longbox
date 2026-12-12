@@ -64,7 +64,7 @@ internal fun UserStoryArcSheet(
             Spacer(Modifier.height(8.dp))
             if (choices.isEmpty()) {
                 Text(
-                    "Your arcs list is empty. Add one of Metron's arcs, or make your own below.",
+                    "Your arcs list is empty. Add one from the catalog, or make your own below.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

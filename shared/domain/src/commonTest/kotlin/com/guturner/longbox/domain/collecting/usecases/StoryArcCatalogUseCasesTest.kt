@@ -66,6 +66,25 @@ class StoryArcCatalogUseCasesTest {
     }
 
     @Test
+    fun testSearchFallsBackWhenTheFirstFindsNothing() = runTest {
+        // Given: ComicVine has no arc by that name, Metron does
+        metron.arcs += owlsMetron
+
+        // When / Then
+        assertEquals(Result.Success(listOf(StoryArcRef(owlsMetron.id, "Court of Owls"))), SearchStoryArcsUseCase(listOf(comicVine, metron))("owls"))
+        assertEquals(listOf("owls"), comicVine.searches)
+    }
+
+    @Test
+    fun testNothingAnywhereIsNothing() = runTest {
+        // Given: one finds nothing, the other fails
+        metron.failure = ApplicationError.Offline
+
+        // When / Then: an empty answer beats a failure
+        assertEquals(Result.Success(emptyList()), SearchStoryArcsUseCase(listOf(comicVine, metron))("owls"))
+    }
+
+    @Test
     fun testSearchFailsWhenEveryCatalogDoes() = runTest {
         // Given
         comicVine.failure = ApplicationError.RateLimited(3_600)

@@ -265,19 +265,21 @@ class ComicVineClientTest {
         answer = { json(ComicVineSamples.SEARCH) }
 
         // When
-        val found = assertIs<Result.Success<List<ComicVineRef>>>(client().searchStoryArcs("  owls <script> "))
+        val found = assertIs<Result.Success<List<ComicVineRef>>>(client().searchStoryArcs("  owls <script>: night, "))
 
-        // Then: only plain characters are sent
+        // Then: the story arc list, filtered by name, with only plain characters and no filter separators
         assertEquals(3, found.value.size)
         val request = requests.single()
-        assertEquals("/api/search/", request.url.encodedPath)
-        assertEquals("owls script", request.url.parameters["query"])
-        assertEquals("story_arc", request.url.parameters["resources"])
+        assertEquals("/api/story_arcs/", request.url.encodedPath)
+        assertEquals("name:owls script night", request.url.parameters["filter"])
+        assertEquals("id,name", request.url.parameters["field_list"])
+        assertEquals(null, request.url.parameters["query"])
     }
 
     @Test
     fun testASearchOfNothingAsksNothing() = runTest {
         assertEquals(Result.Success(emptyList()), client().searchStoryArcs("<<>>"))
+        assertEquals(Result.Success(emptyList()), client().searchStoryArcs(" :, "))
         assertTrue(requests.isEmpty())
     }
 

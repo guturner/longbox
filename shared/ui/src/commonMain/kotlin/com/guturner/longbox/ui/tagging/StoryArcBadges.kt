@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,16 +84,6 @@ internal fun ArcDot(
     size: Dp,
 ) {
     Box(Modifier.size(size).clip(CircleShape).background(storyArcColor(color)))
-}
-
-/** An arc on the detail screen, with its colour. */
-@Composable
-internal fun StoryArcChip(
-    name: String,
-    color: UserStoryArcColor?,
-    onClick: () -> Unit,
-) {
-    AssistChip(onClick = onClick, label = { Text(name) }, leadingIcon = { ArcDot(color, 10.dp) })
 }
 
 /** Picks an arc's colour, or none. */

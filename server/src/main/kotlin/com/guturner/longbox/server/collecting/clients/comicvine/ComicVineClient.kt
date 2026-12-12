@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Rate-limited client for https://comicvine.gamespot.com/api/ (FEAT-45). ComicVine is free for non-commercial
  * use at 200 requests per resource per hour, and blocks clients that send bursts, so:
- *  - Each resource (issue, story_arc, search) has its own hourly budget, [ComicVineLimits.requestsPerHour]. When
+ *  - Each resource (issue, story_arc, story_arcs) has its own hourly budget, [ComicVineLimits.requestsPerHour]. When
  *    it's spent, or ComicVine says to slow down, requests to it fail at once with RateLimited instead of waiting,
  *    and Longbox falls back to Metron.
  *  - All requests share one pace of one every 1.5 seconds.
@@ -58,12 +58,16 @@ class ComicVineClient(
     suspend fun storyArc(id: Long): Result<ComicVineStoryArc?> =
         get(STORY_ARC, "story_arc/4045-$id/", STORY_ARC_FIELDS, emptyMap(), ComicVineStoryArc.serializer())
 
-    /** Story arcs whose name matches [query]. Only plain characters are sent, so a search never trips the firewall. */
+    /**
+     * Story arcs whose name contains [query], from the story arc list. (ComicVine's `search` endpoint returns no
+     * results at all when asked for only some fields.) Only plain characters are sent, so a search never trips the
+     * firewall, and never the commas or colons that separate the list's filters.
+     */
     suspend fun searchStoryArcs(query: String): Result<List<ComicVineRef>> {
-        val cleaned = cleanQuery(query)
+        val cleaned = cleanQuery(query).replace(FILTER_SEPARATORS, " ").replace(Regex("\\s+"), " ").trim()
         if (cleaned.isEmpty()) return Result.Success(emptyList())
-        val params = mapOf("resources" to "story_arc", "query" to cleaned, "limit" to SEARCH_LIMIT.toString())
-        return when (val found = get(SEARCH, "search/", "id,name", params, ListSerializer(ComicVineRef.serializer()))) {
+        val params = mapOf("filter" to "name:$cleaned", "limit" to SEARCH_LIMIT.toString())
+        return when (val found = get(STORY_ARCS, "story_arcs/", "id,name", params, ListSerializer(ComicVineRef.serializer()))) {
             is Result.Failure -> found
             is Result.Success -> Result.Success(found.value.orEmpty())
         }
@@ -143,8 +147,9 @@ class ComicVineClient(
         private const val BASE = "https://$HOST/api/"
         private const val ISSUE = "issue"
         private const val STORY_ARC = "story_arc"
-        private const val SEARCH = "search"
-        private val RESOURCES = listOf(ISSUE, STORY_ARC, SEARCH)
+        private const val STORY_ARCS = "story_arcs"
+        private val RESOURCES = listOf(ISSUE, STORY_ARC, STORY_ARCS)
+        private val FILTER_SEPARATORS = Regex("[,:]")
         private const val ISSUE_FIELDS = "id,name,issue_number,deck,description,story_arc_credits,site_detail_url"
         private const val STORY_ARC_FIELDS = "id,name,deck,description,image,site_detail_url"
         private const val SEARCH_LIMIT = 20
@@ -184,7 +189,7 @@ class ComicVineClient(
 
 /** How much of ComicVine's 200 requests per resource per hour Longbox spends, from `integrations.yml`. */
 data class ComicVineLimits(
-    /** For each of issue, story_arc and search lookups. */
+    /** For each of issue, story arc and story arc search lookups. */
     val requestsPerHour: Int = 180,
     /** The share of the issue budget the background refresh may use, leaving the rest for pages being viewed. */
     val backgroundRequestsPerHour: Int = 120,

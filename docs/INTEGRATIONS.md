@@ -48,8 +48,8 @@ Moving arcs back from ComicVine to Metron isn't automatic: those arcs keep their
 
 ## ComicVine
 
-The API is free for **non-commercial use** at **200 requests per resource per hour** (issues, story arcs and
-search each count separately). It also blocks clients that send bursts. Longbox:
+The API is free for **non-commercial use** at **200 requests per resource per hour** (issue lookups, arc lookups and
+arc searches each count separately). It also blocks clients that send bursts. Longbox:
 
 - **Paces every request** at one every 1.5 seconds, and keeps each resource under `requestsPerHour`.
 - **Never makes a page wait for ComicVine's budget.** When it's spent, or ComicVine says to slow down, that
