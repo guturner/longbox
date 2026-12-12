@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.tagging.services
 
 import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
@@ -205,5 +206,39 @@ class UserStoryArcServiceTest {
 
         // Then
         assertEquals(id.toString(), arc.id.value)
+    }
+
+    @Test
+    fun testAnAliasIsSavedTrimmedAndChecked() = runTest {
+        // When (FEAT-46)
+        val arc = created(knightfall.copy(alias = "  Bane Saga "))
+
+        // Then
+        assertEquals("Bane Saga", arc.alias)
+        assertEquals("Knightfall", arc.name)
+        assertEquals(invalid("Aliases are up to 100 characters."), service.update(owner, arc.id.value, knightfall.copy(alias = "a".repeat(101))))
+    }
+
+    @Test
+    fun testTheComicsCatalogArcsGoOnTheList() = runTest {
+        // Given
+        val zeroYear = StoryArcRef(StoryArcId(7), "Zero Year")
+
+        // When
+        service.addCatalogArcs(owner, listOf(zeroYear))
+        service.addCatalogArcs(owner, emptyList())
+
+        // Then: an empty list isn't sent at all
+        assertEquals(listOf("Zero Year"), store.list(owner).map { it.name })
+        assertEquals(1, store.addedCatalogArcs.size)
+    }
+
+    @Test
+    fun testAddingTheComicsArcsNeverFails() = runTest {
+        // Given
+        store.failure = IllegalStateException("database down")
+
+        // When / Then: only logged
+        service.addCatalogArcs(owner, listOf(StoryArcRef(StoryArcId(7), "Zero Year")))
     }
 }

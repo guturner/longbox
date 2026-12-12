@@ -8,9 +8,12 @@ import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.crediting.constants.ComicBookCreatorRole
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorCredit
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorRef
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.presentation.Fixtures
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -219,5 +222,20 @@ class CollectionSearchTest {
         // Then
         assertEquals("PUBLISHER IS DC Comics AND ARC CONTAINS ", query)
         assertEquals(listOf(batman30), hits(query + "bane"))
+    }
+
+    @Test
+    fun testArcsCanBeSearchedByTheUsersAliasForThem() {
+        // Given: the user calls City of Bane "Bane Saga" (FEAT-46)
+        val aliases = StoryArcAliases.of(listOf(UserStoryArc(UserStoryArcId("cob"), "City of Bane", catalogId = StoryArcId(1), alias = "Bane Saga")))
+        val query = CollectionSearch.parse("arc is \"bane saga\"")
+
+        // When / Then: by alias, by its own name still, and in plain words
+        assertEquals(listOf(batman30), all.filter { CollectionSearch.matches(it, query, aliases) })
+        assertEquals(emptyList(), all.filter { CollectionSearch.matches(it, query) })
+        assertEquals(listOf(batman30), all.filter { CollectionSearch.matches(it, CollectionSearch.parse("arc is \"City of Bane\""), aliases) })
+        assertEquals(listOf(batman30), all.filter { CollectionSearch.matches(it, CollectionSearch.parse("saga batman"), aliases) })
+        assertEquals(1, CollectionSearch.search(all, query, aliases)?.matchCount)
+        assertTrue("Bane Saga" in CollectionSearch.suggest("arc is ba", all, aliases).map { it.label })
     }
 }

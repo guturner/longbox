@@ -37,8 +37,11 @@ class MockComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> 
     val entries = MutableStateFlow(initial)
     val scanned = mutableListOf<ComicBookBarcode>()
 
+    /** What fetching the collection again answers. */
+    var refreshResult: Result<Unit> = Result.Success(Unit)
+
     override fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>> = entries
-    override suspend fun refreshComicBookCollection(): Result<Unit> = Result.Success(Unit)
+    override suspend fun refreshComicBookCollection(): Result<Unit> = refreshResult
 
     override suspend fun queueComicBookScan(
         barcode: ComicBookBarcode,
@@ -124,11 +127,17 @@ class MockUserStoryArcRepository(initial: List<UserStoryArc> = emptyList()) : Us
     /** Detaching these comics fails, as when the server can't be reached. */
     var failingDetaches = emptySet<ComicBookCollectionEntryId>()
 
+    /** How many times the list was fetched again. */
+    var refreshes = 0
+
     override fun observeArcs(): Flow<List<UserStoryArc>> = arcs
-    override suspend fun refreshArcs(): Result<Unit> = Result.Success(Unit)
+    override suspend fun refreshArcs(): Result<Unit> {
+        refreshes++
+        return Result.Success(Unit)
+    }
     override suspend fun createArc(draft: UserStoryArcDraft): Result<UserStoryArc> {
         created += draft
-        val arc = UserStoryArc(UserStoryArcId("arc-${created.size}"), draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId)
+        val arc = UserStoryArc(UserStoryArcId("arc-${created.size}"), draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId, draft.alias)
         arcs.value += arc
         return Result.Success(arc)
     }

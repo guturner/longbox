@@ -9,11 +9,12 @@ data class ComicBookCollectionSortSpec(val levels: List<ComicBookCollectionSortL
     /** At most [MAX_LEVELS] levels, each on a different field. */
     val isValid: Boolean get() = levels.size <= MAX_LEVELS && levels.distinctBy { it.field }.size == levels.size
 
-    fun comparator(): Comparator<ComicBookCollectionEntry>? {
+    /** The order of the levels, with [aliases] for sorting by arc alias (FEAT-46); null when there are none. */
+    fun comparator(aliases: StoryArcAliases = StoryArcAliases.NONE): Comparator<ComicBookCollectionEntry>? {
         if (levels.isEmpty()) return null
         var comp: Comparator<ComicBookCollectionEntry>? = null
         for (level in levels) {
-            val c = level.field.entryComparator(level.ascending)
+            val c = level.field.entryComparator(level.ascending, aliases)
             comp = if (comp == null) c else comp.then(c)
         }
         return comp
@@ -43,12 +44,16 @@ private fun <T : Comparable<T>> nullsLastComparator(
     }
 }
 
-private fun ComicBookCollectionSortField.entryComparator(ascending: Boolean): Comparator<ComicBookCollectionEntry> = when (this) {
+private fun ComicBookCollectionSortField.entryComparator(
+    ascending: Boolean,
+    aliases: StoryArcAliases,
+): Comparator<ComicBookCollectionEntry> = when (this) {
     ComicBookCollectionSortField.TITLE -> nullsLastComparator(ascending) { it.comicBook?.series?.sortName?.lowercase() }
     ComicBookCollectionSortField.ISSUE_NUMBER -> nullsLastComparator(ascending) { it.comicBook?.issueNumber }
     ComicBookCollectionSortField.WRITER -> nullsLastComparator(ascending) { it.comicBook?.writers?.firstOrNull()?.name?.lowercase() }
     ComicBookCollectionSortField.ARTIST -> nullsLastComparator(ascending) { it.comicBook?.artists?.firstOrNull()?.name?.lowercase() }
     ComicBookCollectionSortField.EVENT -> nullsLastComparator(ascending) { it.comicBook?.storyArcs?.firstOrNull()?.name?.lowercase() }
+    ComicBookCollectionSortField.EVENT_ALIAS -> nullsLastComparator(ascending) { aliases.sortNameOf(it)?.lowercase() }
     ComicBookCollectionSortField.PUBLISHER -> nullsLastComparator(ascending) { it.comicBook?.publisher?.name?.lowercase() }
     ComicBookCollectionSortField.COVER -> nullsLastComparator(ascending) { it.comicBook?.coverA?.name?.lowercase() }
     ComicBookCollectionSortField.RELEASE_DATE -> nullsLastComparator(ascending) { it.comicBook?.storeDate }

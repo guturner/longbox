@@ -111,7 +111,7 @@ class UserStoryArcsViewModel(
             when (val result = userStoryArcRepository.deleteArc(arc.id)) {
                 is Result.Success -> {
                     refreshComicBookCollectionUseCase()
-                    transient.update { it.copy(message = UiMessage("Removed ${arc.name} from your arcs.", isError = false)) }
+                    transient.update { it.copy(message = UiMessage("Removed ${arc.displayName} from your arcs.", isError = false)) }
                 }
 
                 is Result.Failure -> transient.update { it.copy(message = result.error.toUiMessage()) }

@@ -69,5 +69,32 @@ class UserStoryArcTest {
         // Then
         assertEquals(UserStoryArcRef(UserStoryArcId("a1"), "Knightfall", UserStoryArcColor.RED, StoryArcId(42)), arc.ref)
         assertEquals(UserStoryArcDraft("Knightfall", "Bane breaks the Bat.", null, UserStoryArcColor.RED, StoryArcId(42)), arc.draft)
+        assertEquals("Knightfall", arc.displayName)
+    }
+
+    @Test
+    fun testAnAliasIsTheNameTheUserGoesBy() {
+        // Given
+        val arc = UserStoryArc(UserStoryArcId("a1"), "Knightfall", catalogId = StoryArcId(42), alias = "Bane Saga")
+
+        // Then: the arc keeps the catalog's name, and its draft carries the alias to edit
+        assertEquals("Bane Saga", arc.displayName)
+        assertEquals("Knightfall", arc.name)
+        assertEquals("Bane Saga", arc.draft.alias)
+    }
+
+    @Test
+    fun testTrimmedDropsABlankAliasOrOneSameAsTheName() {
+        // Then
+        assertEquals("Bane Saga", UserStoryArcDraft("Knightfall", alias = "  Bane Saga ").trimmed().alias)
+        assertNull(UserStoryArcDraft("Knightfall", alias = "   ").trimmed().alias)
+        assertNull(UserStoryArcDraft(" Knightfall", alias = "Knightfall ").trimmed().alias)
+    }
+
+    @Test
+    fun testAliasesHaveTheNamesLimit() {
+        // Then
+        assertNull(UserStoryArcDraft("Knightfall", alias = "a".repeat(100)).problem)
+        assertEquals("Aliases are up to 100 characters.", UserStoryArcDraft("Knightfall", alias = "a".repeat(101)).problem)
     }
 }

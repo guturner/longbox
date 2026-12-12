@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.tagging.persistence
 
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
@@ -15,7 +16,10 @@ import java.sql.Connection
 import java.sql.ResultSet
 import java.util.UUID
 
-/** The account's list of story arcs, and which comics each is attached to (FEAT-33). */
+/**
+ * The account's list of story arcs, and which comics each is attached to (FEAT-33). Catalog arcs taken off the list
+ * are remembered, so the comics' own arcs don't put them back (FEAT-46).
+ */
 interface UserStoryArcStore {
     /** The user's arcs, by name. */
     suspend fun list(userId: UUID): List<UserStoryArc>
@@ -30,7 +34,7 @@ interface UserStoryArcStore {
         draft: UserStoryArcDraft,
     ): SaveArcResult
 
-    /** False when the arc isn't the user's. */
+    /** False when the arc isn't the user's. A catalog arc is remembered as taken off, so [addCatalogArcs] skips it. */
     suspend fun delete(
         userId: UUID,
         arcId: UUID,
@@ -49,6 +53,15 @@ interface UserStoryArcStore {
         arcId: UUID,
         entryId: UUID,
     ): Boolean
+
+    /**
+     * Puts the catalog [arcs] on the user's list that aren't on it already, under the catalog's name and with no colour
+     * or alias (FEAT-46). Arcs the user took off the list stay off. Answers how many it added.
+     */
+    suspend fun addCatalogArcs(
+        userId: UUID,
+        arcs: Collection<StoryArcRef>,
+    ): Int
 
     /** Every saved catalog arc, on anyone's list, from a catalog other than [source] (FEAT-45). */
     suspend fun catalogArcsOutside(source: IntegrationId): List<SavedCatalogArc>
@@ -82,7 +95,10 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
 
     override suspend fun list(userId: UUID): List<UserStoryArc> = db.transaction {
         prepare(
-            "select id, name, description, image_url, color, catalog_id, catalog_source from user_story_arc where user_id = ? order by lower(name), created_at",
+            """
+            select id, name, description, image_url, color, catalog_id, catalog_source, alias
+            from user_story_arc where user_id = ? order by lower(name), created_at
+            """.trimIndent(),
             userId,
         ).queryList(::asUserStoryArc)
     }
@@ -96,8 +112,8 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
         // with the same name, into no row at all rather than an error.
         val inserted = prepare(
             """
-            insert into user_story_arc (id, user_id, name, description, image_url, color, catalog_id, catalog_source)
-            values (?, ?, ?, ?, ?, ?, ?, ?)
+            insert into user_story_arc (id, user_id, name, description, image_url, color, catalog_id, catalog_source, alias)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?)
             on conflict do nothing
             """.trimIndent(),
             arcId,
@@ -108,8 +124,12 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
             draft.color?.name,
             draft.catalogId?.value,
             catalogSource(draft),
+            draft.alias,
         ).update()
-        if (inserted == 0) SaveArcResult.Clash else SaveArcResult.Saved(asUserStoryArc(arcId, draft))
+        if (inserted == 0) return@transaction SaveArcResult.Clash
+        // Saved again by hand: the comics may put it back on the list from now on.
+        draft.catalogId?.let { undismiss(userId, it) }
+        SaveArcResult.Saved(asUserStoryArc(arcId, draft))
     }
 
     override suspend fun update(
@@ -121,13 +141,17 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
         if (!isUsers) return@transaction SaveArcResult.NotFound
         if (clashes(userId, arcId, draft)) return@transaction SaveArcResult.Clash
         prepare(
-            "update user_story_arc set name = ?, description = ?, image_url = ?, color = ?, catalog_id = ?, catalog_source = ? where id = ? and user_id = ?",
+            """
+            update user_story_arc set name = ?, description = ?, image_url = ?, color = ?, catalog_id = ?, catalog_source = ?, alias = ?
+            where id = ? and user_id = ?
+            """.trimIndent(),
             draft.name,
             draft.description,
             draft.imageUrl,
             draft.color?.name,
             draft.catalogId?.value,
             catalogSource(draft),
+            draft.alias,
             arcId,
             userId,
         ).update()
@@ -159,7 +183,46 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
         userId: UUID,
         arcId: UUID,
     ): Boolean = db.transaction {
-        prepare("delete from user_story_arc where id = ? and user_id = ?", arcId, userId).update() == 1
+        val deleted = prepare("delete from user_story_arc where id = ? and user_id = ? returning catalog_id, catalog_source", arcId, userId)
+            .queryList { rs -> rs.getLong("catalog_id").takeUnless { rs.wasNull() }?.let { StoryArcId.of(it, rs.getString("catalog_source")) } }
+        deleted.firstOrNull()?.let { catalogId ->
+            prepare(
+                "insert into dismissed_story_arc (user_id, catalog_source, catalog_id) values (?, ?, ?) on conflict do nothing",
+                userId,
+                catalogId.source.value,
+                catalogId.value,
+            ).update()
+        }
+        deleted.isNotEmpty()
+    }
+
+    override suspend fun addCatalogArcs(
+        userId: UUID,
+        arcs: Collection<StoryArcRef>,
+    ): Int {
+        val unique = arcs.distinctBy { it.id }
+        if (unique.isEmpty()) return 0
+        return db.transaction {
+            // The unique index on (user_id, catalog_source, catalog_id) skips arcs already on the list.
+            prepare(
+                """
+                insert into user_story_arc (id, user_id, name, catalog_id, catalog_source)
+                select a.id, ?, a.name, a.catalog_id, a.catalog_source
+                from unnest(?, ?, ?, ?) as a(id, name, catalog_id, catalog_source)
+                where not exists (
+                    select 1 from dismissed_story_arc d
+                    where d.user_id = ? and d.catalog_source = a.catalog_source and d.catalog_id = a.catalog_id
+                )
+                on conflict do nothing
+                """.trimIndent(),
+                userId,
+                createArrayOf("uuid", unique.map { UUID.randomUUID() }.toTypedArray()),
+                createArrayOf("text", unique.map { it.name }.toTypedArray()),
+                createArrayOf("int8", unique.map { it.id.value }.toTypedArray()),
+                createArrayOf("text", unique.map { it.id.source.value }.toTypedArray()),
+                userId,
+            ).update()
+        }
     }
 
     override suspend fun attach(
@@ -220,6 +283,16 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
         ).update() == 1
     }
 
+    private fun Connection.undismiss(
+        userId: UUID,
+        catalogId: StoryArcId,
+    ) = prepare(
+        "delete from dismissed_story_arc where user_id = ? and catalog_source = ? and catalog_id = ?",
+        userId,
+        catalogId.source.value,
+        catalogId.value,
+    ).update()
+
     /** Arcs of the user's own have no catalog; the column still needs a value, and it's never read for them. */
     private fun catalogSource(draft: UserStoryArcDraft): String = (draft.catalogId?.source ?: IntegrationId.METRON).value
 
@@ -235,12 +308,13 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
         imageUrl = rs.getString("image_url"),
         color = asColor(rs.getString("color")),
         catalogId = rs.getLong("catalog_id").takeUnless { rs.wasNull() }?.let { StoryArcId.of(it, rs.getString("catalog_source")) },
+        alias = rs.getString("alias"),
     )
 
     private fun asUserStoryArc(
         arcId: UUID,
         draft: UserStoryArcDraft,
-    ) = UserStoryArc(UserStoryArcId(arcId.toString()), draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId)
+    ) = UserStoryArc(UserStoryArcId(arcId.toString()), draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId, draft.alias)
 }
 
 /** The colour saved in a user_story_arc or entry row; null for none. */

@@ -445,7 +445,15 @@ class MockUserStoryArcRepository : UserStoryArcRepository {
     }
     override suspend fun createArc(draft: UserStoryArcDraft): Result<UserStoryArc> {
         error?.let { return Result.Failure(it) }
-        val arc = UserStoryArc(UserStoryArcId("arc-${arcs.value.size + 1}"), draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId)
+        val arc = UserStoryArc(
+            UserStoryArcId("arc-${arcs.value.size + 1}"),
+            draft.name,
+            draft.description,
+            draft.imageUrl,
+            draft.color,
+            draft.catalogId,
+            draft.alias,
+        )
         arcs.update { (it + arc).sortedBy { a -> a.name.lowercase() } }
         return Result.Success(arc)
     }
@@ -454,7 +462,7 @@ class MockUserStoryArcRepository : UserStoryArcRepository {
         draft: UserStoryArcDraft,
     ): Result<UserStoryArc> {
         error?.let { return Result.Failure(it) }
-        val arc = UserStoryArc(id, draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId)
+        val arc = UserStoryArc(id, draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId, draft.alias)
         arcs.update { list -> list.map { if (it.id == id) arc else it } }
         return Result.Success(arc)
     }

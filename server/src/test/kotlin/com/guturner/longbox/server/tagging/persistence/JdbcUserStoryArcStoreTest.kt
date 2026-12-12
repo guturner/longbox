@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.tagging.persistence
 
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
@@ -318,5 +319,86 @@ class JdbcUserStoryArcStoreTest {
 
         // Then
         assertEquals(StoryArcId(61292, IntegrationId.COMICVINE), attached.catalogId)
+    }
+
+    @Test
+    fun testAnAliasIsSavedChangedAndListed() = runTest {
+        // Given (FEAT-46)
+        val arc = saved(knightfall.copy(alias = "Bane Saga"))
+
+        // When
+        store.update(owner, arc.uuid, knightfall.copy(alias = "The Fall"))
+
+        // Then: the arc keeps the catalog's name
+        val listed = store.list(owner).single()
+        assertEquals("Knightfall", listed.name)
+        assertEquals("The Fall", listed.alias)
+
+        // When: cleared
+        store.update(owner, arc.uuid, knightfall)
+
+        // Then
+        assertEquals(null, store.list(owner).single().alias)
+    }
+
+    @Test
+    fun testTheComicsCatalogArcsGoOnTheListOnce() = runTest {
+        // Given: Knightfall is already saved, with a colour (FEAT-46)
+        saved(knightfall)
+        val zeroYear = StoryArcRef(StoryArcId(7), "Zero Year")
+        val dcKo = StoryArcRef(StoryArcId(42, IntegrationId.COMICVINE), "DC K.O.")
+
+        // When
+        val added = store.addCatalogArcs(owner, listOf(StoryArcRef(StoryArcId(42), "Knightfall"), zeroYear, zeroYear, dcKo))
+        val again = store.addCatalogArcs(owner, listOf(zeroYear))
+
+        // Then: Knightfall left as it was, and nothing on the stranger's list
+        assertEquals(2, added)
+        assertEquals(0, again)
+        val list = store.list(owner)
+        assertEquals(listOf("DC K.O.", "Knightfall", "Zero Year"), list.map { it.name })
+        assertEquals(UserStoryArcColor.RED, list.single { it.name == "Knightfall" }.color)
+        assertEquals(UserStoryArc(list.single { it.name == "Zero Year" }.id, "Zero Year", catalogId = StoryArcId(7)), list.single { it.name == "Zero Year" })
+        assertEquals(dcKo.id, list.single { it.name == "DC K.O." }.catalogId)
+        assertTrue(store.list(stranger).isEmpty())
+        assertEquals(0, store.addCatalogArcs(owner, emptyList()))
+    }
+
+    @Test
+    fun testACatalogArcTakenOffTheListStaysOffUntilSavedAgain() = runTest {
+        // Given
+        val arc = saved(knightfall)
+        val knightfallRef = StoryArcRef(StoryArcId(42), "Knightfall")
+
+        // When
+        store.delete(owner, arc.uuid)
+
+        // Then: the comics don't put it back, for this user only
+        assertEquals(0, store.addCatalogArcs(owner, listOf(knightfallRef)))
+        assertTrue(store.list(owner).isEmpty())
+        assertEquals(1, store.addCatalogArcs(stranger, listOf(knightfallRef)))
+
+        // When: saved again by hand, then taken off the list again
+        val again = saved(knightfall)
+        store.delete(owner, again.uuid)
+        saved(knightfall)
+        store.delete(owner, store.list(owner).single().uuid)
+
+        // Then: still off, however many times it went
+        assertEquals(0, store.addCatalogArcs(owner, listOf(knightfallRef)))
+        assertTrue(store.list(owner).isEmpty())
+    }
+
+    @Test
+    fun testTakingOffAnArcOfYourOwnRemembersNothing() = runTest {
+        // Given
+        val mine = saved(readingOrder)
+
+        // When
+        assertTrue(store.delete(owner, mine.uuid))
+
+        // Then
+        assertFalse(store.delete(owner, mine.uuid))
+        assertEquals(1, store.addCatalogArcs(owner, listOf(StoryArcRef(StoryArcId(42), "Knightfall"))))
     }
 }

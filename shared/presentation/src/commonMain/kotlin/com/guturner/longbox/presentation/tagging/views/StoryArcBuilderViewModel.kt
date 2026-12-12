@@ -7,6 +7,7 @@ import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearc
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
@@ -30,7 +31,8 @@ import kotlinx.coroutines.launch
 /**
  * Drives the "add an arc" builder (FEAT-33), like the pull list builder: search Metron's story arcs
  * and events and save one to the list, or make one of your own with the same fields. Each arc can
- * have a colour for its badge. The same builder edits an arc already on the list.
+ * have a colour for its badge and an alias to sort and search by (FEAT-46). The same builder edits an arc already
+ * on the list, and choosing a catalog arc that's already there (as the comics' arcs are) edits that one.
  * Searches wait for a pause in typing, and a newer search cancels an older one.
  */
 class StoryArcBuilderViewModel(
@@ -48,10 +50,14 @@ class StoryArcBuilderViewModel(
     private val catalogSearch = MutableStateFlow("")
     private var lookup: Job? = null
 
+    /** The catalog arcs on the list, by catalog id, so choosing one of them edits it. */
+    private var savedArcs: Map<StoryArcId, UserStoryArc> = emptyMap()
+
     init {
         viewModelScope.launch {
             combine(userStoryArcRepository.observeArcs(), comicBookCollectionRepository.observeComicBookCollectionEntries()) { arcs, entries ->
-                val saved = arcs.mapNotNull { it.catalogId }.toSet()
+                savedArcs = arcs.mapNotNull { arc -> arc.catalogId?.let { it to arc } }.toMap()
+                val saved = savedArcs.keys
                 val suggested = entries.flatMap {
                     it.comicBook?.storyArcs.orEmpty()
                 }.distinctBy { it.id }.filter { it.id !in saved }.sortedBy { it.name.lowercase() }
@@ -81,6 +87,7 @@ class StoryArcBuilderViewModel(
                 imageUrl = arc.imageUrl.orEmpty(),
                 color = arc.color,
                 catalogId = arc.catalogId,
+                alias = arc.alias.orEmpty(),
             )
         }
     }
@@ -90,8 +97,9 @@ class StoryArcBuilderViewModel(
         catalogSearch.value = query
     }
 
-    /** Step 2 for one of Metron's arcs: its own fields, filled in from the catalog. */
+    /** Step 2 for one of Metron's arcs: its own fields, filled in from the catalog. One already on the list opens to edit. */
     fun selectCatalogArc(arc: StoryArcRef) {
+        savedArcs[arc.id]?.let { return startEditing(it) }
         mutableState.update {
             it.copy(
                 step = StoryArcBuilderStep.DETAILS,
@@ -101,6 +109,7 @@ class StoryArcBuilderViewModel(
                 description = "",
                 imageUrl = "",
                 catalogId = arc.id,
+                alias = "",
                 message = null,
             )
         }
@@ -132,6 +141,7 @@ class StoryArcBuilderViewModel(
                 description = "",
                 imageUrl = "",
                 catalogId = null,
+                alias = "",
                 message = null,
             )
         }
@@ -145,10 +155,12 @@ class StoryArcBuilderViewModel(
 
     fun chooseColor(color: UserStoryArcColor?) = mutableState.update { it.copy(color = color) }
 
+    fun updateAlias(alias: String) = mutableState.update { it.copy(alias = alias) }
+
     /** Back to step 1, keeping what was typed into the search. */
     fun back() {
         lookup?.cancel()
-        mutableState.update { it.copy(step = StoryArcBuilderStep.CHOOSE, catalogArc = null, catalogId = null, color = null, message = null) }
+        mutableState.update { it.copy(step = StoryArcBuilderStep.CHOOSE, catalogArc = null, catalogId = null, color = null, alias = "", message = null) }
     }
 
     /** Saves the arc to the list (or the changes to it); the state says when it's done. */

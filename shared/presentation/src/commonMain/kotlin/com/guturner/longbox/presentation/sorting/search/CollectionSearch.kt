@@ -3,6 +3,7 @@ package com.guturner.longbox.presentation.sorting.search
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 
 /*
  * Collection-wide search on the shelves (FEAT-35).
@@ -259,10 +260,14 @@ object CollectionSearch {
         operator: SearchOperator,
     ) = operator in field.operators || operator in setOf(SearchOperator.IS, SearchOperator.IS_NOT, SearchOperator.EQUALS, SearchOperator.NOT_EQUALS)
 
-    /** The values a comic has for [field]; empty when it has none (an unresolved scan has only its barcode). */
+    /**
+     * The values a comic has for [field]; empty when it has none (an unresolved scan has only its barcode). Its arcs
+     * go by their names and the user's [aliases] for them alike (FEAT-46).
+     */
     internal fun valuesOf(
         entry: ComicBookCollectionEntry,
         field: SearchField,
+        aliases: StoryArcAliases = StoryArcAliases.NONE,
     ): List<String> {
         val comic = entry.comicBook
         return when (field) {
@@ -272,7 +277,7 @@ object CollectionSearch {
             SearchField.WRITER -> comic?.writers?.map { it.name }.orEmpty()
             SearchField.ARTIST -> comic?.artists?.map { it.name }.orEmpty()
             SearchField.CREATOR -> comic?.credits?.map { it.comicBookCreator.name }.orEmpty()
-            SearchField.ARC -> comic?.storyArcs?.map { it.name }.orEmpty() + entry.userStoryArcs.map { it.name }
+            SearchField.ARC -> comic?.storyArcs?.map { it.name }.orEmpty() + entry.userStoryArcs.map { it.name } + aliases.aliasesOf(entry)
             SearchField.YEAR -> listOfNotNull((comic?.storeDate ?: comic?.coverDate)?.year?.toString())
             SearchField.CONTAINER -> listOfNotNull(entry.containerName)
             SearchField.BARCODE -> listOf(entry.scannedBarcode)
@@ -301,14 +306,15 @@ object CollectionSearch {
     fun matches(
         entry: ComicBookCollectionEntry,
         clause: SearchClause,
+        aliases: StoryArcAliases = StoryArcAliases.NONE,
     ): Boolean = when (clause) {
         is SearchClause.Anywhere -> {
-            val haystack = SearchField.entries.flatMap { valuesOf(entry, it) }
+            val haystack = SearchField.entries.flatMap { valuesOf(entry, it, aliases) }
             clause.text.split(' ').filter { it.isNotBlank() }.all { word -> haystack.any { it.contains(word, ignoreCase = true) } }
         }
 
         is SearchClause.Compare -> {
-            val values = valuesOf(entry, clause.field)
+            val values = valuesOf(entry, clause.field, aliases)
             val f = clause.field
             when (clause.operator) {
                 SearchOperator.CONTAINS -> values.any { it.contains(clause.value, ignoreCase = true) }
@@ -345,15 +351,17 @@ object CollectionSearch {
     fun matches(
         entry: ComicBookCollectionEntry,
         query: SearchQuery,
-    ): Boolean = query.clauses.all { matches(entry, it) }
+        aliases: StoryArcAliases = StoryArcAliases.NONE,
+    ): Boolean = query.clauses.all { matches(entry, it, aliases) }
 
     /** Where [query]'s matches are; null when there's nothing to search for. */
     fun search(
         entries: List<ComicBookCollectionEntry>,
         query: SearchQuery,
+        aliases: StoryArcAliases = StoryArcAliases.NONE,
     ): SearchResult? {
         if (query.isEmpty) return null
-        val hits = entries.filter { matches(it, query) }
+        val hits = entries.filter { matches(it, query, aliases) }
         return SearchResult(hits.size, hits.groupingBy { it.containerId }.eachCount())
     }
 
@@ -367,6 +375,7 @@ object CollectionSearch {
     fun suggest(
         text: String,
         entries: List<ComicBookCollectionEntry>,
+        aliases: StoryArcAliases = StoryArcAliases.NONE,
     ): List<SearchSuggestion> {
         val tokens = tokenize(text)
         val trailingSpace = text.isNotEmpty() && text.last().isWhitespace()
@@ -408,7 +417,7 @@ object CollectionSearch {
                 val valueStart = tokens.getOrNull(from)?.start ?: text.length
                 val prefix = text.substring(0, valueStart).withSpace()
                 val typed = text.substring(valueStart).trim().trim('"')
-                val values = valuesIn(entries, span.field)
+                val values = valuesIn(entries, span.field, aliases)
                     .filter { (v, _) -> v.contains(typed, ignoreCase = true) && !v.equals(typed, ignoreCase = true) }
                     .sortedWith(compareBy<Pair<String, Int>> { !it.first.startsWith(typed, ignoreCase = true) }.thenByDescending { it.second })
                     .map { (v, _) -> SearchSuggestion(v, prefix + quoteIfNeeded(v) + " ") }
@@ -432,9 +441,10 @@ object CollectionSearch {
     private fun valuesIn(
         entries: List<ComicBookCollectionEntry>,
         field: SearchField,
+        aliases: StoryArcAliases,
     ): List<Pair<String, Int>> {
         if (field.kind != SearchField.Kind.TEXT) return emptyList()
-        return entries.flatMap { e -> valuesOf(e, field).distinct() }
+        return entries.flatMap { e -> valuesOf(e, field, aliases).distinct() }
             .groupingBy { it }.eachCount().toList()
     }
 }

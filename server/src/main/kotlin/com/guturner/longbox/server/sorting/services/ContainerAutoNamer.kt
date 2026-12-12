@@ -1,8 +1,10 @@
 package com.guturner.longbox.server.sorting.services
 
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ContainerAutoName
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.server.collecting.services.ContainerContentsListener
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import kotlinx.coroutines.CancellationException
@@ -17,6 +19,8 @@ class ContainerAutoNamer(
     private val store: ContainerStore,
     /** The account's comics; only the container's own are looked at. */
     private val listEntries: suspend (userId: UUID) -> List<ComicBookCollectionEntry>,
+    /** The account's arc aliases, for a container sorted by them (FEAT-46). */
+    private val arcAliases: suspend (userId: UUID) -> StoryArcAliases = { StoryArcAliases.NONE },
 ) : ContainerContentsListener {
     private val log = LoggerFactory.getLogger(ContainerAutoNamer::class.java)
 
@@ -26,7 +30,8 @@ class ContainerAutoNamer(
         container: Container,
     ): String {
         val inside = listEntries(userId).filter { it.containerId == container.id }
-        return ContainerAutoName.of(inside, container.entrySort) ?: ContainerAutoName.placeholder(container.kind)
+        val aliases = if (container.entrySort.levels.any { it.field == ComicBookCollectionSortField.EVENT_ALIAS }) arcAliases(userId) else StoryArcAliases.NONE
+        return ContainerAutoName.of(inside, container.entrySort, aliases) ?: ContainerAutoName.placeholder(container.kind)
     }
 
     /**

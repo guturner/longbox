@@ -11,6 +11,7 @@ import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
 import com.guturner.longbox.server.collecting.persistence.EntryContainerAssigner
 import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
+import com.guturner.longbox.server.tagging.services.UserStoryArcService
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -26,11 +27,22 @@ class ComicBookCollectionService(
     private val containerContents: ContainerContentsListener? = null,
     /** Summaries and story arcs from the providers `integrations.yml` lists; null keeps the catalog's own (FEAT-45). */
     private val enrichComicBooks: EnrichComicBooksUseCase? = null,
+    /** Puts the comics' catalog arcs on the user's arcs list as they're listed (FEAT-46); null leaves the list alone. */
+    private val userStoryArcs: UserStoryArcService? = null,
 ) {
 
-    /** The user's collection, with the summaries and story arcs already known: a list never waits on a provider. */
+    /**
+     * The user's collection, with the summaries and story arcs already known: a list never waits on a provider. The
+     * arcs its comics are in go on the user's arcs list, so a comic added, or one whose arcs were just looked up,
+     * brings its arcs with it (FEAT-46).
+     */
     suspend fun list(userId: UUID): List<ComicBookCollectionEntry> {
-        val entries = store.list(userId)
+        val entries = withKnownDetails(store.list(userId))
+        userStoryArcs?.addCatalogArcs(userId, entries.flatMap { it.comicBook?.storyArcs.orEmpty() })
+        return entries
+    }
+
+    private suspend fun withKnownDetails(entries: List<ComicBookCollectionEntry>): List<ComicBookCollectionEntry> {
         val enrich = enrichComicBooks ?: return entries
         val enriched = enrich.cached(entries.mapNotNull { it.comicBook }.distinctBy { it.id }).associateBy { it.id }
         return entries.map { entry -> entry.comicBook?.let { comic -> entry.copy(comicBook = enriched[comic.id]) } ?: entry }

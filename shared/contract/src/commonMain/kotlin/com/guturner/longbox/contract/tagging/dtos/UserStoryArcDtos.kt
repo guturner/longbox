@@ -13,6 +13,8 @@ data class UserStoryArcDto(
     val catalogId: Long? = null,
     /** Which catalog [catalogId] is in (FEAT-45); missing means Metron. */
     val catalogSource: String? = null,
+    /** The user's own name for the arc (FEAT-46); missing for none. */
+    val alias: String? = null,
 )
 
 /** An arc on the user's list as attached to a comic. */
@@ -40,6 +42,8 @@ data class SaveUserStoryArcRequest(
     val catalogId: Long? = null,
     /** Which catalog [catalogId] is in (FEAT-45); missing means Metron. */
     val catalogSource: String? = null,
+    /** The user's own name for the arc (FEAT-46); missing for none. */
+    val alias: String? = null,
 )
 
 /** `POST /api/v1/story-arcs/{id}/entries`: attaches the arc to these comics. */

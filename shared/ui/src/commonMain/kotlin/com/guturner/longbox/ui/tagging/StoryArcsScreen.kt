@@ -125,8 +125,11 @@ internal fun StoryArcsScreen(
     removing?.let { arc ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("Remove ${arc.name}?") },
-            text = { Text("It comes off your arcs list and off every comic you attached it to, on all your devices. Your comics stay.") },
+            title = { Text("Remove ${arc.displayName}?") },
+            text = {
+                val comesBack = if (arc.catalogId != null) " Comics in it won't add it back; add it again from the catalog to undo." else ""
+                Text("It comes off your arcs list and off every comic you attached it to, on all your devices. Your comics stay.$comesBack")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -155,7 +158,9 @@ private fun ArcRow(
     ) {
         ArcDot(row.arc.color, 14.dp)
         Column(Modifier.weight(1f)) {
-            Text(row.arc.name, style = MaterialTheme.typography.bodyLarge)
+            Text(row.arc.displayName, style = MaterialTheme.typography.bodyLarge)
+            // With an alias, the arc's own name still shows, so it can be found in the catalog (FEAT-46).
+            if (row.arc.alias != null) Text(row.arc.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             row.arc.description?.let {
                 Text(
                     it,
@@ -173,7 +178,7 @@ private fun ArcRow(
             )
         }
         Box {
-            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Options for ${row.arc.name}") }
+            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Options for ${row.arc.displayName}") }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text("Edit") },

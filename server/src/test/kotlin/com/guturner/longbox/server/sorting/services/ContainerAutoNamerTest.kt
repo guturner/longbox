@@ -1,9 +1,17 @@
 package com.guturner.longbox.server.sorting.services
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.collecting.services.ContainerContentsListener
@@ -144,6 +152,25 @@ class ContainerAutoNamerTest {
         assertNull(namer.containerOf(userId, batman))
         namer.refreshContainerOf(batman)
         assertEquals("New Short Box", nameOf(box))
+    }
+
+    @Test
+    fun testABoxSortedByArcAliasIsNamedInThatOrder() = runTest {
+        // Given: Batman's arc is called "Zeta", after Suicide Squad's (FEAT-46)
+        val box = givenAutoNamedBox()
+        val (batman, squad) = givenComicsIn(box, "Batman", "Suicide Squad")
+        val absolutePower = StoryArcRef(StoryArcId(500), "Absolute Power")
+        val knightfall = StoryArcRef(StoryArcId(42), "Knightfall")
+        store.entries[batman] = store.entries.getValue(batman).let { it.copy(comicBook = it.comicBook?.copy(storyArcs = listOf(absolutePower))) }
+        store.entries[squad] = store.entries.getValue(squad).let { it.copy(comicBook = it.comicBook?.copy(storyArcs = listOf(knightfall))) }
+        val byAlias = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.EVENT_ALIAS)))
+        val sorted = store.containers.getValue(box.uuid).copy(entrySort = byAlias)
+        val aliases = StoryArcAliases.of(listOf(UserStoryArc(UserStoryArcId("ap"), "Absolute Power", catalogId = absolutePower.id, alias = "Zeta")))
+        val withAliases = ContainerAutoNamer(store, { store.entries.values.toList() }) { aliases }
+
+        // When / Then
+        assertEquals("SUISQ-BATMA", withAliases.nameFor(userId, sorted))
+        assertEquals("BATMA-SUISQ", namer.nameFor(userId, sorted))
     }
 
     @Test

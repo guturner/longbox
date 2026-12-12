@@ -86,4 +86,13 @@ class StoryArcBadgesTest {
         // Then: the full list is still in the description
         onNodeWithContentDescription("In Arc 1, Arc 2, Arc 3, Arc 4, Arc 5").assertIsDisplayed()
     }
+
+    @Test
+    fun testAnArcWithAnAliasShowsByIt() = runComposeUiTest {
+        // Given: the user's own name for Knightfall (FEAT-46)
+        setContent { StoryArcBadges(listOf(UserStoryArc(UserStoryArcId("k"), "Knightfall", alias = "Bane Saga"))) }
+
+        // Then
+        onNodeWithContentDescription("In Bane Saga").assertIsDisplayed()
+    }
 }
