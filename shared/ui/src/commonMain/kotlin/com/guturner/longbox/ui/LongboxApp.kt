@@ -318,7 +318,7 @@ private fun SignedInApp(
             )
         }
         composable<ReleasesRoute> {
-            val vm = viewModel { ComicBookReleaseWeekViewModel(graph.lookupWeeklyPullList, graph.collectionRepository, graph.clock) }
+            val vm = viewModel { ComicBookReleaseWeekViewModel(graph.streamWeeklyReleases, graph.collectionRepository, graph.clock) }
             ReleasesScreen(
                 vm,
                 onBack = navigator::back,

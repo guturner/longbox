@@ -7,6 +7,7 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.map
 import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHERS
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
+import com.guturner.longbox.domain.pulling.entities.WeeklyReleases
 
 class LookupWeeklyPullListUseCase(
     private val comicBookCatalogRepository: ComicBookCatalogRepository,
@@ -22,6 +23,6 @@ class LookupWeeklyPullListUseCase(
     ).map { comics ->
         comics
             .filter { publishers.isEmpty() || it.publisher.name in publishers }
-            .sortedWith(compareBy<ComicBook> { it.publisher.name }.thenBy { it.series.sortName }.thenBy { it.issueNumber })
+            .sortedWith(WeeklyReleases.RELEASE_ORDER)
     }
 }

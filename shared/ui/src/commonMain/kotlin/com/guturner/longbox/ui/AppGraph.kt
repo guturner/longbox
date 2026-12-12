@@ -28,6 +28,7 @@ import com.guturner.longbox.domain.collecting.usecases.ToggleUserStoryArcUseCase
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
+import com.guturner.longbox.domain.pulling.usecases.StreamWeeklyReleasesUseCase
 import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseCase
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.session.repositories.SessionRepository
@@ -130,6 +131,7 @@ class AppGraph(
     val lookupComicBookCreatorInCatalog = LookupComicBookCreatorInCatalogUseCase(comicBookCatalogRepository)
     val lookupStoryArcInCatalog = LookupStoryArcInCatalogUseCase(comicBookCatalogRepository)
     val lookupWeeklyPullList = LookupWeeklyPullListUseCase(comicBookCatalogRepository, clock)
+    val streamWeeklyReleases = StreamWeeklyReleasesUseCase(comicBookCatalogRepository)
     val pullList: PullListRepository = OfflineFirstPullListRepository(api, localStore, appScope)
     val userStoryArcRepository: UserStoryArcRepository = OfflineFirstUserStoryArcRepository(api, localStore, appScope)
     val saveUserStoryArc = SaveUserStoryArcUseCase(userStoryArcRepository)

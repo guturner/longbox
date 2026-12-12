@@ -10,14 +10,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -30,8 +32,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewModel
@@ -103,6 +107,30 @@ internal fun ReleasesScreen(
                 }
             }
 
+            if (state.loadingPublishers.isNotEmpty() && state.comicBooks is Loadable.Ready) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+                Text(
+                    "Loading ${state.loadingPublishers.size} more ${if (state.loadingPublishers.size == 1) "publisher" else "publishers"}…",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+            if (state.failedPublishers.isNotEmpty() && state.loadingPublishers.isEmpty() && state.comicBooks is Loadable.Ready) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Couldn't load ${state.failedPublishers.joinToString()}.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = viewModel::retryFailedPublishers) { Text("Retry") }
+                }
+            }
+
             when (val comics = state.comicBooks) {
                 Loadable.Loading -> CenteredMessage("Loading…", Modifier.weight(1f))
 
@@ -111,28 +139,52 @@ internal fun ReleasesScreen(
                     Modifier.weight(1f),
                 )
 
-                is Loadable.Ready -> LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(comics.value, key = { it.id.value }) { comic ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable(onClickLabel = "Open details") { onOpenComic(comic.id) },
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CoverImage(comic.coverA.imageUrl, comic.displayTitle, Modifier.width(coverSize.listWidthDp.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(comic.displayTitle, style = MaterialTheme.typography.titleSmall)
-                                Text(comic.publisher.name, style = MaterialTheme.typography.labelMedium)
-                            }
-                            if (comic.id in owned) Text("✓ Owned", color = MaterialTheme.colorScheme.primary)
+                is Loadable.Ready -> if (comics.value.isEmpty() && state.loadingPublishers.isEmpty()) {
+                    CenteredMessage("No releases this week from the checked publishers.", Modifier.weight(1f))
+                } else {
+                    // The same cover grid as All Comics (FIX-90), so a wide window fills with covers, not white space.
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = coverSize.gridMinDp.dp),
+                        contentPadding = PaddingValues(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        items(comics.value, key = { it.id.value }) { comic ->
+                            ReleaseTile(comic, owned = comic.id in owned, onClick = { onOpenComic(comic.id) })
                         }
                     }
-                    item { MetronAttribution() }
                 }
             }
+
+            MetronAttribution(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
+    }
+}
+
+@Composable
+private fun ReleaseTile(
+    comic: ComicBook,
+    owned: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(Modifier.clickable(onClickLabel = "Open details", onClick = onClick)) {
+        CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
+            Text("#${comic.issueNumber.raw}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            if (owned) Badge(containerColor = MaterialTheme.colorScheme.primaryContainer) { Text("Owned") }
+        }
+        Text(
+            comic.series.displayName,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(comic.publisher.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

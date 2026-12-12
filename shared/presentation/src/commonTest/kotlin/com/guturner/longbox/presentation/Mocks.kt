@@ -77,6 +77,12 @@ class MockComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList
     val gatesByWeekStart = mutableMapOf<CalendarDate, CompletableDeferred<Unit>>()
     var releasesError: ApplicationError? = null
 
+    /** Holds a single publisher's releases in flight, so a test can watch the others stream in first. */
+    val gatesByPublisher = mutableMapOf<String, CompletableDeferred<Unit>>()
+
+    /** Fails only the requests that ask for these publishers. */
+    val releasesErrorsByPublisher = mutableMapOf<String, ApplicationError>()
+
     /**
      * Full catalog records by id, for comics whose record differs from their weekly release listing (Metron's
      * releases leave out UPCs). Ids without one fall back to [comicBooks].
@@ -103,7 +109,9 @@ class MockComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList
         requestedWeeks += ComicBookReleaseWeek(from, to)
         requestedPublishers += publisherNames
         gatesByWeekStart[from]?.await()
+        publisherNames.forEach { gatesByPublisher[it]?.await() }
         releasesError?.let { return Result.Failure(it) }
+        publisherNames.firstNotNullOfOrNull { releasesErrorsByPublisher[it] }?.let { return Result.Failure(it) }
         return Result.Success(comicBooksByWeekStart[from] ?: comicBooks)
     }
 
