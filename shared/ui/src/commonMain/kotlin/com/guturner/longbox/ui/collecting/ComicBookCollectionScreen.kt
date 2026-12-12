@@ -163,6 +163,8 @@ internal fun ComicBookCollectionScreen(
     /** The user's arcs list, for badges and attaching arcs to a selection (FEAT-33); null hides both. */
     storyArcs: UserStoryArcsViewModel? = null,
     onBrowseArcs: () -> Unit = {},
+    /** Opens Price Check for one identified comic (FEAT-42); null leaves it out of the selection actions. */
+    onPriceCheck: ((ComicBookCollectionEntry) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val arcsState = storyArcs?.state?.collectAsStateWithLifecycle()?.value
@@ -281,16 +283,26 @@ internal fun ComicBookCollectionScreen(
         floatingActionButton = {
             when {
                 // Move by default; the arrow also offers Add To Story Arc when arcs are available (#129).
-                state.isInSelectionMode -> SelectionActionButton(
-                    selectedCount = state.selectedEntries.size,
-                    actions = if (storyArcs != null) SelectionAction.entries else listOf(SelectionAction.MOVE),
-                    onAction = { action ->
-                        when (action) {
-                            SelectionAction.MOVE -> showMultiMoveSheet = true
-                            SelectionAction.ADD_TO_STORY_ARC -> arcSheetEntries = state.selectedEntries
-                        }
-                    },
-                )
+                state.isInSelectionMode -> {
+                    // Price Check is for one comic the catalog has identified.
+                    val priceCheckable = state.selectedEntries.singleOrNull()
+                        ?.let { id -> state.comicBookCollectionEntries.firstOrNull { it.id == id && it.comicBook != null } }
+                    SelectionActionButton(
+                        selectedCount = state.selectedEntries.size,
+                        actions = buildList {
+                            add(SelectionAction.MOVE)
+                            if (storyArcs != null) add(SelectionAction.ADD_TO_STORY_ARC)
+                            if (onPriceCheck != null && priceCheckable != null) add(SelectionAction.PRICE_CHECK)
+                        },
+                        onAction = { action ->
+                            when (action) {
+                                SelectionAction.MOVE -> showMultiMoveSheet = true
+                                SelectionAction.ADD_TO_STORY_ARC -> arcSheetEntries = state.selectedEntries
+                                SelectionAction.PRICE_CHECK -> priceCheckable?.let { onPriceCheck?.invoke(it) }
+                            }
+                        },
+                    )
+                }
 
                 // The barcode, large, in the same purple button that said "Scan" (FEAT-35).
                 onScan != null -> LargeFloatingActionButton(onClick = onScan) {

@@ -51,6 +51,39 @@ class PullListComicMenuTest {
     }
 
     @Test
+    fun testFindOnMarketplace() = runComposeUiTest {
+        // Given
+        setContent {
+            PullListComicMenu(
+                comicBook = batman,
+                expanded = true,
+                canExcludeIssue = true,
+                onDismiss = { calls += "dismiss" },
+                onExcludeIssue = { calls += "issue" },
+                onExcludeSeries = { calls += "series" },
+                onExcludePublisher = { calls += "publisher" },
+                marketplaceName = "eBay",
+                onFindOnMarketplace = { calls += "marketplace" },
+            )
+        }
+
+        // When
+        onNodeWithText("Find on eBay").performClick()
+
+        // Then
+        assertEquals(listOf("dismiss", "marketplace"), calls)
+    }
+
+    @Test
+    fun testNoMarketplaceItemWithoutAMarketplace() = runComposeUiTest {
+        // Given / When
+        setContent(menu())
+
+        // Then
+        onNodeWithText("Find on eBay").assertDoesNotExist()
+    }
+
+    @Test
     fun testExcludeThisIssue() = runComposeUiTest {
         // Given
         setContent(menu())

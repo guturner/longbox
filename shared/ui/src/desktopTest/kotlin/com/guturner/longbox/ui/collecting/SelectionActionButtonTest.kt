@@ -86,4 +86,18 @@ class SelectionActionButtonTest {
         assertEquals("Move 5", SelectionAction.MOVE.buttonLabel(5))
         assertEquals("Add 5 To Story Arc", SelectionAction.ADD_TO_STORY_ARC.buttonLabel(5))
     }
+
+    @Test
+    fun testPriceCheckRunsWithoutReplacingTheCurrentAction() = runComposeUiTest {
+        // Given
+        setContent { SelectionActionButton(selectedCount = 1, actions = SelectionAction.entries, onAction = { actions += it }) }
+
+        // When
+        onNodeWithContentDescription("Choose selection action").performClick()
+        onNodeWithText("Price Check").performClick()
+
+        // Then: it ran once, and the main button still moves
+        assertEquals(listOf(SelectionAction.PRICE_CHECK), actions)
+        onNodeWithText("Move 1").assertIsDisplayed()
+    }
 }

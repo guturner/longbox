@@ -31,6 +31,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import coil3.compose.LocalPlatformContext
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
@@ -41,6 +42,8 @@ import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
+import com.guturner.longbox.presentation.marketplace.views.PreferredSellersViewModel
+import com.guturner.longbox.presentation.marketplace.views.PriceCheckViewModel
 import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
@@ -61,6 +64,7 @@ import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.LocalCoverImageLoader
 import com.guturner.longbox.ui.components.WindowFrame
 import com.guturner.longbox.ui.crediting.CreatorScreen
+import com.guturner.longbox.ui.marketplace.PriceCheckDialog
 import com.guturner.longbox.ui.pulling.PullListScanScreen
 import com.guturner.longbox.ui.pulling.PullListScreen
 import com.guturner.longbox.ui.pulling.ReleasesScreen
@@ -200,6 +204,9 @@ private fun SignedInApp(
     }
     var showManualEntry by remember { mutableStateOf(false) }
     var activeContainer by remember { mutableStateOf<Container?>(null) }
+
+    /** The copy Price Check is open for, and when it opened (FEAT-42). */
+    var priceCheck by remember { mutableStateOf<Pair<ComicBookCollectionEntry, Long>?>(null) }
     val libraryHistory = remember { LibraryHistory() }
     val coverSize by graph.coverSize.collectAsStateWithLifecycle()
     val shelfZoom by graph.shelfZoom.collectAsStateWithLifecycle()
@@ -255,6 +262,7 @@ private fun SignedInApp(
                 themeMode = themeMode,
                 onThemeModeChange = onThemeModeChange,
                 onScanSearch = platform.scanner?.let { { nav.navigate(SearchScanRoute) } },
+                newPreferredSellersViewModel = { PreferredSellersViewModel(graph.preferredSellerRepository) },
             )
         }
         composable<LibraryRoute> {
@@ -272,7 +280,13 @@ private fun SignedInApp(
                 nowMillis = graph.nowMillis,
                 storyArcs = storyArcsVm,
                 onBrowseArcs = { nav.navigate(StoryArcsRoute) },
+                onPriceCheck = { entry -> priceCheck = entry to graph.nowMillis() },
             )
+            priceCheck?.let { (entry, openedAt) ->
+                // Keyed by when it opened, so each Price Check starts fresh rather than showing an old answer.
+                val vm = viewModel(key = "price-check-${entry.id.value}-$openedAt") { PriceCheckViewModel(graph.priceCheckComicBook, entry) }
+                PriceCheckDialog(vm, graph.marketplaceLinks, onDismiss = { priceCheck = null })
+            }
         }
         composable<ComicRoute> { entry ->
             val route = entry.toRoute<ComicRoute>()
@@ -355,6 +369,8 @@ private fun SignedInApp(
                 onGoHome = navigator::goHome,
                 onScan = platform.scanner?.let { { nav.navigate(PullListScanRoute) } },
                 onOpenComic = { nav.navigate(ComicRoute(it.value, ComicDetailOrigin.PULL_LIST.name)) },
+                marketplaceName = graph.marketplaceLinks.name,
+                findOnMarketplace = { comic -> graph.findOnMarketplace(comic) },
             )
         }
         composable<PullListScanRoute> {

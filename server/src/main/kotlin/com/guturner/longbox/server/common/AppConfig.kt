@@ -10,6 +10,8 @@ data class AppConfig(
     val port: Int,
     val database: DatabaseConfig,
     val metron: MetronConfig,
+    /** Null when EBAY_CLIENT_ID / EBAY_CLIENT_SECRET aren't set: Price Check is then off (FEAT-42). */
+    val ebay: EbayConfig?,
     val auth: AuthConfig,
     val allowedWebOrigins: List<String>,
     /** Behind Cloud Run / Fly.io TLS terminates at the proxy; trust X-Forwarded-* only then. */
@@ -40,6 +42,22 @@ data class AppConfig(
                     requestsPerMinute = env["METRON_REQUESTS_PER_MINUTE"]?.toIntOrNull() ?: 18,
                     requestsPerDay = env["METRON_REQUESTS_PER_DAY"]?.toIntOrNull() ?: 4_500,
                 ),
+                ebay = run {
+                    val clientId = secretOrEnv("EBAY_CLIENT_ID")?.takeIf { it.isNotBlank() }
+                    val clientSecret = secretOrEnv("EBAY_CLIENT_SECRET")?.takeIf { it.isNotBlank() }
+                    if (clientId == null || clientSecret == null) {
+                        null
+                    } else {
+                        EbayConfig(
+                            clientId = clientId,
+                            clientSecret = clientSecret,
+                            marketplaceId = env["EBAY_MARKETPLACE_ID"] ?: "EBAY_US",
+                            // eBay's default Browse limit is 5,000 calls a day. Stay under it.
+                            requestsPerDay = env["EBAY_REQUESTS_PER_DAY"]?.toIntOrNull() ?: 4_500,
+                            sandbox = env["EBAY_SANDBOX"]?.toBooleanStrictOrNull() ?: false,
+                        )
+                    }
+                },
                 auth = AuthConfig(
                     googleClientIds = list("GOOGLE_CLIENT_IDS").ifEmpty { error("GOOGLE_CLIENT_IDS is empty") },
                     allowedEmails = list("ALLOWED_GOOGLE_EMAILS").map { it.lowercase() }
@@ -68,6 +86,21 @@ data class MetronConfig(
     val requestsPerDay: Int,
 ) {
     override fun toString() = "MetronConfig(username=$username, password=***, userAgent=$userAgent)"
+}
+
+/** eBay Browse API keys (FEAT-42). Production unless [sandbox]; the sandbox has its own keyset and fake listings. */
+data class EbayConfig(
+    val clientId: String,
+    val clientSecret: String,
+    val marketplaceId: String,
+    val requestsPerDay: Int,
+    val sandbox: Boolean = false,
+) {
+    private val apiHost: String get() = if (sandbox) "api.sandbox.ebay.com" else "api.ebay.com"
+    val tokenUrl: String get() = "https://$apiHost/identity/v1/oauth2/token"
+    val browseUrl: String get() = "https://$apiHost/buy/browse/v1/"
+
+    override fun toString() = "EbayConfig(clientId=$clientId, clientSecret=***, marketplaceId=$marketplaceId, sandbox=$sandbox)"
 }
 
 data class AuthConfig(

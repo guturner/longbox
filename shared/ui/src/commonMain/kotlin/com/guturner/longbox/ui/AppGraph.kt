@@ -10,6 +10,9 @@ import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.KeyValueStore
+import com.guturner.longbox.data.marketplace.EbayMarketplaceLinks
+import com.guturner.longbox.data.marketplace.LongboxApiMarketplaceRepository
+import com.guturner.longbox.data.marketplace.LongboxApiPreferredSellerRepository
 import com.guturner.longbox.data.pulling.repositories.OfflineFirstPullListRepository
 import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
 import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
@@ -26,6 +29,10 @@ import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollec
 import com.guturner.longbox.domain.collecting.usecases.RemoveFailedLookupsUseCase
 import com.guturner.longbox.domain.collecting.usecases.ToggleUserStoryArcUseCase
 import com.guturner.longbox.domain.logging.entities.AppLogger
+import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinks
+import com.guturner.longbox.domain.marketplace.repositories.PreferredSellerRepository
+import com.guturner.longbox.domain.marketplace.usecases.FindOnMarketplaceUseCase
+import com.guturner.longbox.domain.marketplace.usecases.PriceCheckComicBookUseCase
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
 import com.guturner.longbox.domain.pulling.usecases.StreamWeeklyReleasesUseCase
@@ -133,6 +140,19 @@ class AppGraph(
     val lookupWeeklyPullList = LookupWeeklyPullListUseCase(comicBookCatalogRepository, clock)
     val streamWeeklyReleases = StreamWeeklyReleasesUseCase(comicBookCatalogRepository)
     val pullList: PullListRepository = OfflineFirstPullListRepository(api, localStore, appScope)
+
+    /** Where "Find on eBay" and the sold-listings link go (FEAT-42). Plain links: no eBay keys needed. */
+    val marketplaceLinks: ComicBookMarketplaceLinks = EbayMarketplaceLinks()
+
+    /** Price Check's live listings come through the server, which holds the eBay keys (FEAT-42). */
+    private val marketplaceRepository = LongboxApiMarketplaceRepository(api)
+    val priceCheckComicBook = PriceCheckComicBookUseCase(marketplaceRepository)
+
+    /** Find on eBay on the pull list: tries the account's preferred sellers first, in order (FEAT-42). */
+    val findOnMarketplace = FindOnMarketplaceUseCase(marketplaceRepository, marketplaceLinks)
+
+    /** Settings → Marketplace: preferred eBay sellers for Find on eBay, kept on the server for every device (FEAT-42). */
+    val preferredSellerRepository: PreferredSellerRepository = LongboxApiPreferredSellerRepository(api)
     val userStoryArcRepository: UserStoryArcRepository = OfflineFirstUserStoryArcRepository(api, localStore, appScope)
     val saveUserStoryArc = SaveUserStoryArcUseCase(userStoryArcRepository)
     val toggleUserStoryArc = ToggleUserStoryArcUseCase(userStoryArcRepository, collectionRepository)

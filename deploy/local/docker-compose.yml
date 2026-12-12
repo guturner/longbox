@@ -30,7 +30,8 @@ services:
       DATABASE_USER: longbox
       DATABASE_PASSWORD_FILE: /run/secrets/db_password
       METRON_PASSWORD_FILE: /run/secrets/metron_password
-    secrets: [db_password, metron_password]
+      EBAY_CLIENT_SECRET_FILE: /run/secrets/ebay_client_secret   # Price Check (FEAT-42); EBAY_CLIENT_ID is in .env
+    secrets: [db_password, metron_password, ebay_client_secret]
     ports:
       - "8080:8080"
     networks: [internal, egress]
@@ -67,6 +68,8 @@ secrets:
     file: ./secrets/db_password
   metron_password:
     file: ./secrets/metron_password
+  ebay_client_secret:
+    file: ./secrets/ebay_client_secret
 
 volumes:
   longbox-local-pg:
