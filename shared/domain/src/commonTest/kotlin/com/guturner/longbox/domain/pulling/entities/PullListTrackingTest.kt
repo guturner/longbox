@@ -17,8 +17,8 @@ class PullListTrackingTest {
         val issue = PullListTracking.issueEntry(batman5)
 
         // Then: an issue is a one-issue range, shown and matched like any range
-        assertEquals(PullListEntry.BySeries(Fixtures.batmanComicBookSeries.id, "Batman", "DC Comics"), series)
-        assertEquals("Batman (DC Comics) · #5", issue.displayName)
+        assertEquals(PullListEntry.BySeries(Fixtures.batmanComicBookSeries.id, "Batman (2016)", "DC Comics"), series)
+        assertEquals("Batman (2016) (DC Comics) · #5", issue.displayName)
         assertEquals(true, issue.matches(batman5))
         assertEquals(false, issue.matches(batman6))
     }

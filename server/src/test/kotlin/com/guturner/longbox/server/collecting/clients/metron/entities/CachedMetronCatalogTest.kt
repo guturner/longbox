@@ -134,7 +134,7 @@ class CachedMetronCatalogTest {
         val second = catalog.findComicBookByBarcode(BARCODE)
 
         // Then
-        assertEquals("Absolute Batman #1", first.successValue()?.displayTitle)
+        assertEquals("Absolute Batman (2024) #1", first.successValue()?.displayTitle)
         assertEquals(ComicBookId(ISSUE_ID), second.successValue()?.id)
         assertEquals(listOf("/api/issue/", "/api/issue/$ISSUE_ID/"), requests)
         assertEquals(mapOf(BARCODE to ISSUE_ID), db.cachedBarcodes())
@@ -184,7 +184,7 @@ class CachedMetronCatalogTest {
         val result = catalog().findComicBookById(ComicBookId(ISSUE_ID))
 
         // Then
-        assertEquals("Batman #1", result.successValue().displayTitle)
+        assertEquals("Batman (2024) #1", result.successValue().displayTitle)
         assertTrue(requests.isEmpty())
     }
 
@@ -199,8 +199,8 @@ class CachedMetronCatalogTest {
         val cached = catalog.findComicBookById(ComicBookId(ISSUE_ID))
 
         // Then
-        assertEquals("Absolute Batman #1", refreshed.successValue().displayTitle)
-        assertEquals("Absolute Batman #1", cached.successValue().displayTitle)
+        assertEquals("Absolute Batman (2024) #1", refreshed.successValue().displayTitle)
+        assertEquals("Absolute Batman (2024) #1", cached.successValue().displayTitle)
         assertEquals(listOf("/api/issue/$ISSUE_ID/"), requests, "the refreshed copy was stored")
     }
 
@@ -214,7 +214,7 @@ class CachedMetronCatalogTest {
         val result = catalog().findComicBookById(ComicBookId(ISSUE_ID))
 
         // Then
-        assertEquals("Batman #1", result.successValue().displayTitle)
+        assertEquals("Batman (2024) #1", result.successValue().displayTitle)
     }
 
     @Test

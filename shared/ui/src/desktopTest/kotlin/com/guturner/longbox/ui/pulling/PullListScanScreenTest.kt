@@ -1,5 +1,6 @@
 package com.guturner.longbox.ui.pulling
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,8 +89,11 @@ class PullListScanScreenTest {
             onDetected: (mainCode: String, addOn: String?) -> Boolean,
             onClose: () -> Unit,
         ) {
-            reads.forEach { (label, code) -> Button(onClick = { onDetected(code.first, code.second) }) { Text(label) } }
-            Button(onClick = onClose) { Text("Camera close") }
+            // One under another: stacked in the camera's Box, a click would land on whichever was drawn last.
+            Column {
+                reads.forEach { (label, code) -> Button(onClick = { onDetected(code.first, code.second) }) { Text(label) } }
+                Button(onClick = onClose) { Text("Camera close") }
+            }
         }
     }
 

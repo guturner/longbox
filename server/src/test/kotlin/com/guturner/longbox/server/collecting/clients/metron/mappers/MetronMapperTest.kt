@@ -52,7 +52,7 @@ class MetronMapperTest {
         val comic = MetronMapper.asComicBook(issue)
 
         // Then
-        assertEquals("Absolute Batman #1", comic.displayTitle)
+        assertEquals("Absolute Batman (2024) #1", comic.displayTitle)
         assertEquals("Absolute Batman", comic.series.sortName) // blank sort_name falls back to name
         assertEquals("2024-10-09", comic.storeDate.toString())
         assertEquals("The Zoo, Part One", comic.title)
@@ -198,7 +198,7 @@ class MetronMapperTest {
 
         // Then
         assertEquals(Fixtures.dcComicBookPublisher, comic.publisher)
-        assertEquals("Absolute Batman #2", comic.displayTitle)
+        assertEquals("Absolute Batman (2024) #2", comic.displayTitle)
         assertEquals("Absolute Batman", comic.series.sortName)
         assertEquals(CalendarDate(2024, 11, 13), comic.storeDate)
         assertEquals("https://static.metron.cloud/c.jpg", comic.coverA.imageUrl)

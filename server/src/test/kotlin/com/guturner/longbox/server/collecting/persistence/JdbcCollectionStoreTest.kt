@@ -289,7 +289,7 @@ class JdbcCollectionStoreTest {
         val entry = store.find(owner, entryId)!!
         assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, entry.state)
         assertEquals(ComicBookId(140_000), entry.comicBook?.id)
-        assertEquals("Batman #1", entry.comicBook?.displayTitle)
+        assertEquals("Batman (2024) #1", entry.comicBook?.displayTitle)
         assertEquals("Cover B", entry.ownedCoverName)
         assertEquals(1, db.entryRow(entryId).attempts)
     }
