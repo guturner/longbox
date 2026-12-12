@@ -2,7 +2,7 @@ package com.guturner.longbox.contract.tagging.dtos
 
 import kotlinx.serialization.Serializable
 
-/** An arc on the user's list (FEAT-33). [color] is a UserStoryArcColor name; [catalogId] is Metron's id for a saved Metron arc. */
+/** An arc on the user's list (FEAT-33). [color] is a UserStoryArcColor name; [catalogId] is a saved catalog arc's id, in [catalogSource]. */
 @Serializable
 data class UserStoryArcDto(
     val id: String,
@@ -11,6 +11,8 @@ data class UserStoryArcDto(
     val imageUrl: String? = null,
     val color: String? = null,
     val catalogId: Long? = null,
+    /** Which catalog [catalogId] is in (FEAT-45); missing means Metron. */
+    val catalogSource: String? = null,
 )
 
 /** An arc on the user's list as attached to a comic. */
@@ -20,6 +22,8 @@ data class UserStoryArcRefDto(
     val name: String,
     val color: String? = null,
     val catalogId: Long? = null,
+    /** Which catalog [catalogId] is in (FEAT-45); missing means Metron. */
+    val catalogSource: String? = null,
 )
 
 /** `GET /api/v1/story-arcs`: the account's list, by name. */
@@ -34,6 +38,8 @@ data class SaveUserStoryArcRequest(
     val imageUrl: String? = null,
     val color: String? = null,
     val catalogId: Long? = null,
+    /** Which catalog [catalogId] is in (FEAT-45); missing means Metron. */
+    val catalogSource: String? = null,
 )
 
 /** `POST /api/v1/story-arcs/{id}/entries`: attaches the arc to these comics. */

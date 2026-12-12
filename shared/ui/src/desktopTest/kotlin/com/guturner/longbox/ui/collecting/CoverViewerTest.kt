@@ -1,5 +1,6 @@
 package com.guturner.longbox.ui.collecting
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -9,6 +10,9 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.runComposeUiTest
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
+import com.guturner.longbox.ui.LocalPlatform
+import com.guturner.longbox.ui.PlatformServices
+import com.guturner.longbox.ui.ScannerContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -19,8 +23,19 @@ class CoverViewerTest {
     private val zoom = CoverZoom()
     private var closed = false
 
+    /** The cover image asks the platform how to load its URL, as every screen does. */
+    private val platform = object : PlatformServices {
+        override suspend fun requestGoogleIdToken(): String? = null
+
+        override val scanner: ScannerContent? = null
+    }
+
     private fun ComposeUiTest.showCover() {
-        setContent { CoverViewer(ComicBookCover("Cover A", imageUrl = null, upc = null), onClose = { closed = true }, zoom = zoom) }
+        setContent {
+            CompositionLocalProvider(LocalPlatform provides platform) {
+                CoverViewer(ComicBookCover("Cover A", imageUrl = null, upc = null), onClose = { closed = true }, zoom = zoom)
+            }
+        }
     }
 
     @Test

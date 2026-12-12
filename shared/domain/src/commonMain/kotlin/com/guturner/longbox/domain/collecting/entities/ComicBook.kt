@@ -25,7 +25,7 @@ data class ComicBook(
     val storyArcs: List<StoryArcRef>,
     val upc: String?,
 ) {
-    val displayTitle: String get() = "${series.name} #${issueNumber.raw}"
+    val displayTitle: String get() = "${series.name} (${series.yearBegan}) #${issueNumber.raw}"
 
     val writers: List<ComicBookCreatorRef>
         get() = credits.filter { ComicBookCreatorRole.WRITER in it.roles }.map { it.comicBookCreator }

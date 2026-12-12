@@ -18,6 +18,7 @@ import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
@@ -48,6 +49,7 @@ import com.guturner.longbox.server.sorting.events.ContainerEvent
 import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import com.guturner.longbox.server.tagging.persistence.SaveArcResult
+import com.guturner.longbox.server.tagging.persistence.SavedCatalogArc
 import com.guturner.longbox.server.tagging.persistence.UserStoryArcStore
 import java.time.Instant
 import java.time.LocalDate
@@ -149,6 +151,8 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         return rows.remove(entryId) != null
     }
     override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = rows.filterKeys { owners[it] == userId }.values.toList()
+
+    override suspend fun collectedComicBooks(): List<ComicBook> = rows.values.mapNotNull { it.comicBook }.distinctBy { it.id }
     override suspend fun countToday(
         userId: UUID,
         since: Instant,
@@ -614,6 +618,19 @@ class MockUserStoryArcStore : UserStoryArcStore {
     ): Boolean {
         if (arcs[arcId]?.first != userId) return false
         attached -= arcId to entryId
+        return true
+    }
+
+    override suspend fun catalogArcsOutside(source: IntegrationId): List<SavedCatalogArc> =
+        arcs.mapNotNull { (arcId, owned) -> owned.second.catalogId?.takeIf { it.source != source }?.let { SavedCatalogArc(arcId, owned.second.name, it) } }
+
+    override suspend fun relink(
+        arcId: UUID,
+        catalogId: StoryArcId,
+    ): Boolean {
+        val (userId, arc) = arcs[arcId] ?: return false
+        if (arcs.values.any { it.first == userId && it.second.catalogId == catalogId }) return false
+        arcs[arcId] = userId to arc.copy(catalogId = catalogId)
         return true
     }
 

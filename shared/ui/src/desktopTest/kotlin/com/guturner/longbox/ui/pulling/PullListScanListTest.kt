@@ -71,8 +71,8 @@ class PullListScanListTest {
         onNodeWithText("75960609558200211").assertIsDisplayed()
         onNodeWithText("Loading UPC…").assertIsDisplayed()
         onNodeWithText("No UPC in the catalog").assertIsDisplayed()
-        onNodeWithContentDescription("Batman #1, scanned").assertIsDisplayed()
-        onNodeWithContentDescription("Superman #1, not scanned").assertIsDisplayed()
+        onNodeWithContentDescription("Batman (2016) #1, scanned").assertIsDisplayed()
+        onNodeWithContentDescription("Superman (2016) #1, not scanned").assertIsDisplayed()
     }
 
     @Test

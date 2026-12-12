@@ -45,6 +45,8 @@ kotlin {
                 implementation(kotlin("test"))
                 implementation(libs.compose.ui.test)
                 implementation(compose.desktop.currentOs)
+                // Dispatchers.Main for the view models screens are tested with, as the desktop app has.
+                implementation(libs.kotlinx.coroutines.swing)
             }
         }
     }

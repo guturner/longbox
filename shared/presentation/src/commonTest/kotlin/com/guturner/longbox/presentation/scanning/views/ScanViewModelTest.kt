@@ -263,7 +263,7 @@ class ScanViewModelTest {
         assertTrue(accepted)
         assertTrue(repo.queuedBarcodes.isEmpty())
         val pending = assertNotNull(viewModel.state.value.duplicatePending)
-        assertEquals("Series 1 #1", pending.displayTitle)
+        assertEquals("Series 1 (2024) #1", pending.displayTitle)
         assertEquals(2, pending.copyCount)
         assertNull(pending.moveComicBookCollectionEntryId, "No container selected, so there's nothing to move it to")
     }
@@ -418,7 +418,7 @@ class ScanViewModelTest {
         // Then
         val card = assertNotNull(vm.state.value.ownership)
         assertEquals("You own this", card.title)
-        assertEquals("Series 1 #1 · 3 copies", card.detail)
+        assertEquals("Series 1 (2024) #1 · 3 copies", card.detail)
         assertTrue(card.owned)
         assertNull(card.barcode, "Nothing to add when you already own it")
     }
@@ -433,7 +433,7 @@ class ScanViewModelTest {
         vm.onDetected("759606095582", "00111")
 
         // Then
-        assertEquals("Series 1 #1", vm.state.value.ownership?.detail)
+        assertEquals("Series 1 (2024) #1", vm.state.value.ownership?.detail)
     }
 
     @Test
@@ -448,7 +448,7 @@ class ScanViewModelTest {
         // Then: not owned, but the user is told they have the issue, and can still buy this cover
         val card = assertNotNull(vm.state.value.ownership)
         assertEquals("You own a different cover", card.title)
-        assertEquals("You have Series 1 #1, but not this cover/printing (cover 2, printing 1).", card.detail)
+        assertEquals("You have Series 1 (2024) #1, but not this cover/printing (cover 2, printing 1).", card.detail)
         assertFalse(card.owned)
         assertEquals("75960609558200121", card.barcode?.fullBarcode)
     }

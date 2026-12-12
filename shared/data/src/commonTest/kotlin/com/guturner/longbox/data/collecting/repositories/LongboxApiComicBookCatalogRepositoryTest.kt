@@ -6,9 +6,12 @@ import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.InMemoryKeyValueStore
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -44,8 +47,15 @@ class LongboxApiComicBookCatalogRepositoryTest {
         failure?.let { return respond("", it) }
         return when (request.url.encodedPath) {
             "$API_V1/catalog/publishers" -> ok("""{"publishers":[{"id":7,"name":"Image"}]}""")
+
             "$API_V1/catalog/series" -> ok("""{"series":[{"id":500,"displayName":"Saga (2012)","publisher":{"id":7,"name":"Image"},"yearBegan":2012}]}""")
+
             "$API_V1/releases" -> ok("""{"from":"2024-10-02","to":"2024-10-08","comics":[]}""")
+
+            "$API_V1/arcs/61292" -> request.url.parameters["source"].let { source ->
+                ok("""{"id":61292,"name":"${if (source == "comicvine") "DC K.O." else "Metron's arc"}"${source?.let { ",\"source\":\"$it\"" }.orEmpty()}}""")
+            }
+
             else -> respond("", HttpStatusCode.NotFound)
         }
     }
@@ -100,6 +110,22 @@ class LongboxApiComicBookCatalogRepositoryTest {
 
         // Then
         assertIs<Result.Failure>(result)
+    }
+
+    @Test
+    fun testAnArcIsAskedForFromItsCatalog() = runTest {
+        // Given
+        val catalog = catalog()
+
+        // When (FEAT-45)
+        val comicVine = catalog.findStoryArcById(StoryArcId(61292, IntegrationId.COMICVINE))
+        val metron = catalog.findStoryArcById(StoryArcId(61292))
+
+        // Then: Metron's needs no source, as before
+        assertEquals(Result.Success(StoryArc(StoryArcId(61292, IntegrationId.COMICVINE), "DC K.O.", null, null)), comicVine)
+        assertEquals(Result.Success(StoryArc(StoryArcId(61292), "Metron's arc", null, null)), metron)
+        val arcRequests = requests.filter { it.url.encodedPath == "$API_V1/arcs/61292" }
+        assertEquals(listOf("comicvine", null), arcRequests.map { it.url.parameters["source"] })
     }
 
     private fun catalog() = LongboxApiComicBookCatalogRepository(

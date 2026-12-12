@@ -344,7 +344,7 @@ class JdbcContainerStoreTest {
         assertEquals(ComicBookCollectionEntryLifecycleState.IN_BOX, moved.state)
         assertEquals(box.id, moved.containerId)
         assertEquals("Long Box 1", moved.containerName)
-        assertEquals("Batman #1", moved.comicBook?.displayTitle)
+        assertEquals("Batman (2024) #1", moved.comicBook?.displayTitle)
     }
 
     @Test

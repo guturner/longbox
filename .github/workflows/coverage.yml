@@ -45,6 +45,11 @@ jobs:
       - name: Check architecture (ArchUnit)
         run: ./gradlew :architecture:test
 
+      # Compose UI tests for the desktop app. Kover doesn't measure :shared:ui, so without this step they never ran in CI.
+      # The runner has no display, so they run under a virtual one.
+      - name: UI tests (Compose desktop)
+        run: xvfb-run --auto-servernum ./gradlew :shared:ui:desktopTest
+
       # ── Produces XML and HTML reports ─────────────────────────
       - name: Generate coverage reports
         run: |

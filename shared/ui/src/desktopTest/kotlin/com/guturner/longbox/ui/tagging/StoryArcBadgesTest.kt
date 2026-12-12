@@ -64,7 +64,7 @@ class StoryArcBadgesTest {
 
         // Then: names, not just dots (FIX-75)
         onNodeWithContentDescription("In Arc 1, Arc 2").assertIsDisplayed()
-        onNodeWithText("Arc 1", useUnmergedTree = true).assertDoesNotExist() // read once, via the description
+        onNodeWithText("Arc 1").assertDoesNotExist() // what a screen reader sees: read once, via the description
     }
 
     @Test

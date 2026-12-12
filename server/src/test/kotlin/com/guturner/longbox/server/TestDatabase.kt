@@ -41,7 +41,8 @@ object TestDatabase {
         runBlocking {
             db!!.transaction {
                 // app_user cascades to auth_token, container and collection_entry.
-                prepare("truncate app_user, catalog_upc, catalog_issue, catalog_creator, catalog_arc cascade").use { it.execute() }
+                val tables = "app_user, catalog_upc, catalog_issue, catalog_creator, catalog_arc, integration_issue_details, integration_story_arc"
+                prepare("truncate $tables cascade").use { it.execute() }
             }
         }
         return db!!

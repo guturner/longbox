@@ -3,10 +3,14 @@ package com.guturner.longbox.contract.collecting.mappers
 import com.guturner.longbox.contract.collecting.dtos.ComicBookSeriesSummaryDto
 import com.guturner.longbox.contract.collecting.dtos.SeriesSearchResponse
 import com.guturner.longbox.contract.crediting.dtos.ComicBookPublisherDto
+import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
 import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
+import com.guturner.longbox.contract.sorting.mappers.StoryArcMapper
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
@@ -63,5 +67,31 @@ class CatalogSearchMapperTest {
         // Then
         assertEquals(StoryArcRefDto(42, "Knightfall"), dto)
         assertEquals(arc, CatalogSearchMapper.asStoryArcRef(dto))
+    }
+
+    @Test
+    fun testStoryArcRefsKeepTheirCatalog() {
+        // Given (FEAT-45)
+        val comicVine = StoryArcRef(StoryArcId(61292, IntegrationId.COMICVINE), "DC K.O.")
+        val metron = StoryArcRef(StoryArcId(2071), "DC K.O.")
+
+        // When / Then: Metron's are written as they were before FEAT-45
+        assertEquals(StoryArcRefDto(61292, "DC K.O.", "comicvine"), CatalogSearchMapper.asStoryArcRefDto(comicVine))
+        assertEquals(StoryArcRefDto(2071, "DC K.O."), CatalogSearchMapper.asStoryArcRefDto(metron))
+        assertEquals(comicVine, CatalogSearchMapper.asStoryArcRef(StoryArcRefDto(61292, "DC K.O.", "comicvine")))
+        assertEquals(metron, CatalogSearchMapper.asStoryArcRef(StoryArcRefDto(2071, "DC K.O.")))
+    }
+
+    @Test
+    fun testStoryArcsKeepTheirCatalog() {
+        // Given
+        val arc = StoryArc(StoryArcId(61292, IntegrationId.COMICVINE), "DC K.O.", "A tournament.", null)
+
+        // When
+        val dto = StoryArcMapper.asStoryArcDto(arc)
+
+        // Then
+        assertEquals(StoryArcDto(61292, "DC K.O.", "A tournament.", null, "comicvine"), dto)
+        assertEquals(arc, StoryArcMapper.asStoryArc(dto))
     }
 }

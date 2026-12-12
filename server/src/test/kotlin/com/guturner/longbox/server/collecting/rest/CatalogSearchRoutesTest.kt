@@ -10,12 +10,14 @@ import com.guturner.longbox.contract.crediting.dtos.ComicBookPublisherDto
 import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.collecting.usecases.SearchStoryArcsUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.server.MockComicBookCatalogSearchRepository
+import com.guturner.longbox.server.StoryArcCatalogOf
 import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.jsonClient
 import com.guturner.longbox.server.longboxApi
@@ -41,7 +43,9 @@ class CatalogSearchRoutesTest {
         storyArcs += StoryArcRef(StoryArcId(42), "Knightfall")
     }
 
-    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { catalogSearchRoutes(search) }
+    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) {
+        catalogSearchRoutes(search, SearchStoryArcsUseCase(listOf(StoryArcCatalogOf(search = search))))
+    }
 
     private suspend fun ApplicationTestBuilder.signedIn(): HttpClient = jsonClient(sessions.signIn().tokens.accessToken)
 

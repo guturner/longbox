@@ -86,7 +86,11 @@ import kotlinx.serialization.Serializable
 
 @Serializable internal data class CreatorRoute(val id: Long)
 
-@Serializable internal data class StoryArcRoute(val id: Long)
+@Serializable internal data class StoryArcRoute(
+    val id: Long,
+    /** The catalog the arc is from (FEAT-45); null for Metron. */
+    val source: String? = null,
+)
 
 @Serializable internal data object ReleasesRoute
 
@@ -291,15 +295,16 @@ private fun SignedInApp(
         composable<ComicRoute> { entry ->
             val route = entry.toRoute<ComicRoute>()
             val id = ComicBookId(route.id)
-            val vm = viewModel(key = "comic-${id.value}") { ComicBookDetailViewModel(id, graph.lookupComicBookInCatalog, graph.collectionRepository) }
+            val vm = viewModel(key = "comic-${id.value}") {
+                ComicBookDetailViewModel(id, graph.lookupComicBookInCatalog, graph.collectionRepository, graph.pullList, graph.lookupStoryArcInCatalog)
+            }
             ComicBookDetailScreen(
                 viewModel = vm,
                 onBack = navigator::back,
                 onGoHome = navigator::goHome,
                 onOpenCreator = { nav.navigate(CreatorRoute(it.value)) },
-                onOpenStoryArc = { nav.navigate(StoryArcRoute(it.id.value)) },
+                onOpenStoryArc = { nav.navigate(StoryArcRoute(it.id.value, it.id.sourceName)) },
                 onRemoveCopy = comicBookCollectionViewModel::remove,
-                onAddSeriesToPullList = pullListVm::addSeries,
                 containers = containersState.containers,
                 onMoveToContainer = comicBookCollectionViewModel::moveToContainer,
                 onRemoveFromContainer = comicBookCollectionViewModel::removeFromContainer,
@@ -322,8 +327,9 @@ private fun SignedInApp(
             )
         }
         composable<StoryArcRoute> { entry ->
-            val id = StoryArcId(entry.toRoute<StoryArcRoute>().id)
-            val vm = viewModel(key = "arc-${id.value}") { StoryArcViewModel(id, graph.lookupStoryArcInCatalog) }
+            val route = entry.toRoute<StoryArcRoute>()
+            val id = StoryArcId.of(route.id, route.source)
+            val vm = viewModel(key = "arc-${id.source}-${id.value}") { StoryArcViewModel(id, graph.lookupStoryArcInCatalog) }
             StoryArcScreen(
                 viewModel = vm,
                 onBack = navigator::back,
@@ -461,9 +467,9 @@ private fun HelpScreen(
             item {
                 HelpSection(
                     "Story arcs",
-                    "On Show All Comics, Menu → Story Arcs lists your arcs, the same on every device. Tap + to add one of Metron's story arcs " +
-                        "or events, or make your own with a name, description, image and colour. Tap an arc to see its comics.\n\n" +
-                        "To add comics to an arc by hand, tap Arcs next to a copy on its comic page, or long-press comics to select " +
+                    "On Show All Comics, Menu → Story Arcs lists your arcs, the same on every device. Tap + to add a story arc or event " +
+                        "from the catalog, or make your own with a name, description, image and colour. Tap an arc to see its comics.\n\n" +
+                        "To add comics to an arc by hand, open Story Arcs on a comic's page and tap the pencil, or long-press comics to select " +
                         "them and tap Tag. Arcs show on the covers by colour and name; up to 3, then \"+N more\".",
                 )
             }

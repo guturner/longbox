@@ -24,6 +24,7 @@ ktlint-cli = "1.8.0"              # verified: github.com/pinterest/ktlint/releas
 ktlint-gradle = "14.2.0"          # verified: plugins.gradle.org/plugin/org.jlleitschuh.gradle.ktlint (Mar 12 2026)
 hikari = "6.3.0"                  # check
 logback = "1.5.18"                # check
+snakeyaml = "2.7"                 # verified: repo1.maven.org org/yaml/snakeyaml maven-metadata (Dec 2026)
 testcontainers = "2.0.5"          # verified: mvnrepository.com testcontainers-postgresql (Apr 20 2026)
 google-api-client = "2.8.0"       # check
 java-keyring = "1.0.4"            # check
@@ -93,6 +94,7 @@ flyway-postgres = { module = "org.flywaydb:flyway-database-postgresql", version.
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgres" }
 hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
 # 2.x renamed the module (was org.testcontainers:postgresql) and moved PostgreSQLContainer to org.testcontainers.postgresql.
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }

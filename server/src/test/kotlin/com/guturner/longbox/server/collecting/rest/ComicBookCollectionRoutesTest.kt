@@ -9,11 +9,18 @@ import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
 import com.guturner.longbox.contract.scanning.dtos.ScanRequest
 import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
+import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
+import com.guturner.longbox.domain.collecting.entities.IssueDetails
 import com.guturner.longbox.domain.collecting.entities.StoryArc
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
+import com.guturner.longbox.domain.collecting.usecases.FindStoryArcUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookBarcodeError
 import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
@@ -21,7 +28,9 @@ import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockComicBookBarcodeRepository
 import com.guturner.longbox.server.MockComicBookCatalogRepository
 import com.guturner.longbox.server.MockComicBookCollectionStore
+import com.guturner.longbox.server.MockIssueDetailsRepository
 import com.guturner.longbox.server.RecordingEventPublisher
+import com.guturner.longbox.server.StoryArcCatalogOf
 import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
 import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
@@ -54,8 +63,15 @@ class ComicBookCollectionRoutesTest {
     private val events = RecordingEventPublisher()
     private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(MockComicBookBarcodeRepository()), events)
     private val collection = ComicBookCollectionService(store, consumer, events)
+    private val comicVine = MockIssueDetailsRepository(IntegrationId.COMICVINE)
+    private val metron = MockIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true)
+    private val enrich = EnrichComicBooksUseCase(listOf(comicVine, metron), listOf(comicVine, metron))
+    private val comicVineArcs = MockComicBookCatalogRepository()
 
-    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { comicBookCollectionRoutes(collection, catalog) }
+    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) {
+        val arcCatalogs = listOf(StoryArcCatalogOf(catalog), StoryArcCatalogOf(comicVineArcs, source = IntegrationId.COMICVINE))
+        comicBookCollectionRoutes(collection, catalog, enrich, FindStoryArcUseCase(arcCatalogs))
+    }
 
     private suspend fun ApplicationTestBuilder.signedIn(googleToken: String = TestSessions.OWNER_GOOGLE_TOKEN): HttpClient =
         jsonClient(sessions.signIn(googleToken).tokens.accessToken)
@@ -344,5 +360,63 @@ class ComicBookCollectionRoutesTest {
         // Then
         assertEquals(HttpStatusCode.TooManyRequests, response.status)
         assertEquals(120L, response.body<ApplicationErrorDto>().retryAfterSeconds)
+    }
+
+    @Test
+    fun testComicDetailTakesComicVinesSummaryAndArcs() = testApplication {
+        // Given: ComicVine knows issue 42's summary and arcs (FEAT-45)
+        api()
+        catalog.comicBooks += Fixtures.comicBook(42)
+        val arc = StoryArcRef(StoryArcId(61292, IntegrationId.COMICVINE), "DC K.O.")
+        comicVine.lookups[ComicBookId(42)] = IssueDetails("Heroes fight Darkseid.", listOf(arc))
+
+        // When
+        val comic = signedIn().get("$API_V1/comics/42").body<ComicBookDto>()
+
+        // Then: the arc says which catalog it's from
+        assertEquals("Heroes fight Darkseid.", comic.summary)
+        assertEquals(listOf(StoryArcRefDto(61292, "DC K.O.", source = "comicvine")), comic.storyArcs)
+    }
+
+    @Test
+    fun testComicDetailFallsBackToMetronWhenComicVineHasNothing() = testApplication {
+        // Given
+        api()
+        catalog.comicBooks += Fixtures.comicBook(42).copy(summary = "Metron's summary.")
+
+        // When
+        val comic = signedIn().get("$API_V1/comics/42").body<ComicBookDto>()
+
+        // Then
+        assertEquals("Metron's summary.", comic.summary)
+        assertEquals(listOf(ComicBookId(42)), comicVine.lookedUp)
+    }
+
+    @Test
+    fun testStoryArcFromComicVine() = testApplication {
+        // Given
+        api()
+        comicVineArcs.storyArcs += StoryArc(StoryArcId(6, IntegrationId.COMICVINE), "Court of Owls", null, null)
+        catalog.storyArcs += StoryArc(StoryArcId(6), "The Zoo", null, null)
+        val client = signedIn()
+
+        // When
+        val fromComicVine = client.get("$API_V1/arcs/6?source=comicvine").body<StoryArcDto>()
+        val fromMetron = client.get("$API_V1/arcs/6").body<StoryArcDto>()
+
+        // Then: the same number, two different arcs
+        assertEquals(StoryArcDto(6, "Court of Owls", source = "comicvine"), fromComicVine)
+        assertEquals(StoryArcDto(6, "The Zoo"), fromMetron)
+    }
+
+    @Test
+    fun testStoryArcFromAnUnknownSourceIsNotFound() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When / Then
+        assertEquals(HttpStatusCode.NotFound, client.get("$API_V1/arcs/6?source=marvel").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("$API_V1/arcs/6?source=Not%20A%20Name").status)
     }
 }

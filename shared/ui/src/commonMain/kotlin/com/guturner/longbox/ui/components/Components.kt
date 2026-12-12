@@ -69,7 +69,6 @@ fun CoverImage(
     contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
-    val platform = LocalPlatform.current
     Box(
         modifier
             .aspectRatio(COVER_ASPECT)
@@ -79,7 +78,8 @@ fun CoverImage(
     ) {
         if (url != null) {
             AsyncImage(
-                model = platform.imageUrl(url),
+                // Read only when there's a picture to load, so a coverless comic needs no platform.
+                model = LocalPlatform.current.imageUrl(url),
                 contentDescription = contentDescription,
                 imageLoader = coverImageLoader(),
                 contentScale = ContentScale.Crop,
@@ -151,6 +151,17 @@ fun RainbowStripe(
 fun MetronAttribution(modifier: Modifier = Modifier) {
     Text(
         "Comic data from Metron (metron.cloud), CC BY-SA 4.0",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        modifier = modifier,
+    )
+}
+
+/** Where summaries and story arcs can come from, on the pages that show them (FEAT-45). */
+@Composable
+fun ComicVineAttribution(modifier: Modifier = Modifier) {
+    Text(
+        "Summaries and story arcs may come from Comic Vine (comicvine.gamespot.com)",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         modifier = modifier,

@@ -31,7 +31,11 @@ services:
       DATABASE_PASSWORD_FILE: /run/secrets/db_password
       METRON_PASSWORD_FILE: /run/secrets/metron_password
       EBAY_CLIENT_SECRET_FILE: /run/secrets/ebay_client_secret   # Price Check (FEAT-42); EBAY_CLIENT_ID is in .env
-    secrets: [db_password, metron_password, ebay_client_secret]
+      COMICVINE_API_KEY_FILE: /run/secrets/comicvine_api_key      # summaries and story arcs (FEAT-45)
+      INTEGRATIONS_FILE: /app/integrations.yml                    # which integration does each job (FEAT-45)
+    secrets: [db_password, metron_password, ebay_client_secret, comicvine_api_key]
+    volumes:
+      - ./integrations.yml:/app/integrations.yml:ro
     ports:
       - "8080:8080"
     networks: [internal, egress]
@@ -70,6 +74,8 @@ secrets:
     file: ./secrets/metron_password
   ebay_client_secret:
     file: ./secrets/ebay_client_secret
+  comicvine_api_key:
+    file: ./secrets/comicvine_api_key
 
 volumes:
   longbox-local-pg:

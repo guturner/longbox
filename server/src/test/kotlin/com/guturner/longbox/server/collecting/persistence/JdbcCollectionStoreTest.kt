@@ -289,7 +289,7 @@ class JdbcCollectionStoreTest {
         val entry = store.find(owner, entryId)!!
         assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, entry.state)
         assertEquals(ComicBookId(140_000), entry.comicBook?.id)
-        assertEquals("Batman #1", entry.comicBook?.displayTitle)
+        assertEquals("Batman (2024) #1", entry.comicBook?.displayTitle)
         assertEquals("Cover B", entry.ownedCoverName)
         assertEquals(1, db.entryRow(entryId).attempts)
     }
@@ -343,6 +343,27 @@ class JdbcCollectionStoreTest {
         val row = db.entryRow(entryId)
         assertEquals(1, row.attempts)
         assertEquals(retryAt, row.nextAttemptAt)
+    }
+
+    @Test
+    fun testCollectedComicBooksAreEveryonesOnceEach() = runTest {
+        // Given: both users own issue 140000, the owner owns 140001, and a scan is still pending
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_001))
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_002))
+        val (mine, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        val (theirs, _) = store.insertPending(stranger, BARCODE, addedAt, clientMutationId = null)
+        val (another, _) = store.insertPending(owner, OTHER_BARCODE, addedAt, clientMutationId = null)
+        store.insertPending(owner, "761941385497", addedAt, clientMutationId = null)
+        store.markResolved(mine, issueId = 140_000, ownedCoverName = null)
+        store.markResolved(theirs, issueId = 140_000, ownedCoverName = null)
+        store.markResolved(another, issueId = 140_001, ownedCoverName = null)
+
+        // When
+        val collected = store.collectedComicBooks()
+
+        // Then: 140002 is only cached, in no one's collection
+        assertEquals(listOf(ComicBookId(140_000), ComicBookId(140_001)), collected.map { it.id })
     }
 
     private companion object {

@@ -12,6 +12,10 @@ data class AppConfig(
     val metron: MetronConfig,
     /** Null when EBAY_CLIENT_ID / EBAY_CLIENT_SECRET aren't set: Price Check is then off (FEAT-42). */
     val ebay: EbayConfig?,
+    /** Null when COMICVINE_API_KEY isn't set: ComicVine is then off, and Longbox falls back as configured (FEAT-45). */
+    val comicVine: ComicVineConfig?,
+    /** Which integration does each job, from INTEGRATIONS_FILE (FEAT-45). */
+    val integrations: IntegrationsConfig,
     val auth: AuthConfig,
     val allowedWebOrigins: List<String>,
     /** Behind Cloud Run / Fly.io TLS terminates at the proxy; trust X-Forwarded-* only then. */
@@ -37,7 +41,7 @@ data class AppConfig(
                 metron = MetronConfig(
                     username = required("METRON_USERNAME"),
                     password = required("METRON_PASSWORD"),
-                    userAgent = env["METRON_USER_AGENT"] ?: "Longbox/0.1 (github.com/guturner)",
+                    userAgent = env["METRON_USER_AGENT"] ?: DEFAULT_USER_AGENT,
                     // Metron's published limits are 20/min and 5,000/day. Stay under both.
                     requestsPerMinute = env["METRON_REQUESTS_PER_MINUTE"]?.toIntOrNull() ?: 18,
                     requestsPerDay = env["METRON_REQUESTS_PER_DAY"]?.toIntOrNull() ?: 4_500,
@@ -58,6 +62,10 @@ data class AppConfig(
                         )
                     }
                 },
+                comicVine = secretOrEnv("COMICVINE_API_KEY")?.takeIf { it.isNotBlank() }?.let { apiKey ->
+                    ComicVineConfig(apiKey = apiKey, userAgent = env["COMICVINE_USER_AGENT"] ?: DEFAULT_USER_AGENT)
+                },
+                integrations = IntegrationsConfig.fromEnvironment(env),
                 auth = AuthConfig(
                     googleClientIds = list("GOOGLE_CLIENT_IDS").ifEmpty { error("GOOGLE_CLIENT_IDS is empty") },
                     allowedEmails = list("ALLOWED_GOOGLE_EMAILS").map { it.lowercase() }
@@ -102,6 +110,20 @@ data class EbayConfig(
 
     override fun toString() = "EbayConfig(clientId=$clientId, clientSecret=***, marketplaceId=$marketplaceId, sandbox=$sandbox)"
 }
+
+/**
+ * ComicVine API key (FEAT-45). The API is for non-commercial use, at 200 requests per resource per hour; how
+ * much of that Longbox spends is set in `integrations.yml` (providers.comicvine).
+ */
+data class ComicVineConfig(
+    val apiKey: String,
+    val userAgent: String,
+) {
+    override fun toString() = "ComicVineConfig(apiKey=***, userAgent=$userAgent)"
+}
+
+/** Who Longbox says it is to outside APIs, which ask clients to identify themselves. */
+const val DEFAULT_USER_AGENT = "Longbox/0.1 (github.com/guturner)"
 
 data class AuthConfig(
     /** Every OAuth client id (Android, desktop, web) whose ID tokens we accept as `aud`. */

@@ -3,6 +3,7 @@ package com.guturner.longbox.contract.tagging.mappers
 import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcDto
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcRefDto
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
@@ -73,5 +74,28 @@ class UserStoryArcMapperTest {
     fun testASaveRequestWithAnUnknownColourIsRefused() {
         // Then
         assertNull(UserStoryArcMapper.asUserStoryArcDraft(SaveUserStoryArcRequest("Mine", color = "TEAL")))
+    }
+
+    @Test
+    fun testAComicVineArcSaysSoAndMetronsSayNothing() {
+        // Given (FEAT-45)
+        val dcKo = knightfall.copy(catalogId = StoryArcId(61292, IntegrationId.COMICVINE))
+
+        // When
+        val dto = UserStoryArcMapper.asUserStoryArcDto(dcKo)
+        val refDto = UserStoryArcMapper.asUserStoryArcRefDto(dcKo.ref)
+        val request = UserStoryArcMapper.asSaveUserStoryArcRequest(dcKo.draft)
+
+        // Then: and Metron's are written as they were before FEAT-45
+        assertEquals("comicvine", dto.catalogSource)
+        assertEquals(dcKo, UserStoryArcMapper.asUserStoryArc(dto))
+        assertEquals(dcKo.ref, UserStoryArcMapper.asUserStoryArcRef(refDto))
+        assertEquals(dcKo.draft, UserStoryArcMapper.asUserStoryArcDraft(request))
+        assertNull(UserStoryArcMapper.asUserStoryArcDto(knightfall).catalogSource)
+    }
+
+    @Test
+    fun testAnUnreadableSourceIsMetron() {
+        assertEquals(StoryArcId(42), UserStoryArcMapper.asUserStoryArc(UserStoryArcDto("a1", "Knightfall", catalogId = 42, catalogSource = "??")).catalogId)
     }
 }

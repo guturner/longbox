@@ -51,18 +51,22 @@ class LongboxApiComicBookCatalogRepository(
                     ?: remote
         }
 
-    override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> =
-        when (val remote = apiClient.get<StoryArcDto> { url.takeFrom("$API_V1/arcs/${id.value}") }) {
-            is Result.Success -> {
-                offlineFirstComicBookCollectionRepository.rememberArc(remote.value)
-                Result.Success(StoryArcMapper.asStoryArc(remote.value))
-            }
-
-            is Result.Failure ->
-                offlineFirstComicBookCollectionRepository.cachedStoryArc(id.value)
-                    ?.let { Result.Success(StoryArcMapper.asStoryArc(it)) }
-                    ?: remote
+    override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> = when (
+        val remote = apiClient.get<StoryArcDto> {
+            url.takeFrom("$API_V1/arcs/${id.value}")
+            id.sourceName?.let { url.parameters.append("source", it) }
         }
+    ) {
+        is Result.Success -> {
+            offlineFirstComicBookCollectionRepository.rememberArc(remote.value)
+            Result.Success(StoryArcMapper.asStoryArc(remote.value))
+        }
+
+        is Result.Failure ->
+            offlineFirstComicBookCollectionRepository.cachedStoryArc(id)
+                ?.let { Result.Success(StoryArcMapper.asStoryArc(it)) }
+                ?: remote
+    }
 
     override suspend fun findComicBookReleasesInRange(
         from: CalendarDate,
