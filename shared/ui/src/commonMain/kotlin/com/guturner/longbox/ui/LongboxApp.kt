@@ -230,7 +230,11 @@ private fun SignedInApp(
         var libraryShowing: String? = null
         val libraryEntries = mutableMapOf<String, NavBackStackEntry>()
         val listener = NavController.OnDestinationChangedListener { controller, _, _ ->
-            libraryShowing?.let { libraryHistory.leave(it, comicBookCollectionViewModel.currentFilter) }
+            libraryShowing?.let {
+                libraryHistory.leave(it, comicBookCollectionViewModel.currentFilter)
+                // A selection belongs to the screen it was made on, so leaving drops it (FIX-91).
+                comicBookCollectionViewModel.clearSelection()
+            }
             val entry = controller.currentBackStackEntry
             libraryShowing = entry?.takeIf { it.destination.hasRoute<LibraryRoute>() }?.id
             libraryShowing?.let { key ->
