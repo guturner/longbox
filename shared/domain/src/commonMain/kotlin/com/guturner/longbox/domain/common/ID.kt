@@ -20,8 +20,25 @@ value class ContainerId(val value: String)
 @JvmInline
 value class PublisherId(val value: Long)
 
-@JvmInline
-value class StoryArcId(val value: Long)
+/**
+ * A story arc in one catalog: ids are only unique within their [source], so Metron's arc 2071 and ComicVine's
+ * arc 2071 are different arcs (FEAT-45). Arcs saved before FEAT-45 are all Metron's.
+ */
+data class StoryArcId(
+    val value: Long,
+    val source: IntegrationId = IntegrationId.METRON,
+) {
+    /** [source]'s name, or null for Metron: how arcs travel in links and requests, so older data reads the same. */
+    val sourceName: String? get() = source.takeIf { it != IntegrationId.METRON }?.value
+
+    companion object {
+        /** A missing or unreadable [sourceName] means Metron, which is what every arc was before FEAT-45. */
+        fun of(
+            value: Long,
+            sourceName: String?,
+        ) = StoryArcId(value, IntegrationId.parse(sourceName) ?: IntegrationId.METRON)
+    }
+}
 
 @JvmInline
 value class UserStoryArcId(val value: String)

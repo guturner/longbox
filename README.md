@@ -32,7 +32,9 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | 🆕 | **New Releases** | This week's covers, streamed in publisher by publisher. |
 | 📋 | **Pull List** | Follow publishers and series. Long-press an issue → **Find on eBay**, preferred sellers first. |
 | 💲 | **Price Check** | Pick printing, cover, grade, raw or slabbed → live eBay listings plus recent sales. |
-| 🌈 | **Story arcs** | Metron's arcs and events, or your own, shown on covers in colour. |
+| 📖 | **Summaries** | Issue summaries from ComicVine, falling back to Metron's. |
+| 🌈 | **Story arcs** | ComicVine's or Metron's arcs and events, or your own, shown on covers in colour. |
+| 🔌 | **Integrations** | Turn Metron, ComicVine and eBay on or off, or swap who does what, in one [`integrations.yml`](docs/INTEGRATIONS.md). |
  
 ## 🗂️ Project layout
  
@@ -44,9 +46,9 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | `shared/presentation` | ViewModels |
 | `shared/ui` | Compose Multiplatform screens |
 | `androidApp` · `desktopApp` · `webApp` | App entry points |
-| `server` | Ktor server, Postgres, Metron and eBay clients |
-| `deploy/local` · `deploy/synology` | Docker Compose files |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Data sources](docs/DATA-SOURCES.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) |
+| `server` | Ktor server, Postgres, and the Metron, ComicVine and eBay clients |
+| `deploy/local` · `deploy/synology` | Docker Compose files and `integrations.yml` |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) |
 | `scripts/` | Release, deploy and dev helpers (see [Scripts](#scripts)) |
  
 ## 🧰 Prerequisites
@@ -55,8 +57,9 @@ Longbox is a **physical comic book** collection management suite. It is designed
 2. **Google OAuth clients**: create three in [Google Cloud Console](https://console.cloud.google.com) (Android, Desktop, Web). All three ids go in `GOOGLE_CLIENT_IDS`, and your email goes in `ALLOWED_GOOGLE_EMAILS`.
 3. **eBay developer account** (optional, for Price Check and Find on eBay preferred sellers): sign up at [developer.ebay.com](https://developer.ebay.com).
    > ⏳ **Approval takes about 1 business day**, so sign up early. After that, create a production keyset and claim the account-deletion exemption. [docs/MARKETPLACE.md](docs/MARKETPLACE.md#getting-ebay-keys) has the steps.
-4. **Android SDK**: Android Studio writes `sdk.dir=…` to `local.properties` for you. Command-line builds need it too.
-5. **Gradle properties** in `~/.gradle/gradle.properties`:
+4. **ComicVine API key** (optional, for issue summaries and story arcs): free at [comicvine.gamespot.com/api](https://comicvine.gamespot.com/api/) for non-commercial use. The key shows as soon as you sign in. [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md#comicvine) explains its limits.
+5. **Android SDK**: Android Studio writes `sdk.dir=…` to `local.properties` for you. Command-line builds need it too.
+6. **Gradle properties** in `~/.gradle/gradle.properties`:
    ```properties
    longbox.serverUrl=http://10.0.2.2:8080          # your server; 10.0.2.2 is the emulator's name for your PC
    longbox.googleWebClientId=<web-client-id>.apps.googleusercontent.com
@@ -72,10 +75,11 @@ mkdir -p deploy/local/secrets && cd deploy/local/secrets
 printf '%s' 'any-db-password'   > db_password
 printf '%s' 'your-metron-pass'  > metron_password
 printf '%s' 'your-ebay-cert-id' > ebay_client_secret   # leave it empty to turn Price Check off
+printf '%s' 'your-comicvine-key' > comicvine_api_key   # leave it empty to use Metron only
 cd -
 ```
  
-**2. Add settings.** Copy [`deploy/synology/.env.example`](deploy/synology/.env.example) to `deploy/local/.env`, fill it in, and add `BEHIND_PROXY=false`.
+**2. Add settings.** Copy [`deploy/synology/.env.example`](deploy/synology/.env.example) to `deploy/local/.env`, fill it in, and add `BEHIND_PROXY=false`. [`deploy/local/integrations.yml`](deploy/local/integrations.yml) already puts ComicVine first with Metron to fall back on; change it to suit ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
  
 **3. Start it.**
 ```bash
@@ -92,7 +96,7 @@ The server is now at **http://localhost:8080**.
 | 📱 Android emulator | Run from Android Studio with `longbox.serverUrl=http://10.0.2.2:8080` |
 | 📱 Android phone | Set `longbox.serverUrl=http://<your-PC-LAN-IP>:8080` and rebuild |
  
-> 💡 For faster server changes, run `./gradlew :server:run` (or from IntelliJ) against your own Postgres. It reads only environment variables (see [`server/.env.example`](server/.env.example)). To serve the web app from it too, build it with `./gradlew :webApp:wasmJsBrowserDistribution` and set `WEB_DIST_DIR` to the full path of `webApp/build/dist/wasmJs/productionExecutable`.
+> 💡 For faster server changes, run `./gradlew :server:run` (or from IntelliJ) against your own Postgres. It reads only environment variables (see [`server/.env.example`](server/.env.example)). To serve the web app from it too, build it with `./gradlew :webApp:wasmJsBrowserDistribution` and set `WEB_DIST_DIR` to the full path of `webApp/build/dist/wasmJs/productionExecutable`. Add `COMICVINE_API_KEY_FILE` and `INTEGRATIONS_FILE=deploy/local/integrations.yml` for ComicVine.
 >
 > Stop the stack: `docker compose -f deploy/local/docker-compose.yml down`
  
@@ -105,6 +109,8 @@ docker-compose.yml          ← deploy/synology/docker-compose.yml
 secrets/db_password         ← random, 32+ characters
 secrets/metron_password
 secrets/ebay_client_secret  ← may be empty
+secrets/comicvine_api_key   ← may be empty
+integrations.yml            ← deploy/synology/integrations.yml
 pgdata/                     ← empty, for Postgres
 backups/                    ← empty, for nightly backups
 ```

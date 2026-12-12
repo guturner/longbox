@@ -7,6 +7,7 @@ import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
 import com.guturner.longbox.contract.scanning.dtos.ScanRequest
 import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
 import com.guturner.longbox.data.collecting.entities.CachedComicBookCollection
+import com.guturner.longbox.data.collecting.entities.storyArcKey
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
 import com.guturner.longbox.data.common.stores.KeyValueStore
@@ -19,6 +20,7 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.repositories.ComicBookScanRepository
@@ -292,13 +294,13 @@ class OfflineFirstComicBookCollectionRepository(
 
     internal fun cachedComicDto(id: Long) = comicBookCollectionCache.value?.entries?.firstNotNullOfOrNull { e -> e.comicBook?.takeIf { it.id == id } }
     internal fun cachedCreator(id: Long) = comicBookCollectionCache.value?.creators?.get(id)
-    internal fun cachedStoryArc(id: Long) = comicBookCollectionCache.value?.storyArcs?.get(id)
+    internal fun cachedStoryArc(id: StoryArcId) = comicBookCollectionCache.value?.storyArcs?.get(storyArcKey(id.value, id.sourceName))
 
     internal suspend fun rememberCreator(dto: ComicBookCreatorDto) =
         comicBookCollectionCache.value?.let { persistCache(it.copy(creators = it.creators + (dto.id to dto))) }
 
     internal suspend fun rememberArc(dto: StoryArcDto) =
-        comicBookCollectionCache.value?.let { persistCache(it.copy(storyArcs = it.storyArcs + (dto.id to dto))) }
+        comicBookCollectionCache.value?.let { persistCache(it.copy(storyArcs = it.storyArcs + (storyArcKey(dto.id, dto.source) to dto))) }
 
     private suspend fun replay(change: PendingChange): Result<Unit> = when (change) {
         is PendingChange.QueueComicBookScan -> {

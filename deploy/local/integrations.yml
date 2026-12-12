@@ -1,0 +1,18 @@
+# Which integration does each job in Longbox (FEAT-45). See docs/INTEGRATIONS.md.
+# Keys never go here: they're Docker secrets (secrets/comicvine_api_key, secrets/ebay_client_secret).
+
+providers:
+  metron:    { enabled: true }   # the catalog: barcodes, issues, new releases, search
+  comicvine:                     # free for non-commercial use, 200 requests per resource per hour
+    enabled: true
+    requestsPerHour: 180         # per resource (issues, arcs, search); ComicVine allows 200
+    backgroundRequestsPerHour: 120   # the share of that the library refresh may use; 0 turns it off
+  ebay:      { enabled: true }   # Price Check and Find on eBay
+
+# Who does each job, in order: the first one with an answer wins.
+# An empty list ([]) switches a job off. A provider without its key is skipped.
+capabilities:
+  catalog:        [metron]
+  storyArcs:      [comicvine, metron]
+  issueSummaries: [comicvine, metron]
+  marketplace:    [ebay]

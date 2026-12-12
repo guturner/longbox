@@ -2,16 +2,23 @@ package com.guturner.longbox.server.collecting.services
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.entities.IssueDetails
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookBarcodeError
+import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockComicBookBarcodeRepository
 import com.guturner.longbox.server.MockComicBookCollectionStore
 import com.guturner.longbox.server.MockContainerStore
+import com.guturner.longbox.server.MockIssueDetailsRepository
 import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
@@ -573,5 +580,29 @@ class ComicBookCollectionServiceTest {
         // Then: named from what's left
         assertEquals(Result.Success(Unit), result)
         assertEquals("SUISQ", containerStore.containers.getValue(UUID.fromString(box.id.value)).name)
+    }
+
+    @Test
+    fun testTheListTakesKnownSummariesAndArcsWithoutAskingProviders() = runTest {
+        // Given: ComicVine already knows issue 42 (FEAT-45); issue 43 hasn't been looked up; a scan is still pending
+        val comicVine = MockIssueDetailsRepository(IntegrationId.COMICVINE)
+        val metron = MockIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true)
+        val arc = StoryArcRef(StoryArcId(61292, IntegrationId.COMICVINE), "DC K.O.")
+        comicVine.known[ComicBookId(42)] = IssueDetails("From ComicVine.", listOf(arc))
+        val enrich = EnrichComicBooksUseCase(listOf(comicVine, metron), listOf(comicVine, metron))
+        val service = ComicBookCollectionService(store, consumer, events, enrichComicBooks = enrich)
+        val (first, _) = store.insertPending(userId, "761941385480", now, clientMutationId = null)
+        val (second, _) = store.insertPending(userId, "761941385497", now, clientMutationId = null)
+        store.insertPending(userId, "761941385503", now, clientMutationId = null)
+        store.rows[first] = store.rows.getValue(first).copy(comicBook = Fixtures.comicBook(42))
+        store.rows[second] = store.rows.getValue(second).copy(comicBook = Fixtures.comicBook(43).copy(summary = "From Metron."))
+
+        // When
+        val entries = service.list(userId)
+
+        // Then
+        assertEquals(listOf("From ComicVine.", "From Metron.", null), entries.map { it.comicBook?.summary })
+        assertEquals(listOf(arc), entries[0].comicBook?.storyArcs)
+        assertEquals(emptyList(), comicVine.lookedUp)
     }
 }

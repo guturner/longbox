@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.tagging.persistence
 
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
@@ -213,5 +214,109 @@ class JdbcUserStoryArcStoreTest {
         // Then
         UserStoryArcColor.entries.forEach { color -> saved(UserStoryArcDraft("Arc ${color.name}", color = color)) }
         assertEquals(UserStoryArcColor.entries.size, store.list(owner).size)
+    }
+
+    @Test
+    fun testACatalogArcKeepsItsSource() = runTest {
+        // Given
+        val dcKo = UserStoryArcDraft("DC K.O.", catalogId = StoryArcId(61292, IntegrationId.COMICVINE))
+
+        // When
+        saved(dcKo)
+
+        // Then
+        assertEquals(StoryArcId(61292, IntegrationId.COMICVINE), store.list(owner).single().catalogId)
+    }
+
+    @Test
+    fun testTheSameNumberInTwoCatalogsIsTwoArcs() = runTest {
+        // Given
+        saved(knightfall)
+
+        // When: ComicVine's arc 42 is another arc entirely
+        val other = store.insert(owner, UUID.randomUUID(), UserStoryArcDraft("Court of Owls", catalogId = StoryArcId(42, IntegrationId.COMICVINE)))
+
+        // Then
+        assertIs<SaveArcResult.Saved>(other)
+        assertEquals(2, store.list(owner).size)
+    }
+
+    @Test
+    fun testChangingAnArcToOneAlreadySavedFromTheSameCatalogClashes() = runTest {
+        // Given
+        saved(UserStoryArcDraft("DC K.O.", catalogId = StoryArcId(61292, IntegrationId.COMICVINE)))
+        val arc = saved(knightfall)
+
+        // When
+        val changed = store.update(owner, arc.uuid, knightfall.copy(catalogId = StoryArcId(61292, IntegrationId.COMICVINE)))
+        val elsewhere = store.update(owner, arc.uuid, knightfall.copy(catalogId = StoryArcId(61292)))
+
+        // Then
+        assertEquals(SaveArcResult.Clash, changed)
+        assertIs<SaveArcResult.Saved>(elsewhere)
+        assertEquals(StoryArcId(61292), store.list(owner).first { it.id == arc.id }.catalogId)
+    }
+
+    @Test
+    fun testCatalogArcsOutsideACatalog() = runTest {
+        // Given
+        val metronArc = saved(knightfall)
+        val theirs = saved(knightfall, userId = stranger)
+        saved(UserStoryArcDraft("DC K.O.", catalogId = StoryArcId(61292, IntegrationId.COMICVINE)))
+        saved(readingOrder)
+
+        // When
+        val outside = store.catalogArcsOutside(IntegrationId.COMICVINE)
+
+        // Then: everyone's Metron arcs, not ComicVine's or arcs of their own
+        assertEquals(
+            setOf(SavedCatalogArc(metronArc.uuid, "Knightfall", StoryArcId(42)), SavedCatalogArc(theirs.uuid, "Knightfall", StoryArcId(42))),
+            outside.toSet(),
+        )
+    }
+
+    @Test
+    fun testRelinkMovesAnArcToAnotherCatalog() = runTest {
+        // Given
+        val arc = saved(knightfall)
+
+        // When
+        val moved = store.relink(arc.uuid, StoryArcId(9, IntegrationId.COMICVINE))
+
+        // Then: everything else stays as the user left it
+        assertTrue(moved)
+        val relinked = store.list(owner).single()
+        assertEquals(StoryArcId(9, IntegrationId.COMICVINE), relinked.catalogId)
+        assertEquals("Knightfall", relinked.name)
+        assertEquals(UserStoryArcColor.RED, relinked.color)
+    }
+
+    @Test
+    fun testRelinkLeavesADuplicateAlone() = runTest {
+        // Given: the same arc saved from both catalogs
+        val metronArc = saved(knightfall)
+        saved(UserStoryArcDraft("Knightfall (ComicVine)", catalogId = StoryArcId(9, IntegrationId.COMICVINE)))
+
+        // When
+        val moved = store.relink(metronArc.uuid, StoryArcId(9, IntegrationId.COMICVINE))
+
+        // Then
+        assertFalse(moved)
+        assertEquals(StoryArcId(42), store.list(owner).first { it.id == metronArc.id }.catalogId)
+        assertFalse(store.relink(UUID.randomUUID(), StoryArcId(9, IntegrationId.COMICVINE)))
+    }
+
+    @Test
+    fun testAttachedArcsCarryTheirSource() = runTest {
+        // Given
+        val arc = saved(UserStoryArcDraft("DC K.O.", catalogId = StoryArcId(61292, IntegrationId.COMICVINE)))
+        val entryId = givenEntry("761941385480")
+        store.attach(owner, arc.uuid, listOf(entryId))
+
+        // When
+        val attached = entries.list(owner).single().userStoryArcs.single()
+
+        // Then
+        assertEquals(StoryArcId(61292, IntegrationId.COMICVINE), attached.catalogId)
     }
 }

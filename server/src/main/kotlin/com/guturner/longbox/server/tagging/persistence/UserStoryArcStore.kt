@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.tagging.persistence
 
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
@@ -48,13 +49,29 @@ interface UserStoryArcStore {
         arcId: UUID,
         entryId: UUID,
     ): Boolean
+
+    /** Every saved catalog arc, on anyone's list, from a catalog other than [source] (FEAT-45). */
+    suspend fun catalogArcsOutside(source: IntegrationId): List<SavedCatalogArc>
+
+    /** Points a saved arc at [catalogId]; false when its user already has that arc saved, so it's left as it was. */
+    suspend fun relink(
+        arcId: UUID,
+        catalogId: StoryArcId,
+    ): Boolean
 }
+
+/** A catalog arc on someone's list, for moving saved arcs between catalogs (FEAT-45). */
+data class SavedCatalogArc(
+    val arcId: UUID,
+    val name: String,
+    val catalogId: StoryArcId,
+)
 
 /** What came of saving an arc. */
 sealed interface SaveArcResult {
     data class Saved(val arc: UserStoryArc) : SaveArcResult
 
-    /** The same Metron arc, or an arc of the user's own with the same name, is already on the list. */
+    /** The same catalog arc, or an arc of the user's own with the same name, is already on the list. */
     data object Clash : SaveArcResult
 
     /** The arc to change isn't the user's. */
@@ -65,7 +82,7 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
 
     override suspend fun list(userId: UUID): List<UserStoryArc> = db.transaction {
         prepare(
-            "select id, name, description, image_url, color, catalog_id from user_story_arc where user_id = ? order by lower(name), created_at",
+            "select id, name, description, image_url, color, catalog_id, catalog_source from user_story_arc where user_id = ? order by lower(name), created_at",
             userId,
         ).queryList(::asUserStoryArc)
     }
@@ -75,12 +92,12 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
         arcId: UUID,
         draft: UserStoryArcDraft,
     ): SaveArcResult = db.transaction {
-        // The unique indexes turn a second copy of a Metron arc, or a second arc of the user's own
+        // The unique indexes turn a second copy of a catalog arc, or a second arc of the user's own
         // with the same name, into no row at all rather than an error.
         val inserted = prepare(
             """
-            insert into user_story_arc (id, user_id, name, description, image_url, color, catalog_id)
-            values (?, ?, ?, ?, ?, ?, ?)
+            insert into user_story_arc (id, user_id, name, description, image_url, color, catalog_id, catalog_source)
+            values (?, ?, ?, ?, ?, ?, ?, ?)
             on conflict do nothing
             """.trimIndent(),
             arcId,
@@ -90,6 +107,7 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
             draft.imageUrl,
             draft.color?.name,
             draft.catalogId?.value,
+            catalogSource(draft),
         ).update()
         if (inserted == 0) SaveArcResult.Clash else SaveArcResult.Saved(asUserStoryArc(arcId, draft))
     }
@@ -103,19 +121,20 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
         if (!isUsers) return@transaction SaveArcResult.NotFound
         if (clashes(userId, arcId, draft)) return@transaction SaveArcResult.Clash
         prepare(
-            "update user_story_arc set name = ?, description = ?, image_url = ?, color = ?, catalog_id = ? where id = ? and user_id = ?",
+            "update user_story_arc set name = ?, description = ?, image_url = ?, color = ?, catalog_id = ?, catalog_source = ? where id = ? and user_id = ?",
             draft.name,
             draft.description,
             draft.imageUrl,
             draft.color?.name,
             draft.catalogId?.value,
+            catalogSource(draft),
             arcId,
             userId,
         ).update()
         SaveArcResult.Saved(asUserStoryArc(arcId, draft))
     }
 
-    /** Another arc on the list is the same Metron arc, or one of the user's own with the same name. */
+    /** Another arc on the list is the same catalog arc, or one of the user's own with the same name. */
     private fun Connection.clashes(
         userId: UUID,
         arcId: UUID,
@@ -123,7 +142,13 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
     ): Boolean {
         val catalogId = draft.catalogId
         val query = if (catalogId != null) {
-            prepare("select 1 from user_story_arc where user_id = ? and id <> ? and catalog_id = ?", userId, arcId, catalogId.value)
+            prepare(
+                "select 1 from user_story_arc where user_id = ? and id <> ? and catalog_source = ? and catalog_id = ?",
+                userId,
+                arcId,
+                catalogId.source.value,
+                catalogId.value,
+            )
         } else {
             prepare("select 1 from user_story_arc where user_id = ? and id <> ? and catalog_id is null and lower(name) = lower(?)", userId, arcId, draft.name)
         }
@@ -167,6 +192,37 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
         true
     }
 
+    override suspend fun catalogArcsOutside(source: IntegrationId): List<SavedCatalogArc> = db.transaction {
+        prepare(
+            "select id, name, catalog_id, catalog_source from user_story_arc where catalog_id is not null and catalog_source <> ? order by created_at",
+            source.value,
+        ).queryList { rs ->
+            SavedCatalogArc(rs.getObject("id", UUID::class.java), rs.getString("name"), StoryArcId.of(rs.getLong("catalog_id"), rs.getString("catalog_source")))
+        }
+    }
+
+    override suspend fun relink(
+        arcId: UUID,
+        catalogId: StoryArcId,
+    ): Boolean = db.transaction {
+        prepare(
+            """
+            update user_story_arc a set catalog_id = ?, catalog_source = ?
+            where a.id = ? and not exists (
+                select 1 from user_story_arc o where o.user_id = a.user_id and o.catalog_source = ? and o.catalog_id = ?
+            )
+            """.trimIndent(),
+            catalogId.value,
+            catalogId.source.value,
+            arcId,
+            catalogId.source.value,
+            catalogId.value,
+        ).update() == 1
+    }
+
+    /** Arcs of the user's own have no catalog; the column still needs a value, and it's never read for them. */
+    private fun catalogSource(draft: UserStoryArcDraft): String = (draft.catalogId?.source ?: IntegrationId.METRON).value
+
     private fun Connection.isUsers(
         userId: UUID,
         arcId: UUID,
@@ -178,7 +234,7 @@ class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
         description = rs.getString("description"),
         imageUrl = rs.getString("image_url"),
         color = asColor(rs.getString("color")),
-        catalogId = rs.getLong("catalog_id").takeUnless { rs.wasNull() }?.let(::StoryArcId),
+        catalogId = rs.getLong("catalog_id").takeUnless { rs.wasNull() }?.let { StoryArcId.of(it, rs.getString("catalog_source")) },
     )
 
     private fun asUserStoryArc(

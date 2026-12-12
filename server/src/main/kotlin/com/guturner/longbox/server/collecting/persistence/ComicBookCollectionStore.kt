@@ -1,6 +1,9 @@
 package com.guturner.longbox.server.collecting.persistence
 
+import com.guturner.longbox.contract.collecting.dtos.ComicBookDto
+import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
@@ -26,6 +29,9 @@ data class QueuedScan(
 
 interface ComicBookCollectionStore {
     suspend fun list(userId: UUID): List<ComicBookCollectionEntry>
+
+    /** Every comic in anyone's collection, once each: what the background refresh keeps details for (FEAT-45). */
+    suspend fun collectedComicBooks(): List<ComicBook>
     suspend fun find(
         userId: UUID,
         entryId: UUID,
@@ -96,10 +102,21 @@ class JdbcCollectionStore(
             .map { entry -> arcs[entry.id.value]?.let { entry.copy(userStoryArcs = it) } ?: entry }
     }
 
+    override suspend fun collectedComicBooks(): List<ComicBook> = db.transaction {
+        prepare(
+            """
+            select i.payload::text as payload
+            from catalog_issue i
+            where exists (select 1 from collection_entry e where e.issue_id = i.id)
+            order by i.id
+            """.trimIndent(),
+        ).queryList { rs -> ComicBookMapper.asComicBook(json.decodeFromString(ComicBookDto.serializer(), rs.getString("payload"))) }
+    }
+
     /** The arcs from the user's list attached to each of their comics, by name (FEAT-33), keyed by entry id. */
     private fun Connection.attachedStoryArcs(userId: UUID): Map<String, List<UserStoryArcRef>> = prepare(
         """
-        select ea.entry_id, a.id, a.name, a.color, a.catalog_id
+        select ea.entry_id, a.id, a.name, a.color, a.catalog_id, a.catalog_source
         from entry_story_arc ea
         join user_story_arc a on a.id = ea.arc_id
         where a.user_id = ?
@@ -111,7 +128,7 @@ class JdbcCollectionStore(
             id = UserStoryArcId(rs.getObject("id", UUID::class.java).toString()),
             name = rs.getString("name"),
             color = UserStoryArcColor.entries.firstOrNull { it.name == rs.getString("color") },
-            catalogId = rs.getLong("catalog_id").takeUnless { rs.wasNull() }?.let(::StoryArcId),
+            catalogId = rs.getLong("catalog_id").takeUnless { rs.wasNull() }?.let { StoryArcId.of(it, rs.getString("catalog_source")) },
         )
     }.groupBy({ it.first }, { it.second })
 

@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.collecting.services
 
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
@@ -23,9 +24,17 @@ class ComicBookCollectionService(
     private val containerAssigner: EntryContainerAssigner? = null,
     /** Told when a removed comic leaves its container, so an unnamed one can rename itself (FEAT-37). */
     private val containerContents: ContainerContentsListener? = null,
+    /** Summaries and story arcs from the providers `integrations.yml` lists; null keeps the catalog's own (FEAT-45). */
+    private val enrichComicBooks: EnrichComicBooksUseCase? = null,
 ) {
 
-    suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = store.list(userId)
+    /** The user's collection, with the summaries and story arcs already known: a list never waits on a provider. */
+    suspend fun list(userId: UUID): List<ComicBookCollectionEntry> {
+        val entries = store.list(userId)
+        val enrich = enrichComicBooks ?: return entries
+        val enriched = enrich.cached(entries.mapNotNull { it.comicBook }.distinctBy { it.id }).associateBy { it.id }
+        return entries.map { entry -> entry.comicBook?.let { comic -> entry.copy(comicBook = enriched[comic.id]) } ?: entry }
+    }
 
     suspend fun queueAddScan(
         userId: UUID,

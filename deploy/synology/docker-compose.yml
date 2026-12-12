@@ -1,7 +1,9 @@
 # Synology DS923+ · Container Manager → Project → Create → upload this file.
 # Folder layout on the NAS (create first):  /volume1/docker/longbox/{pgdata,backups,secrets}
 #   secrets/db_password, secrets/metron_password  -> one value per file, chmod 600
+#   secrets/ebay_client_secret, secrets/comicvine_api_key -> may be empty, which turns that integration off
 #   .env (next to this file)                      -> non-secret settings, see .env.example
+#   integrations.yml (next to this file)          -> which integration does each job, see docs/INTEGRATIONS.md
 name: longbox
 
 services:
@@ -35,8 +37,12 @@ services:
       DATABASE_PASSWORD_FILE: /run/secrets/db_password
       METRON_PASSWORD_FILE: /run/secrets/metron_password
       EBAY_CLIENT_SECRET_FILE: /run/secrets/ebay_client_secret   # Price Check (FEAT-42); EBAY_CLIENT_ID is in .env
+      COMICVINE_API_KEY_FILE: /run/secrets/comicvine_api_key      # summaries and story arcs (FEAT-45)
+      INTEGRATIONS_FILE: /app/integrations.yml                    # which integration does each job (FEAT-45)
       BEHIND_PROXY: "true"        # DSM reverse proxy terminates TLS
-    secrets: [db_password, metron_password, ebay_client_secret]
+    secrets: [db_password, metron_password, ebay_client_secret, comicvine_api_key]
+    volumes:
+      - /volume1/docker/longbox/integrations.yml:/app/integrations.yml:ro
     ports:
       - "127.0.0.1:8080:8080"     # only the DSM reverse proxy (same box) talks to it
     networks: [internal, egress]
@@ -88,3 +94,5 @@ secrets:
     file: /volume1/docker/longbox/secrets/metron_password
   ebay_client_secret:
     file: /volume1/docker/longbox/secrets/ebay_client_secret
+  comicvine_api_key:
+    file: /volume1/docker/longbox/secrets/comicvine_api_key

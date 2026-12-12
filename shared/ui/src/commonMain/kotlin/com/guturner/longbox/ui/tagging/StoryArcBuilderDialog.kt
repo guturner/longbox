@@ -107,15 +107,15 @@ private fun ChooseStep(
             results.value.isNotEmpty() -> {
                 if (!searching) Hint("Arcs your comics are in")
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
-                    items(results.value, key = {
-                        it.id.value
-                    }) { arc -> ResultRow(arc, saved = arc.id in state.savedCatalogIds) { viewModel.selectCatalogArc(arc) } }
+                    items(results.value, key = { "${it.id.source}:${it.id.value}" }) { arc ->
+                        ResultRow(arc, saved = arc.id in state.savedCatalogIds) { viewModel.selectCatalogArc(arc) }
+                    }
                 }
             }
 
             searching -> Hint("No arcs match.")
 
-            else -> Hint("Type at least ${StoryArcBuilderViewModel.MIN_QUERY_LENGTH} letters to search Metron.")
+            else -> Hint("Type at least ${StoryArcBuilderViewModel.MIN_QUERY_LENGTH} letters to search the catalog.")
         }
     }
     TextButton(onClick = viewModel::startCustomArc, modifier = Modifier.fillMaxWidth()) {

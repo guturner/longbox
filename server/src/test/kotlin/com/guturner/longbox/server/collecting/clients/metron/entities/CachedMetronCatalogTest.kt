@@ -1,12 +1,14 @@
 package com.guturner.longbox.server.collecting.clients.metron.entities
 
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.IssueDetails
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
@@ -63,6 +65,9 @@ class CachedMetronCatalogTest {
     /** What the UPC search finds. */
     private var upcMatches: List<Long> = listOf(ISSUE_ID)
 
+    /** The ComicVine id Metron records for the issue and the arc (FEAT-45). */
+    private var cvId: Long? = 1137136
+
     @BeforeTest
     fun setUp() {
         db = TestDatabase.clean()
@@ -94,11 +99,11 @@ class CachedMetronCatalogTest {
             path == "/api/issue/" ->
                 ok("""{"count":${upcMatches.size},"next":null,"results":[${upcMatches.joinToString(",") { listItem(it) }}]}""")
 
-            path == "/api/issue/$ISSUE_ID/" -> ok(ISSUE_JSON)
+            path == "/api/issue/$ISSUE_ID/" -> ok(ISSUE_JSON.replaceFirst("{", "{\"cv_id\":$cvId,"))
 
             path == "/api/creator/$CREATOR_ID/" -> ok("""{"id":$CREATOR_ID,"name":"Scott Snyder","birth":"1976-01-01"}""")
 
-            path == "/api/arc/$ARC_ID/" -> ok("""{"id":$ARC_ID,"name":"The Zoo","desc":"Batman's first arc."}""")
+            path == "/api/arc/$ARC_ID/" -> ok("""{"id":$ARC_ID,"name":"The Zoo","desc":"Batman's first arc.","cv_id":$cvId}""")
 
             path == "/api/publisher/" -> ok(PUBLISHERS_JSON)
 
@@ -495,6 +500,140 @@ class CachedMetronCatalogTest {
 
         // Then
         assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun testFetchingAnIssueRecordsItsComicVineId() = runTest {
+        // Given
+        val catalog = catalog()
+        catalog.findComicBookById(ComicBookId(ISSUE_ID))
+
+        // When
+        val cvIssue = catalog.findComicBookIdIn(ComicBookId(ISSUE_ID), IntegrationId.COMICVINE)
+
+        // Then: read from the cache, not asked again
+        assertEquals(Result.Success(1137136L), cvIssue)
+        assertEquals(listOf("/api/issue/$ISSUE_ID/"), requests)
+    }
+
+    @Test
+    fun testAnIssueCachedBeforeFeat45IsFetchedForItsComicVineIdOnce() = runTest {
+        // Given: cached before Metron's ComicVine ids were recorded
+        db.givenCatalogIssue(Fixtures.comicBook(id = ISSUE_ID), fetchedAt = now)
+        val catalog = catalog()
+
+        // When
+        val first = catalog.findComicBookIdIn(ComicBookId(ISSUE_ID), IntegrationId.COMICVINE)
+        val second = catalog.findComicBookIdIn(ComicBookId(ISSUE_ID), IntegrationId.COMICVINE)
+
+        // Then
+        assertEquals(Result.Success(1137136L), first)
+        assertEquals(first, second)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun testAnIssueWithoutAComicVineIdIsRememberedAsNone() = runTest {
+        // Given
+        cvId = null
+        val catalog = catalog()
+
+        // When
+        val first = catalog.findComicBookIdIn(ComicBookId(ISSUE_ID), IntegrationId.COMICVINE)
+        val second = catalog.findComicBookIdIn(ComicBookId(ISSUE_ID), IntegrationId.COMICVINE)
+
+        // Then
+        assertEquals(Result.Success(null), first)
+        assertEquals(Result.Success(null), second)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun testCrossReferencesToOtherCatalogs() = runTest {
+        // Given
+        val catalog = catalog()
+
+        // When / Then: Metron's own id is itself; catalogs Metron doesn't record are unknown
+        assertEquals(Result.Success(ISSUE_ID), catalog.findComicBookIdIn(ComicBookId(ISSUE_ID), IntegrationId.METRON))
+        assertEquals(Result.Success(null), catalog.findComicBookIdIn(ComicBookId(ISSUE_ID), IntegrationId.EBAY))
+        assertEquals(Result.Success(null), catalog.findComicBookIdIn(ComicBookId(404), IntegrationId.COMICVINE))
+        assertTrue(requests.all { it == "/api/issue/404/" })
+    }
+
+    @Test
+    fun testACrossReferenceFailsWhenMetronDoes() = runTest {
+        // Given
+        metronStatus = HttpStatusCode.InternalServerError
+        val catalog = catalog()
+
+        // When / Then
+        assertIs<Result.Failure>(catalog.findComicBookIdIn(ComicBookId(ISSUE_ID), IntegrationId.COMICVINE))
+        assertIs<Result.Failure>(catalog.findStoryArcIdIn(StoryArcId(ARC_ID), IntegrationId.COMICVINE))
+    }
+
+    @Test
+    fun testAnArcsComicVineIdFromAnEarlierLookup() = runTest {
+        // Given
+        val catalog = catalog()
+        catalog.findStoryArcById(StoryArcId(ARC_ID))
+
+        // When
+        val match = catalog.findStoryArcIdIn(StoryArcId(ARC_ID), IntegrationId.COMICVINE)
+
+        // Then
+        assertEquals(Result.Success(StoryArcId(1137136, IntegrationId.COMICVINE)), match)
+        assertEquals(listOf("/api/arc/$ARC_ID/"), requests)
+    }
+
+    @Test
+    fun testAnArcNotSeenYetIsFetchedAndKept() = runTest {
+        // Given
+        val catalog = catalog()
+
+        // When
+        val match = catalog.findStoryArcIdIn(StoryArcId(ARC_ID), IntegrationId.COMICVINE)
+        val arc = catalog.findStoryArcById(StoryArcId(ARC_ID))
+
+        // Then: one request, and the arc itself is cached too
+        assertEquals(Result.Success(StoryArcId(1137136, IntegrationId.COMICVINE)), match)
+        assertEquals("The Zoo", arc.successValue().name)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun testArcCrossReferencesThatCantBe() = runTest {
+        // Given
+        val catalog = catalog()
+        val comicVineArc = StoryArcId(5, IntegrationId.COMICVINE)
+
+        // When / Then
+        assertEquals(Result.Success(comicVineArc), catalog.findStoryArcIdIn(comicVineArc, IntegrationId.COMICVINE))
+        assertEquals(Result.Success(null), catalog.findStoryArcIdIn(comicVineArc, IntegrationId.METRON))
+        assertEquals(Result.Success(null), catalog.findStoryArcIdIn(StoryArcId(ARC_ID), IntegrationId.EBAY))
+        assertEquals(Result.Success(null), catalog.findStoryArcIdIn(StoryArcId(404), IntegrationId.COMICVINE))
+        cvId = null
+        assertEquals(Result.Success(null), catalog.findStoryArcIdIn(StoryArcId(ARC_ID), IntegrationId.COMICVINE))
+    }
+
+    @Test
+    fun testAnotherCatalogsArcIsNotMetrons() = runTest {
+        // When / Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), catalog().findStoryArcById(StoryArcId(ARC_ID, IntegrationId.COMICVINE)))
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun testMetronsDetailsAreItsIssuesOwn() = runTest {
+        // Given
+        val arc = StoryArcRef(StoryArcId(ARC_ID), "The Zoo")
+        val comic = Fixtures.comicBook(id = ISSUE_ID).copy(summary = "Batman begins.", storyArcs = listOf(arc))
+        val catalog = catalog()
+
+        // When / Then
+        assertEquals(IntegrationId.METRON, catalog.source)
+        assertEquals(mapOf(comic.id to IssueDetails("Batman begins.", listOf(arc))), catalog.cachedIssueDetails(listOf(comic)))
+        assertEquals(Result.Success(IssueDetails("Batman begins.", listOf(arc))), catalog.findIssueDetails(comic))
+        assertTrue(requests.isEmpty())
     }
 
     private companion object {

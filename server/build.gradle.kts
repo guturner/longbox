@@ -42,6 +42,7 @@ dependencies {
     implementation(libs.flyway.core)
     implementation(libs.flyway.postgres)
     implementation(libs.logback)
+    implementation(libs.snakeyaml) // integrations.yml (FEAT-45)
 
     testImplementation(kotlin("test"))
     testImplementation(libs.ktor.server.test.host)

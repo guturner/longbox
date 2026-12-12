@@ -7,17 +7,14 @@ import com.guturner.longbox.contract.collecting.mappers.ComicBookCoverMapper.asC
 import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorCreditDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorRefDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookPublisherDto
-import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeries
-import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
-import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.constants.ComicBookCreatorRole
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorCredit
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorRef
@@ -41,7 +38,7 @@ object ComicBookMapper {
                 credit.roles.map { it.name },
             )
         },
-        storyArcs = comicBook.storyArcs.map { StoryArcRefDto(it.id.value, it.name) },
+        storyArcs = comicBook.storyArcs.map(CatalogSearchMapper::asStoryArcRefDto),
         upc = comicBook.upc,
     )
 
@@ -65,7 +62,7 @@ object ComicBookMapper {
                 roles = credit.roles.mapNotNull { role -> ComicBookCreatorRole.entries.firstOrNull { it.name == role } }.toSet(),
             )
         },
-        storyArcs = dto.storyArcs.map { StoryArcRef(StoryArcId(it.id), it.name) },
+        storyArcs = dto.storyArcs.map(CatalogSearchMapper::asStoryArcRef),
         upc = dto.upc,
     )
 }

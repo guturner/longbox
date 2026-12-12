@@ -11,10 +11,13 @@ import com.guturner.longbox.contract.crediting.mappers.ComicBookCreatorMapper
 import com.guturner.longbox.contract.scanning.dtos.ScanRequest
 import com.guturner.longbox.contract.sorting.mappers.StoryArcMapper
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
+import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
+import com.guturner.longbox.domain.collecting.usecases.FindStoryArcUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
@@ -34,9 +37,15 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 
+/**
+ * The collection, and catalog lookups. A comic's summary and story arcs come from the providers
+ * `integrations.yml` lists ([enrichComicBooks]), and an arc from the catalog its id belongs to (FEAT-45).
+ */
 fun Route.comicBookCollectionRoutes(
     collection: ComicBookCollectionService,
     catalog: ComicBookCatalogRepository,
+    enrichComicBooks: EnrichComicBooksUseCase,
+    findStoryArc: FindStoryArcUseCase,
 ) {
     authenticate(SESSION_AUTH) {
         rateLimit(API_RATE_LIMIT) {
@@ -73,7 +82,10 @@ fun Route.comicBookCollectionRoutes(
             route(API_V1) {
                 get("comics/{id}") {
                     val id = call.parameters["id"]?.toLongOrNull() ?: return@get call.respondError(ApplicationError.NotFound)
-                    call.respondOutcome(catalog.findComicBookById(ComicBookId(id))) { ComicBookMapper.asComicBookDto(it) }
+                    when (val found = catalog.findComicBookById(ComicBookId(id))) {
+                        is Result.Success -> call.respond(ComicBookMapper.asComicBookDto(enrichComicBooks.fresh(found.value)))
+                        is Result.Failure -> call.respondError(found.error)
+                    }
                 }
                 get("creators/{id}") {
                     val id = call.parameters["id"]?.toLongOrNull() ?: return@get call.respondError(ApplicationError.NotFound)
@@ -81,7 +93,13 @@ fun Route.comicBookCollectionRoutes(
                 }
                 get("arcs/{id}") {
                     val id = call.parameters["id"]?.toLongOrNull() ?: return@get call.respondError(ApplicationError.NotFound)
-                    call.respondOutcome(catalog.findStoryArcById(StoryArcId(id))) { StoryArcMapper.asStoryArcDto(it) }
+                    // No source is Metron's arc, as apps before FEAT-45 ask; an unknown one finds nothing.
+                    val sourceName = call.request.queryParameters["source"]
+                    val source = when (sourceName) {
+                        null -> IntegrationId.METRON
+                        else -> IntegrationId.parse(sourceName) ?: return@get call.respondError(ApplicationError.NotFound)
+                    }
+                    call.respondOutcome(findStoryArc(StoryArcId(id, source))) { StoryArcMapper.asStoryArcDto(it) }
                 }
                 get("releases") {
                     val from = call.request.queryParameters["from"]?.let(CalendarDate::parse)

@@ -86,7 +86,11 @@ import kotlinx.serialization.Serializable
 
 @Serializable internal data class CreatorRoute(val id: Long)
 
-@Serializable internal data class StoryArcRoute(val id: Long)
+@Serializable internal data class StoryArcRoute(
+    val id: Long,
+    /** The catalog the arc is from (FEAT-45); null for Metron. */
+    val source: String? = null,
+)
 
 @Serializable internal data object ReleasesRoute
 
@@ -297,7 +301,7 @@ private fun SignedInApp(
                 onBack = navigator::back,
                 onGoHome = navigator::goHome,
                 onOpenCreator = { nav.navigate(CreatorRoute(it.value)) },
-                onOpenStoryArc = { nav.navigate(StoryArcRoute(it.id.value)) },
+                onOpenStoryArc = { nav.navigate(StoryArcRoute(it.id.value, it.id.sourceName)) },
                 onRemoveCopy = comicBookCollectionViewModel::remove,
                 onAddSeriesToPullList = pullListVm::addSeries,
                 containers = containersState.containers,
@@ -322,8 +326,9 @@ private fun SignedInApp(
             )
         }
         composable<StoryArcRoute> { entry ->
-            val id = StoryArcId(entry.toRoute<StoryArcRoute>().id)
-            val vm = viewModel(key = "arc-${id.value}") { StoryArcViewModel(id, graph.lookupStoryArcInCatalog) }
+            val route = entry.toRoute<StoryArcRoute>()
+            val id = StoryArcId.of(route.id, route.source)
+            val vm = viewModel(key = "arc-${id.source}-${id.value}") { StoryArcViewModel(id, graph.lookupStoryArcInCatalog) }
             StoryArcScreen(
                 viewModel = vm,
                 onBack = navigator::back,

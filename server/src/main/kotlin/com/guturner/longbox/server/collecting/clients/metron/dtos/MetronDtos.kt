@@ -96,6 +96,8 @@ data class MetronIssue(
     val arcs: List<MetronGeneric> = emptyList(),
     val credits: List<MetronCredit> = emptyList(),
     val variants: List<MetronVariant> = emptyList(),
+    /** The same issue's ComicVine id (FEAT-45). */
+    @SerialName("cv_id") val cvId: Long? = null,
 )
 
 @Serializable
@@ -114,4 +116,6 @@ data class MetronArc(
     val name: String,
     val desc: String = "",
     val image: String? = null,
+    /** The same arc's ComicVine id (FEAT-45). */
+    @SerialName("cv_id") val cvId: Long? = null,
 )

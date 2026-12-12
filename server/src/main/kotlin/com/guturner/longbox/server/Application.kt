@@ -3,20 +3,14 @@ package com.guturner.longbox.server
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.common.CSRF_HEADER
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
-import com.guturner.longbox.server.collecting.clients.metron.MetronClient
-import com.guturner.longbox.server.collecting.clients.metron.entities.CachedMetronCatalog
-import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
 import com.guturner.longbox.server.collecting.rest.catalogSearchRoutes
 import com.guturner.longbox.server.collecting.rest.comicBookCollectionRoutes
 import com.guturner.longbox.server.collecting.rest.imageProxyRoutes
 import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
+import com.guturner.longbox.server.collecting.services.IssueDetailsRefresher
 import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.Database
-import com.guturner.longbox.server.marketplace.clients.ebay.EbayBrowseClient
-import com.guturner.longbox.server.marketplace.clients.ebay.EbayCredentialGuard
-import com.guturner.longbox.server.marketplace.clients.ebay.EbayMarketplace
-import com.guturner.longbox.server.marketplace.clients.ebay.EbayTokenProvider
 import com.guturner.longbox.server.marketplace.persistence.JdbcPreferredSellerStore
 import com.guturner.longbox.server.marketplace.rest.marketplaceRoutes
 import com.guturner.longbox.server.marketplace.services.MarketplaceService
@@ -34,6 +28,7 @@ import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
 import com.guturner.longbox.server.sorting.services.ContainerService
 import com.guturner.longbox.server.tagging.persistence.JdbcUserStoryArcStore
 import com.guturner.longbox.server.tagging.rest.userStoryArcRoutes
+import com.guturner.longbox.server.tagging.services.StoryArcRelinker
 import com.guturner.longbox.server.tagging.services.UserStoryArcService
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -87,8 +82,9 @@ fun Application.module(config: AppConfig) {
     log.info("Starting with {}", config.metron) // toString() masks secrets
 
     val db = Database.connect(config.database)
-    val metron = MetronClient(config.metron, MetronRateLimiter(config.metron.requestsPerMinute, config.metron.requestsPerDay))
-    val catalog = CachedMetronCatalog(db, metron)
+    // Which provider does each job, from integrations.yml (FEAT-45).
+    val integrations = Integrations.build(config, db)
+    val catalog = integrations.catalog
     val authStore = JdbcAuthStore(db)
     val tokens = TokenService(authStore, GoogleApiIdentityVerifier(config.auth.googleClientIds), config.auth)
     val collectionStore = JdbcCollectionStore(db)
@@ -97,19 +93,18 @@ fun Application.module(config: AppConfig) {
     // Unnamed containers take their name from the titles inside, kept up to date as comics come and go (FEAT-37).
     val autoNamer = ContainerAutoNamer(containerStore, collectionStore::list)
     val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus, containerContents = autoNamer)
-    val collection = ComicBookCollectionService(collectionStore, worker, eventBus, containerAssigner = containerStore, containerContents = autoNamer)
+    val collection = ComicBookCollectionService(
+        collectionStore,
+        worker,
+        eventBus,
+        containerAssigner = containerStore,
+        containerContents = autoNamer,
+        enrichComicBooks = integrations.enrichComicBooks,
+    )
     val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list)
     val pullListService = PullListService(JdbcPullListStore(db))
-    val storyArcService = UserStoryArcService(JdbcUserStoryArcStore(db))
-    // Price Check (FEAT-42): off unless eBay keys are set. One guard for token and search, so a rejected key
-    // stops every eBay request until restart.
-    val marketplace = config.ebay?.let { ebay ->
-        val guard = EbayCredentialGuard()
-        val ebayHttp = EbayBrowseClient.defaultHttpClient()
-        val ebayTokens = EbayTokenProvider(ebay, ebayHttp, guard)
-        EbayMarketplace(EbayBrowseClient(ebay, ebayTokens, MetronRateLimiter(EBAY_REQUESTS_PER_MINUTE, ebay.requestsPerDay), guard, ebayHttp))
-    }
-    log.info("eBay price check {}", if (config.ebay == null) "off (no EBAY_CLIENT_ID / EBAY_CLIENT_SECRET)" else "on: ${config.ebay}")
+    val userStoryArcStore = JdbcUserStoryArcStore(db)
+    val storyArcService = UserStoryArcService(userStoryArcStore)
 
     val imageClient = HttpClient(OkHttp) {
         followRedirects = false // a redirect could point the proxy at an internal host
@@ -118,6 +113,12 @@ fun Application.module(config: AppConfig) {
 
     val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     worker.start(background)
+    integrations.refreshPause?.let { pause ->
+        IssueDetailsRefresher(integrations.enrichComicBooks, collectionStore::collectedComicBooks, pause).start(background)
+    }
+    integrations.storyArcHome?.let { home ->
+        background.launch { runCatching { StoryArcRelinker(userStoryArcStore, catalog, home).relink() }.onFailure { log.warn("Moving saved arcs failed", it) } }
+    }
     background.launch {
         while (true) {
             runCatching { authStore.deleteExpired(Instant.now()) }
@@ -181,12 +182,12 @@ fun Application.module(config: AppConfig) {
             }
         }
         authRoutes(tokens)
-        comicBookCollectionRoutes(collection, catalog)
-        catalogSearchRoutes(catalog)
+        comicBookCollectionRoutes(collection, catalog, integrations.enrichComicBooks, integrations.findStoryArc)
+        catalogSearchRoutes(catalog, integrations.searchStoryArcs)
         containerRoutes(containerService)
         pullListRoutes(pullListService)
         userStoryArcRoutes(storyArcService)
-        marketplaceRoutes(MarketplaceService(marketplace, marketplace, JdbcPreferredSellerStore(db)))
+        marketplaceRoutes(MarketplaceService(integrations.marketplace, integrations.sellerCheck, JdbcPreferredSellerStore(db)))
         imageProxyRoutes(imageClient, allowedHosts = IMAGE_HOSTS)
 
         // Serve the built Compose/Wasm web app from the same origin, so cookies can be SameSite=Strict.
@@ -194,9 +195,6 @@ fun Application.module(config: AppConfig) {
     }
 }
 
-/** eBay publishes a daily Browse limit only; this just spreads a burst of price checks out. */
-private const val EBAY_REQUESTS_PER_MINUTE = 60
-
 private val IMAGE_HOSTS: Set<String> =
-    (System.getenv("IMAGE_HOSTS") ?: "static.metron.cloud,metron.cloud,i.ebayimg.com")
+    (System.getenv("IMAGE_HOSTS") ?: "static.metron.cloud,metron.cloud,i.ebayimg.com,comicvine.gamespot.com")
         .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()

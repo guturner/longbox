@@ -32,7 +32,7 @@ object CatalogSearchMapper {
         issueCount = dto.issueCount,
     )
 
-    fun asStoryArcRefDto(arc: StoryArcRef) = StoryArcRefDto(arc.id.value, arc.name)
+    fun asStoryArcRefDto(arc: StoryArcRef) = StoryArcRefDto(arc.id.value, arc.name, arc.id.sourceName)
 
-    fun asStoryArcRef(dto: StoryArcRefDto) = StoryArcRef(StoryArcId(dto.id), dto.name)
+    fun asStoryArcRef(dto: StoryArcRefDto) = StoryArcRef(StoryArcId.of(dto.id, dto.source), dto.name)
 }

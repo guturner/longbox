@@ -166,7 +166,8 @@ private fun ArcRow(
                 )
             }
             Text(
-                (if (row.arc.catalogId != null) "Metron arc" else "Your arc") + " · " + if (row.comicCount == 1) "1 comic" else "${row.comicCount} comics",
+                (row.arc.catalogId?.let { "${it.source.displayName} arc" } ?: "Your arc") + " · " +
+                    if (row.comicCount == 1) "1 comic" else "${row.comicCount} comics",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

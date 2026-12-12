@@ -8,14 +8,19 @@ import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
 import com.guturner.longbox.contract.sorting.mappers.StoryArcMapper
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.entities.IssueDetails
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCrossReferenceRepository
+import com.guturner.longbox.domain.collecting.repositories.IssueDetailsRepository
+import com.guturner.longbox.domain.collecting.repositories.StoryArcCatalogRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
@@ -25,6 +30,8 @@ import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.constants.NEW_RELEASE_PUBLISHERS
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
 import com.guturner.longbox.server.collecting.clients.metron.MetronClient
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronArc
+import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssue
 import com.guturner.longbox.server.collecting.clients.metron.mappers.MetronMapper
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.instant
@@ -48,7 +55,12 @@ class CachedMetronCatalog(
     private val now: () -> Instant = Instant::now,
 ) : ComicBookCatalogRepository,
     ComicBookCatalogSearchRepository,
-    ComicBookBarcodeRepository {
+    ComicBookBarcodeRepository,
+    StoryArcCatalogRepository,
+    IssueDetailsRepository,
+    ComicBookCrossReferenceRepository {
+
+    override val source: IntegrationId = IntegrationId.METRON
 
     /** Keyed by date range and publisher, so pull lists sharing a publisher share its fetch. */
     private val releasesCache = ConcurrentHashMap<String, Pair<Instant, List<ComicBook>>>()
@@ -108,14 +120,60 @@ class CachedMetronCatalog(
         fetch = { metron.creator(id.value).map { dto -> dto?.let(MetronMapper::asCreator) } },
     )
 
-    override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> = cachedOrFetch(
-        table = "catalog_arc",
-        id = id.value,
-        ttl = REFERENCE_TTL,
-        decode = { StoryArcMapper.asStoryArc(json.decodeFromString(StoryArcDto.serializer(), it)) },
-        encode = { json.encodeToString(StoryArcDto.serializer(), StoryArcMapper.asStoryArcDto(it)) },
-        fetch = { metron.arc(id.value).map { dto -> dto?.let(MetronMapper::asStoryArc) } },
-    )
+    override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> {
+        if (id.source != source) return Result.Failure(ApplicationError.NotFound)
+        var fetched: MetronArc? = null
+        val arc = cachedOrFetch(
+            table = "catalog_arc",
+            id = id.value,
+            ttl = REFERENCE_TTL,
+            decode = { StoryArcMapper.asStoryArc(json.decodeFromString(StoryArcDto.serializer(), it)) },
+            encode = { json.encodeToString(StoryArcDto.serializer(), StoryArcMapper.asStoryArcDto(it)) },
+            fetch = { metron.arc(id.value).map { dto -> dto?.also { fetched = it }?.let(MetronMapper::asStoryArc) } },
+        )
+        fetched?.let { dto -> db.transaction { recordCrossReferences("catalog_arc", id.value, dto.cvId) } }
+        return arc
+    }
+
+    /** Metron's own summary and arcs come with the issue itself, so they're always known (FEAT-45). */
+    override suspend fun cachedIssueDetails(comicBooks: Collection<ComicBook>): Map<ComicBookId, IssueDetails> =
+        comicBooks.associate { it.id to IssueDetails(it.summary, it.storyArcs) }
+
+    override suspend fun findIssueDetails(comicBook: ComicBook): Result<IssueDetails> = Result.Success(IssueDetails(comicBook.summary, comicBook.storyArcs))
+
+    /** The issue's ComicVine id from its Metron record, fetching the issue again if it was cached before FEAT-45. */
+    override suspend fun findComicBookIdIn(
+        id: ComicBookId,
+        target: IntegrationId,
+    ): Result<Long?> {
+        if (target == source) return Result.Success(id.value)
+        if (target != IntegrationId.COMICVINE) return Result.Success(null)
+        readCrossReference("catalog_issue", id.value)?.let { return Result.Success(it.value) }
+        return fetchAndStoreIssueRecord(id.value).map { it?.cvId }
+    }
+
+    /** The arc's ComicVine id from its Metron record, fetching the arc if it was cached before FEAT-45. */
+    override suspend fun findStoryArcIdIn(
+        id: StoryArcId,
+        target: IntegrationId,
+    ): Result<StoryArcId?> {
+        if (id.source == target) return Result.Success(id)
+        if (id.source != source || target != IntegrationId.COMICVINE) return Result.Success(null)
+        readCrossReference("catalog_arc", id.value)?.let { return Result.Success(it.value?.let { cvId -> StoryArcId(cvId, target) }) }
+        return when (val fresh = metron.arc(id.value)) {
+            is Result.Failure -> fresh
+
+            is Result.Success -> {
+                val dto = fresh.value ?: return Result.Success(null)
+                val payload = json.encodeToString(StoryArcDto.serializer(), StoryArcMapper.asStoryArcDto(MetronMapper.asStoryArc(dto)))
+                db.transaction {
+                    upsertPayload("catalog_arc", id.value, payload)
+                    recordCrossReferences("catalog_arc", id.value, dto.cvId)
+                }
+                Result.Success(dto.cvId?.let { StoryArcId(it, target) })
+            }
+        }
+    }
 
     override suspend fun findComicBookReleasesInRange(
         from: CalendarDate,
@@ -190,18 +248,45 @@ class CachedMetronCatalog(
         }
     }
 
-    private suspend fun fetchAndStoreIssue(id: Long): Result<ComicBook?> = when (val result = metron.issue(id)) {
+    private suspend fun fetchAndStoreIssue(id: Long): Result<ComicBook?> = fetchAndStoreIssueRecord(id).map { it?.let(MetronMapper::asComicBook) }
+
+    private suspend fun fetchAndStoreIssueRecord(id: Long): Result<MetronIssue?> = when (val result = metron.issue(id)) {
         is Result.Failure -> result
 
         is Result.Success -> {
-            val comic = result.value?.let(MetronMapper::asComicBook)
-            if (comic != null) {
-                val payload = json.encodeToString(ComicBookDto.serializer(), ComicBookMapper.asComicBookDto(comic))
-                db.transaction { upsertPayload("catalog_issue", id, payload) }
+            result.value?.let { issue ->
+                val payload = json.encodeToString(ComicBookDto.serializer(), ComicBookMapper.asComicBookDto(MetronMapper.asComicBook(issue)))
+                db.transaction {
+                    upsertPayload("catalog_issue", id, payload)
+                    recordCrossReferences("catalog_issue", id, issue.cvId)
+                }
             }
-            Result.Success(comic)
+            result
         }
     }
+
+    /** The ComicVine id recorded for a row, wrapped so "recorded as none" differs from "not read yet" (null). */
+    private suspend fun readCrossReference(
+        table: String,
+        id: Long,
+    ): CrossReference? {
+        require(table in CACHE_TABLES)
+        return db.transaction {
+            prepare("select cv_id, cross_refs_at from $table where id = ?", id)
+                .querySingle { rs -> rs.instant("cross_refs_at")?.let { CrossReference(rs.getObject("cv_id") as Long?) } }
+        }
+    }
+
+    private fun Connection.recordCrossReferences(
+        table: String,
+        id: Long,
+        cvId: Long?,
+    ) {
+        require(table in CACHE_TABLES)
+        prepare("update $table set cv_id = ?, cross_refs_at = ? where id = ?", cvId, now(), id).update()
+    }
+
+    private data class CrossReference(val value: Long?)
 
     private suspend fun <T : Any> cachedOrFetch(
         table: String,

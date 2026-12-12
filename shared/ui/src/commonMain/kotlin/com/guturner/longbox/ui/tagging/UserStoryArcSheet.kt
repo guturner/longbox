@@ -85,8 +85,12 @@ internal fun UserStoryArcSheet(
                         ArcDot(choice.arc.color, 12.dp)
                         Column(Modifier.weight(1f)) {
                             Text(choice.arc.name, style = MaterialTheme.typography.bodyLarge)
-                            if (choice.arc.catalogId != null) {
-                                Text("Metron arc", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            choice.arc.catalogId?.let { catalogId ->
+                                Text(
+                                    "${catalogId.source.displayName} arc",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -117,7 +121,7 @@ internal fun UserStoryArcSheet(
                 }
             } else {
                 TextButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) { Text("+ New arc") }
-                TextButton(onClick = onManageArcs, modifier = Modifier.fillMaxWidth()) { Text("Find Metron arcs…") }
+                TextButton(onClick = onManageArcs, modifier = Modifier.fillMaxWidth()) { Text("Find catalog arcs…") }
             }
             Spacer(Modifier.height(16.dp))
         }

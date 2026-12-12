@@ -1,0 +1,155 @@
+package com.guturner.longbox.server
+
+import com.guturner.longbox.domain.common.IntegrationId
+import com.guturner.longbox.server.common.AppConfig
+import com.guturner.longbox.server.common.AuthConfig
+import com.guturner.longbox.server.common.Capability
+import com.guturner.longbox.server.common.ComicVineConfig
+import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.common.DatabaseConfig
+import com.guturner.longbox.server.common.EbayConfig
+import com.guturner.longbox.server.common.IntegrationsConfig
+import com.guturner.longbox.server.common.IntegrationsConfigException
+import com.guturner.longbox.server.common.MetronConfig
+import org.postgresql.ds.PGSimpleDataSource
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+class IntegrationsTest {
+
+    /** Building wires clients only; nothing connects, so the database is never opened. */
+    private val db = Database(PGSimpleDataSource())
+
+    private fun config(
+        yaml: String = "",
+        comicVineKey: Boolean = true,
+        ebayKeys: Boolean = true,
+    ) = AppConfig(
+        port = 8080,
+        database = DatabaseConfig("jdbc:postgresql://nowhere/longbox", "longbox", "secret"),
+        metron = MetronConfig("guy", "s3cret", "Longbox/1.0 (test)", requestsPerMinute = 18, requestsPerDay = 4_500),
+        ebay = if (ebayKeys) EbayConfig("Guy-Longbox-PRD-abc", "PRD-s3cret", "EBAY_US", requestsPerDay = 4_500) else null,
+        comicVine = if (comicVineKey) ComicVineConfig("key", "Longbox/1.0 (test)") else null,
+        integrations = IntegrationsConfig.parse(yaml),
+        auth = AuthConfig(listOf("client"), listOf("guy@example.com")),
+        allowedWebOrigins = emptyList(),
+        behindProxy = false,
+    )
+
+    private val recommended =
+        """
+        providers:
+          comicvine: { enabled: true, backgroundRequestsPerHour: 120 }
+        capabilities:
+          storyArcs:      [comicvine, metron]
+          issueSummaries: [comicvine, metron]
+        """.trimIndent()
+
+    @Test
+    fun testWithoutAFileItsMetronAndEbayAsBefore() {
+        // When
+        val integrations = Integrations.build(config(), db)
+
+        // Then: ComicVine has a key but no job, so no refresh runs
+        assertEquals(listOf(IntegrationId.METRON), integrations.enrichComicBooks.providers.map { it.source })
+        assertEquals(IntegrationId.METRON, integrations.storyArcHome)
+        assertNotNull(integrations.marketplace)
+        assertNotNull(integrations.sellerCheck)
+        assertNull(integrations.refreshPause)
+    }
+
+    @Test
+    fun testComicVineFirstWithMetronToFallBackOn() {
+        // When
+        val integrations = Integrations.build(config(recommended), db)
+
+        // Then: a lookup every 30 seconds is 120 an hour
+        assertEquals(listOf(IntegrationId.COMICVINE, IntegrationId.METRON), integrations.enrichComicBooks.providers.map { it.source })
+        assertEquals(IntegrationId.COMICVINE, integrations.storyArcHome)
+        assertEquals(30.seconds, integrations.refreshPause)
+    }
+
+    @Test
+    fun testComicVineWithoutAKeyIsSkipped() {
+        // When
+        val integrations = Integrations.build(config(recommended, comicVineKey = false), db)
+
+        // Then
+        assertEquals(listOf(IntegrationId.METRON), integrations.enrichComicBooks.providers.map { it.source })
+        assertEquals(IntegrationId.METRON, integrations.storyArcHome)
+        assertNull(integrations.refreshPause)
+    }
+
+    @Test
+    fun testADisabledProviderIsSkipped() {
+        // Given: both switched off, though they have keys and are listed
+        val yaml =
+            """
+            providers:
+              ebay:      { enabled: false }
+              comicvine: { enabled: false }
+            capabilities:
+              storyArcs:      [comicvine, metron]
+              issueSummaries: [comicvine, metron]
+            """.trimIndent()
+
+        // When
+        val integrations = Integrations.build(config(yaml), db)
+
+        // Then
+        assertNull(integrations.marketplace)
+        assertNull(integrations.sellerCheck)
+        assertEquals(listOf(IntegrationId.METRON), integrations.enrichComicBooks.providers.map { it.source })
+        assertEquals(IntegrationId.METRON, integrations.storyArcHome)
+        assertNull(integrations.refreshPause)
+    }
+
+    @Test
+    fun testEbayWithoutKeysIsSkipped() {
+        assertNull(Integrations.build(config(ebayKeys = false), db).marketplace)
+    }
+
+    @Test
+    fun testStoryArcsOffLeavesNoHome() {
+        // When
+        val integrations = Integrations.build(config("capabilities:\n  storyArcs: []\n"), db)
+
+        // Then
+        assertNull(integrations.storyArcHome)
+    }
+
+    @Test
+    fun testNoBackgroundBudgetMeansNoRefresh() {
+        assertNull(Integrations.build(config(recommended.replace("backgroundRequestsPerHour: 120", "backgroundRequestsPerHour: 0")), db).refreshPause)
+    }
+
+    @Test
+    fun testMistakesInTheFileStopTheServer() {
+        val mistakes = mapOf(
+            "providers:\n  marvel: {}" to "providers names \"marvel\", which Longbox doesn't know; known: metron, comicvine, ebay",
+            "capabilities:\n  storyArcs: [gcd]" to "capabilities.storyArcs names \"gcd\"",
+            "capabilities:\n  storyArcs: [ebay]" to "ebay can't do storyArcs; providers that can: metron, comicvine",
+            "capabilities:\n  catalog: [comicvine]" to "comicvine can't do catalog; providers that can: metron",
+            "capabilities:\n  catalog: []" to "capabilities.catalog needs an enabled provider",
+            "providers:\n  metron: { enabled: false }" to "capabilities.catalog needs an enabled provider",
+        )
+        mistakes.forEach { (yaml, message) ->
+            val error = assertFailsWith<IntegrationsConfigException>(yaml) { Integrations.build(config(yaml), db) }
+            assertTrue(error.message!!.contains(message), "\"${error.message}\" should say $message")
+        }
+    }
+
+    @Test
+    fun testEveryCapabilityHasAProvider() {
+        Capability.entries.forEach { capability ->
+            assertTrue(Integrations.Provider.entries.any { capability in it.capabilities }, "nothing can do ${capability.key}")
+        }
+        assertEquals(Integrations.Provider.COMICVINE, Integrations.Provider.of(IntegrationId.COMICVINE))
+        assertNull(Integrations.Provider.of(IntegrationId("gcd")))
+    }
+}
