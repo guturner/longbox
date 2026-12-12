@@ -1,146 +1,162 @@
 ![Longbox Rainbow Logo](docs/img/logo_longbox-rainbow.png)
-
-
+ 
+ 
 [![Release](https://github.com/guturner/longbox/actions/workflows/release.yml/badge.svg)](https://github.com/guturner/longbox/actions/workflows/release.yml)
 [![Version](https://img.shields.io/github/v/release/guturner/longbox)](https://github.com/guturner/longbox/releases/latest)
 [![Coverage](https://codecov.io/gh/guturner/longbox/graph/badge.svg)](https://codecov.io/gh/guturner/longbox)
-
+ 
 # **Longbox**
 **See your comic book collection on any device, anytime, anywhere!**
-
+ 
 Longbox keeps your collection in sync across Android, Windows, and the Web. Generate and print QR codes to attach to your boxes in the real world, scan them with the app, and then scan comic book barcodes to fill your digital collection.
-
+ 
 ![Longbox Devices](docs/img/gif_longbox_devices.gif)
-
+ 
 **Your data, your server.**
-
+ 
 - **It's your database.** Everything lives in Postgres on a machine you control. No Longbox account, no third-party analytics.
 - **Only you get in.** Sign-in is through Google, but the server accepts only the accounts on your `ALLOWED_GOOGLE_EMAILS` list.
 - **Backed up nightly.** The Synology setup takes a nightly `pg_dump`, a standard file any Postgres can restore.
 - **No lock-in.** The comic book catalog comes from Metron under CC BY-SA 4.0, and the code is open-source.
 - **Works offline.** Phones keep a cache and an outbox, so you're never stuck waiting on the server.
-
-## What it does
-
-| Flow | How |
+ 
+## ✨ What it does
+ 
+Longbox is a **physical comic book** collection management suite. It is designed to manage a physical comic book collection. It is not a comic book reader.
+ 
+| | Feature | |
+|---|---|---|
+| 📷 | **Scan** | Scan comic barcodes into any box. Lookups run in the background, even offline. |
+| 📚 | **Collect** | Easy to see comic book cover grids grouped by series. Filter, sort, and multi-select to move or remove in bulk. |
+| 🔍 | **Search** | Filter your collection in any view. `writer CONTAINS king`, `year >= 2020`, or plain words, with autocomplete. |
+| 🆕 | **New Releases** | This week's covers, streamed in publisher by publisher. |
+| 📋 | **Pull List** | Follow publishers and series. Long-press an issue → **Find on eBay**, preferred sellers first. |
+| 💲 | **Price Check** | Pick printing, cover, grade, raw or slabbed → live eBay listings plus recent sales. |
+| 🌈 | **Story arcs** | Metron's arcs and events, or your own, shown on covers in colour. |
+ 
+## 🗂️ Project layout
+ 
+| Path | What's there |
 |---|---|
-| Scan boxes / weekly pull | The barcode button in a container → *Add to Collection*. Each barcode is validated on the device, queued, and looked up in the background at Metron's rate limit. |
-| Library | Cover A thumbnails, grouped by series then issue number (handles `0`, `½`, `1.MU`, `Annual 1`…). Filter by series, writer, artist, story arc, publisher and container. Sort by series, newest release, or recently added. Long-press to multi-select, then move or remove in bulk. Grid view everywhere; open a container to flip through it like a real box. |
-| Comic detail | All main covers, release (store) date and cover date, summary, event tags, creators (tap for a bio), and your copies including variants. Track a series on your pull list from here. |
-| Containers | Organise your library into named stacks, short boxes (up to 150), and long boxes (up to 300). A full box takes no more comics: scanning or moving into it warns you and stops, and the fill label turns amber at 80% and red at 95%. Containers live on a 3-column grid; each row is colour-coded. Long-press to drag a container to any slot; dropping onto an occupied slot swaps. Each container can have a logo label (Marvel, DC, Batman, etc.); the logo appears as a badge on the grid pill and can be embedded in a generated QR code. Scan the QR code to jump straight to that container. |
-| In a shop | **Already In Collection?** scan → owned / own a different cover or printing / not owned. **I bought it** queues the add until you're home. |
-| New releases | A cover grid like All Comics, filled in publisher by publisher as each one loads (checked publishers first); a publisher that fails can be retried on its own. Per-publisher filter chips; Benitez Productions, Boom! Studios, Dark Horse Comics, DC Comics, Dynamite Entertainment, IDW Publishing, Image Comics, Marvel and Titan Comics on by default; Ablaze Publishing and Archie Comics listed but off. Toggle chips to narrow or expand. Add a publisher to `ComicBookPublishers.kt` to fetch it; `DEFAULT_PULL_LIST_PUBLISHERS` in `PullListPublishers.kt` keeps the pull list to DC, Marvel, Dynamite and Titan. |
-| Search | The search bar above the shelves searches the whole collection: `publisher IS DC Comics AND issue BETWEEN 30 AND 50`, `writer CONTAINS king`, `year >= 2020`, or plain words. Suggestions complete fields, operators and your own values as you type. Containers with matches stay in full colour with a count; the rest fade. The barcode button beside it scans to `barcode = …`. |
-| Story arcs | **Story Arcs** (in the Show All Comics menu) lists your arcs, synced across devices. Add Metron's story arcs and events, or make your own with the same fields (name, description, image) plus a colour. Attach arcs to a comic from its page, or to a selection with **Tag**. Arcs show on covers by colour and name (a long name ends in "…"; up to 3, then "+N more"), and in the arc filter. |
-| Pull list | Track publishers and series you want to buy each week. Add a publisher from the pull list screen or add a series from any comic's detail page. On desktop and web the week's issues fill the window as a grid of cards. Long-press an issue and choose **Find on eBay** to search for it (opens the eBay app on Android). With preferred sellers set (Settings → Marketplace, drag to order), it opens the listing of the first of them who has the issue, or searches every seller when none does. Stored locally on-device. |
-| Price Check | Select one comic in All Comics and choose **Price Check**: printing (read from the barcode), cover, condition (M, NM, VF, FN, VG, GD, FR, PR) and raw or slabbed, then live eBay listings for it, plus a link to what it sold for on eBay. Needs eBay keys on the server; see [docs/MARKETPLACE.md](docs/MARKETPLACE.md). |
-
-## Project layout
-
-```
-shared/domain        entities, use cases, ports              (pure Kotlin, all tests live here)
-shared/contract      HTTP DTOs + mappers (server ⇄ clients)
-shared/data          Ktor client, offline outbox + cache, token ports, pull list store
-shared/presentation  ViewModels
-shared/ui            Compose Multiplatform screens + AppGraph
-androidApp desktopApp webApp server
-deploy/synology      docker-compose for Synology Container Manager
-deploy/local         docker-compose for local development
-docs/                ARCHITECTURE · SECURITY · DATA-SOURCES · SYNOLOGY
-scripts/             release · deploy-local · synology-package · adb-debug · db-console · gen-icons
-```
-
-## Prerequisites
-
-1. **Metron account** — [metron.cloud](https://metron.cloud), free. The server uses HTTP Basic auth with your username and password.
-2. **Google OAuth clients** — three clients from [Google Cloud Console](https://console.cloud.google.com): one Android, one Desktop, one Web. All three client ids go in the server's `GOOGLE_CLIENT_IDS`. List your Google email in `ALLOWED_GOOGLE_EMAILS`.
-3. **Android SDK** — add `sdk.dir=C\:\\Users\\you\\AppData\\Local\\Android\\Sdk` to `local.properties` at the repo root (Android Studio writes this automatically; needed for command-line builds).
-4. **Gradle properties** — in `~/.gradle/gradle.properties`:
-   ```
-   longbox.serverUrl=https://longbox.yourdomain.com   # production, or http://10.0.2.2:8080 for emulator dev
+| `shared/domain` | Entities, use cases, repository interfaces (pure Kotlin) |
+| `shared/contract` | HTTP DTOs and mappers |
+| `shared/data` | API client, offline cache and outbox |
+| `shared/presentation` | ViewModels |
+| `shared/ui` | Compose Multiplatform screens |
+| `androidApp` · `desktopApp` · `webApp` | App entry points |
+| `server` | Ktor server, Postgres, Metron and eBay clients |
+| `deploy/local` · `deploy/synology` | Docker Compose files |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Data sources](docs/DATA-SOURCES.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) |
+| `scripts/` | Release, deploy and dev helpers (see [Scripts](#scripts)) |
+ 
+## 🧰 Prerequisites
+ 
+1. **Metron account**: free at [metron.cloud](https://metron.cloud). The server signs in with your username and password.
+2. **Google OAuth clients**: create three in [Google Cloud Console](https://console.cloud.google.com) (Android, Desktop, Web). All three ids go in `GOOGLE_CLIENT_IDS`, and your email goes in `ALLOWED_GOOGLE_EMAILS`.
+3. **eBay developer account** (optional, for Price Check and Find on eBay preferred sellers): sign up at [developer.ebay.com](https://developer.ebay.com).
+   > ⏳ **Approval takes about 1 business day**, so sign up early. After that, create a production keyset and claim the account-deletion exemption. [docs/MARKETPLACE.md](docs/MARKETPLACE.md#getting-ebay-keys) has the steps.
+4. **Android SDK**: Android Studio writes `sdk.dir=…` to `local.properties` for you. Command-line builds need it too.
+5. **Gradle properties** in `~/.gradle/gradle.properties`:
+   ```properties
+   longbox.serverUrl=http://10.0.2.2:8080          # your server; 10.0.2.2 is the emulator's name for your PC
    longbox.googleWebClientId=<web-client-id>.apps.googleusercontent.com
    ```
-
-## Running the server locally
-
-**Option A — Docker (recommended):**
+ 
+## 🚀 Running Longbox
+ 
+### 💻 Local
+ 
+**1. Add secrets.** Use one value per file, with no trailing newline:
 ```bash
-# 1. Create secret files (one value each)
-mkdir -p deploy/local/secrets
-echo "anypassword"    > deploy/local/secrets/db_password
-echo "yourMetronPass" > deploy/local/secrets/metron_password
-
-# 2. Edit deploy/local/.env — fill in your values:
-#   METRON_USERNAME=your-metron-username
-#   METRON_USER_AGENT=Longbox/0.1 (github.com/you)
-#   GOOGLE_CLIENT_IDS=<android-id>,<desktop-id>,<web-id>
-#   ALLOWED_GOOGLE_EMAILS=you@gmail.com
-#   BEHIND_PROXY=false
-
-# 3. Build and start (builds fat jar + web distribution + Docker image, then brings up Postgres + server)
-./scripts/deploy-local.sh
+mkdir -p deploy/local/secrets && cd deploy/local/secrets
+printf '%s' 'any-db-password'   > db_password
+printf '%s' 'your-metron-pass'  > metron_password
+printf '%s' 'your-ebay-cert-id' > ebay_client_secret   # leave it empty to turn Price Check off
+cd -
 ```
-Server is now at **http://localhost:8080**. Watch logs: `docker compose -f deploy/local/docker-compose.yml logs -f server`. Stop: `docker compose -f deploy/local/docker-compose.yml down`.
-
-**Option B — Gradle (faster iteration, needs Postgres running separately):**
+ 
+**2. Add settings.** Copy [`deploy/synology/.env.example`](deploy/synology/.env.example) to `deploy/local/.env`, fill it in, and add `BEHIND_PROXY=false`.
+ 
+**3. Start it.**
 ```bash
-cp server/.env.example server/.env   # then edit with your credentials
-./gradlew :server:run
+./scripts/deploy-local.sh      # builds everything, then starts Postgres and the server
 ```
-
-## Running the client apps
-
-### Against the local server
-
-**Desktop:**
-```bash
-./gradlew :desktopApp:run
+The server is now at **http://localhost:8080**.
+ 
+**4. Open an app.**
+ 
+| App | How |
+|---|---|
+| 🌐 Web | Open http://localhost:8080 |
+| 🖥️ Desktop | `./gradlew :desktopApp:run`, then set `serverUrl`, `googleDesktopClientId` and `googleDesktopClientSecret` with the ⚙️ settings |
+| 📱 Android emulator | Run from Android Studio with `longbox.serverUrl=http://10.0.2.2:8080` |
+| 📱 Android phone | Set `longbox.serverUrl=http://<your-PC-LAN-IP>:8080` and rebuild |
+ 
+> 💡 For faster server changes, run `./gradlew :server:run` (or from IntelliJ) against your own Postgres. It reads only environment variables (see [`server/.env.example`](server/.env.example)). To serve the web app from it too, build it with `./gradlew :webApp:wasmJsBrowserDistribution` and set `WEB_DIST_DIR` to the full path of `webApp/build/dist/wasmJs/productionExecutable`.
+>
+> Stop the stack: `docker compose -f deploy/local/docker-compose.yml down`
+ 
+### 🗄️ Synology NAS
+ 
+**1. Make the folder** `/volume1/docker/longbox/` and put these files in it:
 ```
-On first launch the app creates `%LOCALAPPDATA%\Longbox\longbox.properties`. Edit it (or use the in-app settings gear) to set:
+docker-compose.yml          ← deploy/synology/docker-compose.yml
+.env                        ← deploy/synology/.env.example, filled in
+secrets/db_password         ← random, 32+ characters
+secrets/metron_password
+secrets/ebay_client_secret  ← may be empty
+pgdata/                     ← empty, for Postgres
+backups/                    ← empty, for nightly backups
 ```
-serverUrl=http://localhost:8080
-googleDesktopClientId=<desktop-client-id>.apps.googleusercontent.com
-googleDesktopClientSecret=<desktop-client-secret>
-```
-
-**Android (emulator):**
-Set `longbox.serverUrl=http://10.0.2.2:8080` in `~/.gradle/gradle.properties` (the emulator routes `10.0.2.2` to your machine's localhost), rebuild, and run from Android Studio. Note: the debug build variant allows cleartext HTTP so this works without HTTPS.
-
-**Android (physical device):** point `longbox.serverUrl` at your machine's LAN IP, e.g. `http://192.168.1.x:8080`, and rebuild.
-
-**Web:** the web app is always served by the server, so it automatically talks to whichever server served it. With the Docker stack running, open http://localhost:8080 in a browser.
-
-### Against the production server
-
-Change `longbox.serverUrl` in `~/.gradle/gradle.properties` to your production URL (e.g. `https://longbox.yourdomain.com`) and rebuild the Android or Desktop app. The Desktop app can also switch at runtime by editing `longbox.properties` and restarting. See [docs/SYNOLOGY.md](docs/SYNOLOGY.md) for the production server setup.
-
-## Running tests
-
+Then run `chmod 600 secrets/*`.
+ 
+**2. Start it.** In Container Manager, go to **Project → Create**, choose that folder, and use the existing compose file. It pulls the server from GHCR, and Watchtower keeps it up to date. Backups run nightly to `backups/`.
+ 
+**3. Add HTTPS.** In **Control Panel → Login Portal → Advanced → Reverse Proxy**, forward `https://longbox.<your-domain>` to `http://localhost:8080`, and add a certificate for that hostname.
+ 
+**4. Point the apps at it.** Set `longbox.serverUrl=https://longbox.<your-domain>` and rebuild. For the web app, just open that URL.
+ 
+**5. Reach it from anywhere with [Tailscale](https://tailscale.com)** (optional, free for personal use). Tailscale puts your NAS and phone on a private WireGuard network, so Longbox syncs away from home without opening any router ports.
+ 
+1. On the NAS, open **Package Center**, search for **Tailscale**, and install it.
+2. Open the Tailscale package and sign in. This creates your private network (a *tailnet*).
+3. Install the Tailscale app on your phone and laptop, and sign in with the same account.
+4. In the [admin console](https://login.tailscale.com/admin/dns), turn on **MagicDNS** and **HTTPS Certificates**. Your NAS is now reachable at `https://<nas-name>.<tailnet>.ts.net`.
+5. Add a second reverse-proxy rule for that `ts.net` hostname to `http://localhost:8080`, using a certificate from `tailscale cert` (see [docs/SYNOLOGY.md](docs/SYNOLOGY.md)).
+6. Point `longbox.serverUrl` at the `ts.net` address and rebuild.
+ 
+> 📘 Tailscale's [Synology guide](https://tailscale.com/kb/1131/synology) has screenshots and manual installs. Longbox only needs inbound connections to the NAS, so you can skip its "outbound connections" step. Away from Tailscale, the apps fall back to their offline cache and outbox.
+ 
+## 🧪 Running tests
+ 
 ```bash
 # Run all tests
-./gradlew :shared:domain:jvmTest :shared:presentation:desktopTest :server:test
-
+./gradlew :shared:domain:jvmTest :shared:presentation:desktopTest :server:test :architecture:test
+ 
 # Individual suites
-./gradlew :shared:domain:jvmTest          # domain entities, use cases, barcode parsing
+./gradlew :shared:domain:jvmTest            # domain entities, use cases, barcode parsing
 ./gradlew :shared:presentation:desktopTest  # ViewModel regression tests
-./gradlew :server:test                    # Ktor routes, services, Metron mapper, rate limiter
+./gradlew :server:test                      # Ktor routes, services, Metron and eBay clients, rate limiter
+./gradlew :architecture:test                # ArchUnit: Clean Architecture rules
 ```
-
+ 
+> 🏛️ **ArchUnit tests** in `architecture/` enforce the layering: dependencies point inward only, domain repositories are interfaces, server routes go through services, and API clients are reached only through domain interfaces. CI fails on any violation, so run them before you push.
+ 
 > **Note:** `:shared:data` has no JVM test target — its tests run via `wasmJs`. `:shared:presentation:compileKotlinJvm` does not exist; use `desktopTest`.
-
+ 
 ## Formatting
-
+ 
 Kotlin formatting is enforced by [ktlint](https://pinterest.github.io/ktlint/) with the rules in `.editorconfig`. It runs as part of `./gradlew build` (via `check`) and on every pull request, and any violation fails the build.
-
+ 
 ```bash
 ./gradlew ktlintCheck    # report violations
 ./gradlew ktlintFormat   # fix the ones ktlint can fix itself
 ```
-
+ 
 Test conventions: test classes and files end in `Test`, test functions start with `test`, `@Test` sits on its own line, and tests aren't grouped with divider comments — the test names say what they cover.
-
+ 
 ## Scripts
-
+ 
 | Script | Platform | What it does |
 |---|---|---|
 | `scripts/deploy-local.sh` | Bash | Builds the server fat jar and web Wasm distribution, builds a `longbox-server:local` Docker image, and starts the full local stack (`db` + `server`) via `deploy/local/docker-compose.yml`. Verifies that secrets exist before building. |
@@ -150,7 +166,12 @@ Test conventions: test classes and files end in `Test`, test functions start wit
 | `scripts/adb-debug.sh` | Bash | Interactive wireless ADB setup. Two modes: (1) USB-connected — switches the device to TCP mode so you can unplug the cable; (2) already-paired — connects by IP/port. Optionally tails logcat filtered to the Longbox process. Requires `adb` in `$PATH`. |
 | `scripts/db-console.sh` | Bash | Opens a `psql` shell inside the running local Docker stack (`deploy/local/docker-compose.yml`). Requires the stack to be up. |
 | `scripts/gen-icons.ps1 [-Source <path>]` | PowerShell | Generates Android launcher icons from a 512×512 source PNG, resizing to mdpi (48px), hdpi (72px), xhdpi (96px), xxhdpi (144px) and xxxhdpi (192px) using bicubic interpolation. Writes directly to `androidApp/src/main/res/mipmap-*/ic_launcher.png`. |
-
-## Deploying to Synology
-
-See [docs/SYNOLOGY.md](docs/SYNOLOGY.md) for step-by-step instructions including HTTPS setup, secrets, Watchtower auto-updates and the optional Tailscale integration.
+ 
+## 🤝 Contributing
+ 
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short:
+ 
+- 🏛️ **Clean Architecture.** Keep dependencies pointing inward (`ui → presentation → domain ← data`). The ArchUnit tests check this on every build.
+- ✅ **Test coverage.** New code must have at least **70%** coverage (Codecov's patch target). The personal goal is **90%**.
+- 🧹 **Formatting.** Run `./gradlew ktlintFormat` before you push.
+ 
