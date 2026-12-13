@@ -1,0 +1,10 @@
+# OSV-Scanner settings (DEBT-6). CI fails when any dependency has a known vulnerability;
+# see the "Vulnerable dependencies" section of CONTRIBUTING.md.
+#
+# To let one through that doesn't apply, add an entry with the advisory's id, a reason, and a date
+# after which the build blocks on it again:
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# ignoreUntil = 2027-03-01
+# reason = "Only reachable through a feature Longbox doesn't use; revisit when the library ships a fix."
