@@ -1,5 +1,5 @@
-# OSV-Scanner settings (DEBT-6). CI fails when any dependency has a known vulnerability;
-# see the "Vulnerable dependencies" section of CONTRIBUTING.md.
+# OSV-Scanner settings (DEBT-6). CI fails when any dependency has a known vulnerability rated medium or
+# worse (CVSS 4.0+); see the "Vulnerable dependencies" section of CONTRIBUTING.md.
 #
 # To let one through that doesn't apply, add an entry with the advisory's id, a reason, and a date
 # after which the build blocks on it again:

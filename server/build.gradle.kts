@@ -44,6 +44,13 @@ dependencies {
     implementation(libs.logback)
     implementation(libs.snakeyaml) // integrations.yml (FEAT-45)
 
+    // DEBT-6: newer versions of transitive dependencies than the libraries ask for, past known vulnerabilities.
+    // Jackson comes in through Flyway, Guava through google-api-client. Drop each once those catch up.
+    implementation(platform(libs.jackson.bom))
+    constraints {
+        implementation(libs.guava) { because("33.3.1, which google-api-client asks for, has GHSA-xxph-c9ww-hj94") }
+    }
+
     testImplementation(kotlin("test"))
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.mock)

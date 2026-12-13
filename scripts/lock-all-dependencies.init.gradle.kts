@@ -4,11 +4,25 @@
 //
 //   ./gradlew --init-script scripts/lock-all-dependencies.init.gradle.kts resolveAndLockAll --write-locks --no-configuration-cache
 //
-// Build tooling (the plugins' own classpath) isn't listed: it never ships in the apps or the server.
+// Build tooling isn't listed: it never ships in the apps or the server. That's the plugins' own classpath, and
+// the configurations below that tools resolve for themselves, which the plugins pick the versions of.
+
+/** Configurations that hold a build tool rather than code that ships, by name prefix. */
+val toolingPrefixes = listOf(
+    // AGP's own: the Unified Test Platform it runs instrumented tests on devices with, and the like.
+    "_internal-",
+    // The formatter, its reporters and rulesets.
+    "ktlint",
+)
+
+fun isTooling(name: String) = toolingPrefixes.any(name::startsWith)
 
 allprojects {
     dependencyLocking {
         lockAllConfigurations()
+    }
+    configurations.matching { isTooling(it.name) }.configureEach {
+        resolutionStrategy.deactivateDependencyLocking()
     }
 
     val projectConfigurations = configurations
@@ -23,7 +37,7 @@ allprojects {
         doLast {
             require(writingLocks) { "Run resolveAndLockAll with --write-locks, or there's nothing to scan." }
             val skipped = mutableListOf<String>()
-            projectConfigurations.filter { it.isCanBeResolved }.forEach { configuration ->
+            projectConfigurations.filter { it.isCanBeResolved && !isTooling(it.name) }.forEach { configuration ->
                 // The dependency graph is enough for the lockfile; no need to download the jars.
                 runCatching { configuration.incoming.resolutionResult.allComponents }
                     .onFailure { skipped += "${configuration.name} (${it.message?.lineSequence()?.firstOrNull()})" }
