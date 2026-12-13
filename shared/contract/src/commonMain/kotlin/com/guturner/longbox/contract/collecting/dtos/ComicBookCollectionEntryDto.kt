@@ -17,7 +17,13 @@ data class ComicBookCollectionEntryDto(
     val containerName: String? = null,
     /** Arcs from the user's list attached to this copy by hand (FEAT-33). */
     val userStoryArcs: List<UserStoryArcRefDto> = emptyList(),
+    /** The catalog didn't recognise the barcode, so the comic was chosen by hand (FIX-93). */
+    val linkedByHand: Boolean = false,
 )
+
+/** `PUT /api/v1/collection/{entryId}/link`: files the copy, and every copy with its barcode, as [comicId] (FIX-93). */
+@Serializable
+data class LinkEntryRequest(val comicId: Long)
 
 @Serializable
 data class CollectionResponse(val entries: List<ComicBookCollectionEntryDto>)

@@ -5,6 +5,7 @@ import coil3.PlatformContext
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogRepository
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogSearchRepository
+import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCollectionLinkRepository
 import com.guturner.longbox.data.collecting.repositories.OfflineFirstComicBookCollectionRepository
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
@@ -19,6 +20,7 @@ import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepos
 import com.guturner.longbox.data.tagging.repositories.OfflineFirstUserStoryArcRepository
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
@@ -126,6 +128,9 @@ class AppGraph(
     val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis)
     private val comicBookCatalogRepository = LongboxApiComicBookCatalogRepository(api, offlineFirst)
     val catalogSearchRepository: ComicBookCatalogSearchRepository = LongboxApiComicBookCatalogSearchRepository(api)
+
+    /** Scans Metron couldn't match, linked to their comic by hand (FIX-93). */
+    val collectionLinkRepository: ComicBookCollectionLinkRepository = LongboxApiComicBookCollectionLinkRepository(api, offlineFirst)
     val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport)
 
     val viewComicBookCollection = ViewComicBookCollectionUseCase(collectionRepository)

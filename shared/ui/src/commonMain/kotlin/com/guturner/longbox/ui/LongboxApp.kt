@@ -41,6 +41,7 @@ import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
+import com.guturner.longbox.presentation.collecting.views.LinkComicBookViewModel
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
 import com.guturner.longbox.presentation.marketplace.views.PreferredSellersViewModel
 import com.guturner.longbox.presentation.marketplace.views.PriceCheckViewModel
@@ -59,6 +60,7 @@ import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.collecting.ComicBookCollectionScreen
 import com.guturner.longbox.ui.collecting.ComicBookDetailScreen
 import com.guturner.longbox.ui.collecting.ComicDetailOrigin
+import com.guturner.longbox.ui.collecting.LinkComicBookDialog
 import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.LocalCoverImageLoader
@@ -213,6 +215,7 @@ private fun SignedInApp(
 
     /** The copy Price Check is open for, and when it opened (FEAT-42). */
     var priceCheck by remember { mutableStateOf<Pair<ComicBookCollectionEntry, Long>?>(null) }
+    var linkingByHand by remember { mutableStateOf<Pair<ComicBookCollectionEntry, Long>?>(null) }
     val libraryHistory = remember { LibraryHistory() }
     val coverSize by graph.coverSize.collectAsStateWithLifecycle()
     val shelfZoom by graph.shelfZoom.collectAsStateWithLifecycle()
@@ -291,18 +294,33 @@ private fun SignedInApp(
                 storyArcs = storyArcsVm,
                 onBrowseArcs = { nav.navigate(StoryArcsRoute) },
                 onPriceCheck = { entry -> priceCheck = entry to graph.nowMillis() },
+                onLinkByHand = { entry -> linkingByHand = entry to graph.nowMillis() },
             )
             priceCheck?.let { (entry, openedAt) ->
                 // Keyed by when it opened, so each Price Check starts fresh rather than showing an old answer.
                 val vm = viewModel(key = "price-check-${entry.id.value}-$openedAt") { PriceCheckViewModel(graph.priceCheckComicBook, entry) }
                 PriceCheckDialog(vm, graph.marketplaceLinks, onDismiss = { priceCheck = null })
             }
+            linkingByHand?.let { (entry, openedAt) ->
+                // Keyed by when it opened, so each link starts fresh (FIX-93).
+                val vm = viewModel(key = "link-${entry.id.value}-$openedAt") {
+                    LinkComicBookViewModel(entry, graph.catalogSearchRepository, graph.collectionLinkRepository)
+                }
+                LinkComicBookDialog(vm, onDismiss = { linkingByHand = null })
+            }
         }
         composable<ComicRoute> { entry ->
             val route = entry.toRoute<ComicRoute>()
             val id = ComicBookId(route.id)
             val vm = viewModel(key = "comic-${id.value}") {
-                ComicBookDetailViewModel(id, graph.lookupComicBookInCatalog, graph.collectionRepository, graph.pullList, graph.lookupStoryArcInCatalog)
+                ComicBookDetailViewModel(
+                    id,
+                    graph.lookupComicBookInCatalog,
+                    graph.collectionRepository,
+                    graph.pullList,
+                    graph.lookupStoryArcInCatalog,
+                    graph.collectionLinkRepository,
+                )
             }
             ComicBookDetailScreen(
                 viewModel = vm,

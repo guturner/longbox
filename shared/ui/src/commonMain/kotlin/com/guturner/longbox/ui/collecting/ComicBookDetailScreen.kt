@@ -3,6 +3,7 @@ package com.guturner.longbox.ui.collecting
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,17 +12,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +47,7 @@ import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.ComicVineAttribution
 import com.guturner.longbox.ui.components.CoverImage
+import com.guturner.longbox.ui.components.LinkedByHandBadge
 import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
@@ -98,7 +103,7 @@ fun ComicBookDetailScreen(
                 Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                CoversRow(c.value)
+                CoversRow(c.value, linkedByHand = copies.any { it.isLinkedByHand })
                 DetailHeader(c.value)
 
                 c.value.summary?.let { summary -> CollapsibleSection(title = "Issue Summary") { ExpandableText(summary) } }
@@ -127,7 +132,7 @@ fun ComicBookDetailScreen(
                 }
 
                 if (copies.isNotEmpty()) {
-                    YourCollectionSection(copies, origin.managesCopies, onMove = { moveEntry = it }, onRemove = onRemoveCopy)
+                    YourCollectionSection(copies, origin.managesCopies, onMove = { moveEntry = it }, onRemove = onRemoveCopy, onUnlink = viewModel::unlink)
                 }
 
                 tracking?.let { pullList ->
@@ -156,6 +161,17 @@ fun ComicBookDetailScreen(
         )
     }
 
+    // Unlinking needs the server; say so when it couldn't be reached (FIX-93).
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    message?.let { shown ->
+        AlertDialog(
+            onDismissRequest = viewModel::messageShown,
+            title = { Text("Couldn't unlink") },
+            text = { Text(shown.text) },
+            confirmButton = { TextButton(onClick = viewModel::messageShown) { Text("OK") } },
+        )
+    }
+
     moveEntry?.let { entryId ->
         MoveToContainerSheet(
             comicBookCollectionEntryId = entryId,
@@ -170,7 +186,11 @@ fun ComicBookDetailScreen(
 }
 
 @Composable
-private fun CoversRow(comic: ComicBook) {
+private fun CoversRow(
+    comic: ComicBook,
+    /** A copy was linked by hand, so Metron's data for this issue has a problem (FIX-93). */
+    linkedByHand: Boolean = false,
+) {
     var enlarged by remember { mutableStateOf<ComicBookCover?>(null) }
 
     Row(
@@ -181,7 +201,10 @@ private fun CoversRow(comic: ComicBook) {
             Column(
                 Modifier.width(180.dp).clickable { enlarged = cover },
             ) {
-                CoverImage(cover.imageUrl, contentDescription = "${comic.displayTitle} ${cover.name}")
+                Box {
+                    CoverImage(cover.imageUrl, contentDescription = "${comic.displayTitle} ${cover.name}")
+                    if (linkedByHand) LinkedByHandBadge(Modifier.align(Alignment.TopStart).padding(6.dp))
+                }
                 Text(cover.name, style = MaterialTheme.typography.labelMedium, maxLines = 2)
             }
         }

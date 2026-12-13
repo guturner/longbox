@@ -1,11 +1,14 @@
 package com.guturner.longbox.server.collecting.services
 
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
+import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
@@ -29,6 +32,8 @@ class ComicBookCollectionService(
     private val enrichComicBooks: EnrichComicBooksUseCase? = null,
     /** Puts the comics' catalog arcs on the user's arcs list as they're listed (FEAT-46); null leaves the list alone. */
     private val userStoryArcs: UserStoryArcService? = null,
+    /** Where a scan linked by hand finds its comic (FIX-93); null when linking isn't offered. */
+    private val catalog: ComicBookCatalogRepository? = null,
 ) {
 
     /**
@@ -117,6 +122,50 @@ class ComicBookCollectionService(
         } else {
             Result.Failure(ApplicationError.NotFound)
         }
+    }
+
+    /**
+     * Files [entryId] as the catalog's comic [comicId], chosen by hand because the catalog didn't recognise its
+     * barcode (FIX-93). The account's other copies with that barcode follow, and so do later scans of it. A copy the
+     * catalog matched itself can't be linked: its barcode isn't the catalog's problem.
+     */
+    suspend fun linkByHand(
+        userId: UUID,
+        entryId: String,
+        comicId: Long,
+    ): Result<ComicBookCollectionEntry> {
+        val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
+        val entry = store.find(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
+        if (entry.comicBook != null && !entry.isLinkedByHand) {
+            return Result.Failure(ApplicationError.InvalidInput("The catalog already matched this copy's barcode."))
+        }
+        val catalog = catalog ?: return Result.Failure(ApplicationError.Unexpected("Linking by hand isn't set up"))
+        // Fetching it also caches it, which the link needs: copies show the cached comic.
+        val comic = when (val found = catalog.findComicBookById(ComicBookId(comicId))) {
+            is Result.Failure -> return found
+            is Result.Success -> found.value
+        }
+        val barcode = (ComicBookBarcode.parse(entry.scannedBarcode) as? ComicBookBarcodeParseResult.Valid)?.barcode
+        val ownedCoverName = barcode?.let { ResolveBarcodeUseCase.resolved(comic, it).ownedCoverName }
+        val filed = store.linkByHand(userId, id, comic.id.value, ownedCoverName) ?: return Result.Failure(ApplicationError.NotFound)
+        filed.forEach { copy ->
+            events.publish(ComicBookCollectionEntryEvent.LookupSucceeded(copy, now(), comic.id.value, ownedCoverName))
+            // Its title is known now, so it counts toward the name of the container it's in.
+            containerContents?.entryChanged(copy)
+        }
+        return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
+    }
+
+    /** Undoes [linkByHand] for [entryId]'s barcode: its copies are looked up in the catalog again (FIX-93). */
+    suspend fun unlinkByHand(
+        userId: UUID,
+        entryId: String,
+    ): Result<ComicBookCollectionEntry> {
+        val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
+        val requeued = store.unlinkByHand(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
+        requeued.forEach { containerContents?.entryChanged(it) }
+        if (requeued.isNotEmpty()) worker.wakeUp()
+        return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
     }
 
     private companion object {

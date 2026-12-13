@@ -8,6 +8,7 @@ import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
@@ -15,6 +16,7 @@ import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
@@ -138,6 +140,18 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
     val storyArcQueries = mutableListOf<String>()
 
     var searchError: ApplicationError? = null
+
+    /** Issues to link a scan to by hand, by (series, number) (FIX-93). */
+    val issues = mutableMapOf<Pair<ComicBookSeriesId, String>, List<ComicBook>>()
+    val issueQueries = mutableListOf<Pair<ComicBookSeriesId, String>>()
+
+    override suspend fun searchIssues(
+        seriesId: ComicBookSeriesId,
+        issueNumber: String,
+    ): Result<List<ComicBook>> {
+        issueQueries += seriesId to issueNumber
+        return searchError?.let { Result.Failure(it) } ?: Result.Success(issues[seriesId to issueNumber].orEmpty())
+    }
 
     override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> {
         storyArcQueries += query
@@ -546,5 +560,29 @@ class MockUserStoryArcRepository : UserStoryArcRepository {
         error?.let { return Result.Failure(it) }
         detached += id to entryId
         return Result.Success(Unit)
+    }
+}
+
+/** Records links made and undone by hand (FIX-93). Set [error] to make every change fail. */
+class MockComicBookCollectionLinkRepository : ComicBookCollectionLinkRepository {
+    val linked = mutableListOf<Pair<ComicBookCollectionEntryId, ComicBookId>>()
+    val unlinked = mutableListOf<ComicBookCollectionEntryId>()
+    var error: ApplicationError? = null
+
+    /** When set, links wait on it, so a test can look at the state mid-link. */
+    var gate: CompletableDeferred<Unit>? = null
+
+    override suspend fun linkComicBookCollectionEntry(
+        entryId: ComicBookCollectionEntryId,
+        comicBookId: ComicBookId,
+    ): Result<Unit> {
+        gate?.await()
+        linked += entryId to comicBookId
+        return error?.let { Result.Failure(it) } ?: Result.Success(Unit)
+    }
+
+    override suspend fun unlinkComicBookCollectionEntry(entryId: ComicBookCollectionEntryId): Result<Unit> {
+        unlinked += entryId
+        return error?.let { Result.Failure(it) } ?: Result.Success(Unit)
     }
 }

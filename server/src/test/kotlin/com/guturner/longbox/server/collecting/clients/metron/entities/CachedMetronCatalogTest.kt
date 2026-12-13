@@ -458,6 +458,49 @@ class CachedMetronCatalogTest {
     }
 
     @Test
+    fun testSearchIssuesFindsTheSeriesIssueAndCachesIt() = runTest {
+        // Given: Metron also lists an issue it then can't fetch
+        upcMatches = listOf(ISSUE_ID, 404_404)
+
+        // When
+        val result = catalog().searchIssues(ComicBookSeriesId(9000), " #1 ")
+
+        // Then
+        assertEquals(listOf(ComicBookId(ISSUE_ID)), result.successValue().map { it.id })
+        assertEquals(
+            mapOf("series_id" to "9000", "number" to "1"),
+            requestParameters.first().let { p ->
+                p.names().filter { it != "page" }.associateWith { p[it]!! }
+            },
+        )
+        val cachedRequests = requests.size
+        catalog().findComicBookById(ComicBookId(ISSUE_ID))
+        assertEquals(cachedRequests, requests.size, "the issue is cached for the link")
+    }
+
+    @Test
+    fun testSearchIssuesWithoutANumberDoesNotAskMetron() = runTest {
+        // When
+        val result = catalog().searchIssues(ComicBookSeriesId(9000), " # ")
+
+        // Then
+        assertEquals(Result.Success(emptyList()), result)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun testSearchIssuesMetronDownFails() = runTest {
+        // Given
+        metronStatus = HttpStatusCode.InternalServerError
+
+        // When
+        val result = catalog().searchIssues(ComicBookSeriesId(9000), "1")
+
+        // Then
+        assertIs<Result.Failure>(result)
+    }
+
+    @Test
     fun testSearchFailuresAreNotCached() = runTest {
         // Given
         val catalog = catalog()

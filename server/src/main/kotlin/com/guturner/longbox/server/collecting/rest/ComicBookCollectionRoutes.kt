@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.collecting.rest
 
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
+import com.guturner.longbox.contract.collecting.dtos.LinkEntryRequest
 import com.guturner.longbox.contract.collecting.dtos.ReleasesResponse
 import com.guturner.longbox.contract.collecting.mappers.ComicBookCollectionEntryMapper
 import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper
@@ -35,6 +36,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 
 /**
@@ -68,6 +70,20 @@ fun Route.comicBookCollectionRoutes(
                     when (result) {
                         is Result.Success -> call.respond(HttpStatusCode.Accepted, ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(result.value))
                         is Result.Failure -> call.respondError(result.error)
+                    }
+                }
+
+                // A scan the catalog couldn't match, linked to its comic by hand (FIX-93).
+                put("{entryId}/link") {
+                    val request = call.receive<LinkEntryRequest>()
+                    call.respondOutcome(collection.linkByHand(call.userId(), call.parameters["entryId"].orEmpty(), request.comicId)) {
+                        ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(it)
+                    }
+                }
+
+                delete("{entryId}/link") {
+                    call.respondOutcome(collection.unlinkByHand(call.userId(), call.parameters["entryId"].orEmpty())) {
+                        ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(it)
                     }
                 }
 

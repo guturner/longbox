@@ -20,6 +20,7 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
@@ -218,6 +219,30 @@ class CachedMetronCatalog(
         }
     }
 
+    /**
+     * Each issue of [seriesId] numbered [issueNumber], in full: what a scan is linked to by hand (FIX-93). Rarely more
+     * than one, and each is looked up through the cache, which also keeps it for the link.
+     */
+    override suspend fun searchIssues(
+        seriesId: ComicBookSeriesId,
+        issueNumber: String,
+    ): Result<List<ComicBook>> {
+        val number = issueNumber.trim().removePrefix("#").trim()
+        if (number.isEmpty()) return Result.Success(emptyList())
+        val matches = when (val found = metron.issuesInSeries(seriesId.value, number)) {
+            is Result.Failure -> return found
+            is Result.Success -> found.value.take(MAX_ISSUE_MATCHES)
+        }
+        val comics = mutableListOf<ComicBook>()
+        for (match in matches) {
+            when (val comic = findComicBookById(ComicBookId(match.id))) {
+                is Result.Failure -> if (comic.error != ApplicationError.NotFound) return comic
+                is Result.Success -> comics += comic.value
+            }
+        }
+        return Result.Success(comics)
+    }
+
     private suspend fun releasesFor(
         from: CalendarDate,
         to: CalendarDate,
@@ -371,6 +396,9 @@ class CachedMetronCatalog(
         val SEARCH_TTL: Duration = Duration.ofHours(12)
         const val MIN_SEARCH_LENGTH = 2
         const val MAX_CACHED_SEARCHES = 500
+
+        /** An issue number in one series is rarely shared; a few covers a #1 and its reissue. */
+        const val MAX_ISSUE_MATCHES = 5
     }
 }
 

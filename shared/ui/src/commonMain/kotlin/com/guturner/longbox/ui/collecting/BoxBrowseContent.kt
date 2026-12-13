@@ -67,6 +67,7 @@ import com.guturner.longbox.domain.sorting.entities.BoxItem
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.ui.LocalPlatform
+import com.guturner.longbox.ui.components.LinkedByHandBadge
 import com.guturner.longbox.ui.components.PendingCover
 import com.guturner.longbox.ui.components.PendingScanStatus
 import com.guturner.longbox.ui.components.coverImageLoader
@@ -282,6 +283,7 @@ internal fun BoxBrowseContent(
                                 )
                             }
                             StoryArcBadges(arcsOn(entry), Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 44.dp))
+                            if (entry.isLinkedByHand) LinkedByHandBadge(Modifier.align(Alignment.TopStart).padding(12.dp))
                         }
 
                         else -> {

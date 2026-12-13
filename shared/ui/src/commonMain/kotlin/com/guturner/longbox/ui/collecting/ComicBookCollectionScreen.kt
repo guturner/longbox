@@ -81,6 +81,7 @@ import com.guturner.longbox.ui.components.BarcodeIcon
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.CoverSize
+import com.guturner.longbox.ui.components.LinkedByHandBadge
 import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.PendingCover
 import com.guturner.longbox.ui.components.PendingScanStatus
@@ -172,6 +173,8 @@ internal fun ComicBookCollectionScreen(
     onBrowseArcs: () -> Unit = {},
     /** Opens Price Check for one identified comic (FEAT-42); null leaves it out of the selection actions. */
     onPriceCheck: ((ComicBookCollectionEntry) -> Unit)? = null,
+    /** Links a scan Metron couldn't match to its comic by hand (FIX-93); null leaves it out. */
+    onLinkByHand: ((ComicBookCollectionEntry) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val arcsState = storyArcs?.state?.collectAsStateWithLifecycle()?.value
@@ -528,6 +531,12 @@ internal fun ComicBookCollectionScreen(
                 diagnosticEntry = null
             },
             onRescan = onScan,
+            onLinkByHand = onLinkByHand?.let { link ->
+                {
+                    diagnosticEntry = null
+                    link(entry)
+                }
+            },
             onDismiss = { diagnosticEntry = null },
         )
     }
@@ -567,7 +576,7 @@ internal fun ComicBookCollectionScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ComicBookCollectionTile(
+internal fun ComicBookCollectionTile(
     entry: ComicBookCollectionEntry,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -612,6 +621,7 @@ private fun ComicBookCollectionTile(
                     else -> PendingCover(PendingScanStatus.of(entry) ?: PendingScanStatus.PROCESSING, entry.scannedBarcode, colorKey)
                 }
                 StoryArcBadges(arcs, Modifier.align(Alignment.BottomStart).padding(4.dp))
+                if (entry.isLinkedByHand) LinkedByHandBadge(Modifier.align(Alignment.TopStart).padding(4.dp))
             }
             onDismiss?.let { dismiss ->
                 TextButton(onClick = dismiss, modifier = Modifier.padding(top = 2.dp)) { Text("Remove") }
@@ -665,12 +675,14 @@ private fun ComicBookCollectionTile(
 // ── Comic book diagnostics dialog (FEAT-22) ───────────────────────────────────
 
 @Composable
-private fun ComicBookDiagnosticsDialog(
+internal fun ComicBookDiagnosticsDialog(
     entry: ComicBookCollectionEntry,
     nowMillis: () -> Long,
     onRemove: () -> Unit,
     onRescan: (() -> Unit)?,
     onDismiss: () -> Unit,
+    /** Offered once Metron hasn't matched the barcode (FIX-93). */
+    onLinkByHand: (() -> Unit)? = null,
 ) {
     val capturedNow = remember { nowMillis() }
     AlertDialog(
@@ -697,6 +709,8 @@ private fun ComicBookDiagnosticsDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
                     )
+                    // Metron's barcode for the issue may be mistyped or missing: pick the issue yourself (FIX-93).
+                    onLinkByHand?.let { link -> TextButton(onClick = link) { Text("Link to a Metron issue…") } }
                 }
             }
         },

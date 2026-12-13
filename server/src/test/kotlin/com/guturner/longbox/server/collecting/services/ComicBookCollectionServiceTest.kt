@@ -2,6 +2,7 @@ package com.guturner.longbox.server.collecting.services
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
@@ -17,6 +18,7 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockComicBookBarcodeRepository
+import com.guturner.longbox.server.MockComicBookCatalogRepository
 import com.guturner.longbox.server.MockComicBookCollectionStore
 import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.MockIssueDetailsRepository
@@ -34,6 +36,7 @@ import java.time.Instant
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -49,8 +52,17 @@ class ComicBookCollectionServiceTest {
     private val noOpLookup = MockComicBookBarcodeRepository()
     private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(noOpLookup), events, now = { now })
 
+    private val catalog = MockComicBookCatalogRepository()
+
     private fun buildService(containerStore: ContainerStore? = null) =
-        ComicBookCollectionService(store, consumer, events, now = { now }, containerAssigner = containerStore)
+        ComicBookCollectionService(store, consumer, events, now = { now }, containerAssigner = containerStore, catalog = catalog)
+
+    /** A scan the catalog couldn't match, so its owner can link it by hand (FIX-93). */
+    private suspend fun givenFailedScan(code: String = "75960609558200121"): UUID {
+        val (id, _) = store.insertPending(userId, code, now, clientMutationId = null)
+        store.rows[id] = store.rows.getValue(id).copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED)
+        return id
+    }
 
     /** Starts the real consumer loop; it polls once, then idles until woken or IDLE_POLL passes. */
     private fun TestScope.startConsumer() {
@@ -654,5 +666,132 @@ class ComicBookCollectionServiceTest {
 
         // Then
         assertEquals(1, entries.size)
+    }
+
+    @Test
+    fun testLinkByHandFilesTheScanAndAnnouncesIt() = runTest {
+        // Given: Metron lists the issue, but with a typo in its barcode
+        val entryId = givenFailedScan()
+        catalog.comicBooks += Fixtures.comicBook(42, variantCovers = listOf(ComicBookCover("Cover B", null, "75960609558200121")))
+        val service = buildService()
+
+        // When
+        val result = service.linkByHand(userId, entryId.toString(), comicId = 42)
+
+        // Then: filed by hand under the cover the barcode names, keeping the barcode as scanned
+        val entry = assertIs<Result.Success<ComicBookCollectionEntry>>(result).value
+        assertTrue(entry.isLinkedByHand)
+        assertEquals("75960609558200121", entry.scannedBarcode)
+        assertEquals(listOf(MockComicBookCollectionStore.Resolved(entryId, 42, "Cover B", linkedByHand = true)), store.resolved)
+        val event = assertIs<ComicBookCollectionEntryEvent.LookupSucceeded>(events.recorded.single())
+        assertEquals(entryId, event.entryId)
+        assertEquals(42L, event.comicId)
+        assertEquals("Cover B", event.ownedCoverName)
+    }
+
+    @Test
+    fun testLinkByHandAComicTheCatalogMatchedIsRejected() = runTest {
+        // Given
+        val entryId = givenFailedScan()
+        store.rows[entryId] = store.rows.getValue(entryId).copy(comicBook = Fixtures.comicBook(7))
+        catalog.comicBooks += Fixtures.comicBook(42)
+
+        // When
+        val result = buildService().linkByHand(userId, entryId.toString(), comicId = 42)
+
+        // Then
+        assertIs<ApplicationError.InvalidInput>(assertIs<Result.Failure>(result).error)
+        assertTrue(store.resolved.isEmpty())
+    }
+
+    @Test
+    fun testLinkByHandToAnUnknownComicReturnsNotFound() = runTest {
+        // Given
+        val entryId = givenFailedScan()
+
+        // When
+        val result = buildService().linkByHand(userId, entryId.toString(), comicId = 42)
+
+        // Then
+        assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
+        assertTrue(store.barcodeLinks.isEmpty())
+    }
+
+    @Test
+    fun testLinkByHandAnotherUsersEntryReturnsNotFound() = runTest {
+        // Given
+        val entryId = givenFailedScan()
+        catalog.comicBooks += Fixtures.comicBook(42)
+
+        // When
+        val result = buildService().linkByHand(otherUserId, entryId.toString(), comicId = 42)
+
+        // Then
+        assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
+        assertTrue(store.barcodeLinks.isEmpty())
+    }
+
+    @Test
+    fun testLinkByHandMalformedIdReturnsNotFound() = runTest {
+        // When
+        val result = buildService().linkByHand(userId, "not-a-uuid", comicId = 42)
+
+        // Then
+        assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
+    }
+
+    @Test
+    fun testLinkByHandWithoutACatalogIsUnexpected() = runTest {
+        // Given
+        val entryId = givenFailedScan()
+        val service = ComicBookCollectionService(store, consumer, events, now = { now })
+
+        // When
+        val result = service.linkByHand(userId, entryId.toString(), comicId = 42)
+
+        // Then
+        assertIs<ApplicationError.Unexpected>(assertIs<Result.Failure>(result).error)
+    }
+
+    @Test
+    fun testUnlinkByHandRequeuesTheScanAndWakesTheConsumer() = runTest {
+        // Given
+        startConsumer()
+        val entryId = givenFailedScan()
+        catalog.comicBooks += Fixtures.comicBook(42)
+        val service = buildService()
+        service.linkByHand(userId, entryId.toString(), comicId = 42)
+
+        // When
+        val result = service.unlinkByHand(userId, entryId.toString())
+        testScheduler.runCurrent()
+
+        // Then
+        val entry = assertIs<Result.Success<ComicBookCollectionEntry>>(result).value
+        assertFalse(entry.isLinkedByHand)
+        assertEquals(ComicBookCollectionEntryLifecycleState.PENDING, entry.state)
+        assertTrue(store.barcodeLinks.isEmpty())
+        assertEquals(2, store.queuePolls, "the scan is looked up again straight away")
+    }
+
+    @Test
+    fun testUnlinkByHandAnotherUsersEntryReturnsNotFound() = runTest {
+        // Given
+        val entryId = givenFailedScan()
+
+        // When
+        val result = buildService().unlinkByHand(otherUserId, entryId.toString())
+
+        // Then
+        assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
+    }
+
+    @Test
+    fun testUnlinkByHandMalformedIdReturnsNotFound() = runTest {
+        // When
+        val result = buildService().unlinkByHand(userId, "nope")
+
+        // Then
+        assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
     }
 }

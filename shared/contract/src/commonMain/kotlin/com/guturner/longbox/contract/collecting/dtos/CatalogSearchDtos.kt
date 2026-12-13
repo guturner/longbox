@@ -12,6 +12,10 @@ data class PublisherSearchResponse(val publishers: List<ComicBookPublisherDto>)
 @Serializable
 data class SeriesSearchResponse(val series: List<ComicBookSeriesSummaryDto>)
 
+/** `GET /api/v1/catalog/issues?seriesId=&number=`: the comics a scan can be linked to by hand (FIX-93). */
+@Serializable
+data class IssueSearchResponse(val issues: List<ComicBookDto>)
+
 /** `GET /api/v1/catalog/arcs?q=` (FEAT-33) */
 @Serializable
 data class StoryArcSearchResponse(val arcs: List<StoryArcRefDto>)

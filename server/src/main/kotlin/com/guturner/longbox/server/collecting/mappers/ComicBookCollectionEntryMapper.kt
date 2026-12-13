@@ -25,5 +25,6 @@ object ComicBookCollectionEntryMapper {
         copyCount = rs.getInt("copy_count"),
         containerId = rs.getString("container_id")?.let { ContainerId(it) },
         containerName = rs.getString("container_name"),
+        isLinkedByHand = rs.getBoolean("linked_by_hand"),
     )
 }

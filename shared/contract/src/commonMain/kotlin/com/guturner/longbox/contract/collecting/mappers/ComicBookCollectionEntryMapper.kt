@@ -21,6 +21,7 @@ object ComicBookCollectionEntryMapper {
         containerId = entry.containerId?.value,
         containerName = entry.containerName,
         userStoryArcs = entry.userStoryArcs.map(UserStoryArcMapper::asUserStoryArcRefDto),
+        linkedByHand = entry.isLinkedByHand,
     )
 
     fun asComicBookCollectionEntry(dto: ComicBookCollectionEntryDto): ComicBookCollectionEntry? {
@@ -44,6 +45,7 @@ object ComicBookCollectionEntryMapper {
             containerId = dto.containerId?.let(::ContainerId),
             containerName = dto.containerName,
             userStoryArcs = dto.userStoryArcs.map(UserStoryArcMapper::asUserStoryArcRef),
+            isLinkedByHand = dto.linkedByHand,
         )
     }
 }
