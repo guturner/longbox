@@ -11,9 +11,7 @@ import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
-import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
-import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.tagging.states.UserStoryArcRow
@@ -34,7 +32,6 @@ import kotlinx.coroutines.launch
 class UserStoryArcsViewModel(
     private val userStoryArcRepository: UserStoryArcRepository,
     comicBookCollectionRepository: ComicBookCollectionRepository,
-    private val saveUserStoryArcUseCase: SaveUserStoryArcUseCase,
     private val toggleUserStoryArcUseCase: ToggleUserStoryArcUseCase,
     private val refreshComicBookCollectionUseCase: RefreshComicBookCollectionUseCase,
 ) : ViewModel() {
@@ -95,20 +92,6 @@ class UserStoryArcsViewModel(
             }
             transient.update { t ->
                 t.copy(busyArcIds = t.busyArcIds - arcId, message = (result as? Result.Failure)?.error?.toUiMessage() ?: t.message)
-            }
-        }
-    }
-
-    /** Adds a new arc of the user's own from the attach sheet, attached straight away to [entryIds], then [onDone]. */
-    fun createAndAttach(
-        draft: UserStoryArcDraft,
-        entryIds: Collection<ComicBookCollectionEntryId>,
-        onDone: () -> Unit = {},
-    ) {
-        viewModelScope.launch {
-            when (val created = saveUserStoryArcUseCase(draft)) {
-                is Result.Success -> toggle(created.value.id, entryIds, onDone)
-                is Result.Failure -> transient.update { it.copy(message = created.error.toUiMessage()) }
             }
         }
     }

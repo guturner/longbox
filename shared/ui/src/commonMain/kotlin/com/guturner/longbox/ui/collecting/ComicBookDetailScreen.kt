@@ -52,6 +52,7 @@ import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
 import com.guturner.longbox.ui.tagging.UserStoryArcSheet
+import com.guturner.longbox.ui.tagging.rememberArcSheetVisibility
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,9 +80,10 @@ fun ComicBookDetailScreen(
     val arcDetails by viewModel.storyArcs.collectAsStateWithLifecycle()
     var moveEntry by remember { mutableStateOf<ComicBookCollectionEntryId?>(null) }
     val arcsState = storyArcs?.state?.collectAsStateWithLifecycle()?.value
-    var editingArcs by remember { mutableStateOf(false) }
     // Arcs attach to copies on this device's list; ones still in the outbox aren't on the server yet.
     val editableCopies = copies.filterNot { it.isQueuedOnDevice }.map { it.id }
+    // Still open after a trip to the arcs page, with what changed there (FIX-97).
+    val arcSheet = rememberArcSheetVisibility(onReturnFromArcsPage = { storyArcs?.refresh() })
 
     Scaffold(
         topBar = {
@@ -114,7 +116,7 @@ fun ComicBookDetailScreen(
                     onExpandArc = viewModel::loadStoryArc,
                     onOpenArc = onOpenStoryArc,
                     onShowInLibrary = onShowArc,
-                    onEdit = { editingArcs = true }.takeIf { storyArcs != null && origin.managesCopies && editableCopies.isNotEmpty() },
+                    onEdit = { arcSheet.open(editableCopies) }.takeIf { storyArcs != null && origin.managesCopies && editableCopies.isNotEmpty() },
                 )
 
                 if (c.value.credits.isNotEmpty()) {
@@ -146,18 +148,17 @@ fun ComicBookDetailScreen(
         }
     }
 
-    if (storyArcs != null && arcsState != null && editingArcs && editableCopies.isNotEmpty()) {
+    if (storyArcs != null && arcsState != null && arcSheet.isOpen && editableCopies.isNotEmpty()) {
         UserStoryArcSheet(
             title = if (editableCopies.size == 1) "Arcs for this copy" else "Arcs for your ${editableCopies.size} copies",
             choices = arcsState.choicesFor(editableCopies),
             busyArcIds = arcsState.busyArcIds,
             onToggle = { arc -> storyArcs.toggle(arc.id, editableCopies) },
-            onCreate = { draft -> storyArcs.createAndAttach(draft, editableCopies) },
-            onManageArcs = {
-                editingArcs = false
+            onNewArc = {
+                arcSheet.leaveForArcsPage()
                 onBrowseArcs()
             },
-            onDismiss = { editingArcs = false },
+            onDismiss = arcSheet::close,
         )
     }
 

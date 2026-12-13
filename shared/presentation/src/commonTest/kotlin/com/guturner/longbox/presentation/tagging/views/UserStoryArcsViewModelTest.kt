@@ -8,8 +8,6 @@ import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
-import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
-import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.MockUserStoryArcRepository
@@ -62,7 +60,6 @@ class UserStoryArcsViewModelTest {
         viewModel = UserStoryArcsViewModel(
             arcs,
             collection,
-            SaveUserStoryArcUseCase(arcs),
             ToggleUserStoryArcUseCase(arcs, collection),
             RefreshComicBookCollectionUseCase(collection),
         )
@@ -202,56 +199,12 @@ class UserStoryArcsViewModelTest {
     }
 
     @Test
-    fun testANewArcRunsOnDoneOnceItsAttached() {
-        // Given
-        var done = 0
-
-        // When
-        viewModel.createAndAttach(UserStoryArcDraft("Court of Owls"), listOf(e1, e2)) { done++ }
-
-        // Then
-        assertEquals(1, done)
-    }
-
-    @Test
-    fun testANewArcThatCantBeSavedDoesNotRunOnDone() {
-        // Given
-        var done = 0
-
-        // When
-        viewModel.createAndAttach(UserStoryArcDraft("reading ORDER"), listOf(e1)) { done++ }
-
-        // Then
-        assertEquals(0, done)
-    }
-
-    @Test
     fun testToggleWithNoComicsDoesNothing() {
         // When
         viewModel.toggle(knightfall.id, emptyList())
 
         // Then
         assertTrue(arcs.attached.isEmpty() && arcs.detached.isEmpty())
-    }
-
-    @Test
-    fun testANewArcFromTheSheetIsAttachedStraightAway() {
-        // When
-        viewModel.createAndAttach(UserStoryArcDraft("Court of Owls"), listOf(e1, e2))
-
-        // Then
-        val created = arcs.arcs.value.single { it.name == "Court of Owls" }
-        assertEquals(listOf(created.id to listOf(e1, e2)), arcs.attached)
-    }
-
-    @Test
-    fun testANewArcThatCantBeSavedSaysWhy() {
-        // When
-        viewModel.createAndAttach(UserStoryArcDraft("reading ORDER"), listOf(e1))
-
-        // Then
-        assertEquals(UiMessage("You already have an arc called Reading order."), viewModel.state.value.message)
-        assertTrue(arcs.attached.isEmpty())
     }
 
     @Test

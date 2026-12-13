@@ -196,7 +196,6 @@ private fun SignedInApp(
         UserStoryArcsViewModel(
             graph.userStoryArcRepository,
             graph.collectionRepository,
-            graph.saveUserStoryArc,
             graph.toggleUserStoryArc,
             graph.refreshComicBookCollection,
         )
@@ -494,7 +493,8 @@ private fun HelpScreen(
                     "On Show All Comics, Menu → Story Arcs lists your arcs, the same on every device. Tap + to add a story arc or event " +
                         "from the catalog, or make your own with a name, description, image and colour. Tap an arc to see its comics.\n\n" +
                         "To add comics to an arc by hand, open Story Arcs on a comic's page and tap the pencil, or long-press comics to select " +
-                        "them and tap Tag. Arcs show on the covers by colour and name; up to 3, then \"+N more\".",
+                        "them and tap Tag. + New arc there opens Story Arcs to add, change or delete arcs; come back and the list is " +
+                        "still open with your changes. Arcs show on the covers by colour and name; up to 3, then \"+N more\".",
                 )
             }
             item {
