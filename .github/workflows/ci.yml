@@ -1,0 +1,84 @@
+# Every check a change has to pass, each as its own job: they run in parallel, show as separate checks
+# on a pull request, and one failing doesn't hide the others' results. The vulnerability scan is its own
+# workflow (vulnerabilities.yml), since it also runs daily and keeps the README's badge up to date.
+#
+# Secrets required (GitHub Repo Settings → Secrets → Actions):
+#   CODECOV_TOKEN — see https://app.codecov.io/github/<username>
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run still going for the old one; runs on main always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Same check `./gradlew build` runs: fails on any ktlint violation.
+  lint:
+    name: Formatting (ktlint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-build
+      - run: ./gradlew ktlintCheck
+
+  # Same check `./gradlew build` runs: fails when a Clean Architecture rule is broken.
+  architecture:
+    name: Architecture (ArchUnit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-build
+      - run: ./gradlew :architecture:test
+
+  # Compose UI tests for the desktop app. Kover doesn't measure :shared:ui, so the coverage job doesn't run them.
+  # The runner has no display, so they run under a virtual one.
+  ui-tests:
+    name: UI tests (Compose desktop)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-build
+      - run: xvfb-run --auto-servernum ./gradlew :shared:ui:desktopTest
+
+  # Runs the unit tests of every module Kover measures (Kover's reports depend on them), then reports to Codecov.
+  coverage:
+    name: Unit tests and coverage (Kover)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-build
+
+      - name: Generate coverage reports
+        run: ./gradlew :koverXmlReport :koverHtmlReport
+
+      - name: Verify XML report
+        run: test -s build/reports/kover/report.xml
+
+      - name: Upload HTML report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: longbox-coverage-html
+          path: build/reports/kover/html/
+          if-no-files-found: warn
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: build/reports/kover/report.xml
+          flags: jvm
+          fail_ci_if_error: true
+          verbose: true

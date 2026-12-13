@@ -4,6 +4,7 @@
 [![Release](https://github.com/guturner/longbox/actions/workflows/release.yml/badge.svg)](https://github.com/guturner/longbox/actions/workflows/release.yml)
 [![Version](https://img.shields.io/github/v/release/guturner/longbox)](https://github.com/guturner/longbox/releases/latest)
 [![Coverage](https://codecov.io/gh/guturner/longbox/graph/badge.svg)](https://codecov.io/gh/guturner/longbox)
+[![OSV-Scanner](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fguturner%2Flongbox%2Fbadges%2Fosv-scanner.json)](https://github.com/guturner/longbox/actions/workflows/vulnerabilities.yml)
  
 # **Longbox**
 **See your comic book collection on any device, anytime, anywhere!**

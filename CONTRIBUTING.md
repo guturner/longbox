@@ -46,6 +46,29 @@ ktlint runs on every build and pull request:
 ./gradlew ktlintCheck    # report the rest
 ```
 
+## 🛡️ Vulnerable dependencies
+
+CI fails when any dependency has a known vulnerability rated medium or worse (CVSS 4.0+, so critical, high and
+medium). Low ones, and ones not scored yet, are listed in the run's summary but don't fail it. The scan lists
+every dependency Gradle resolves, then checks them against [OSV.dev](https://osv.dev/) with
+[OSV-Scanner](https://google.github.io/osv-scanner/). To run the same check locally (with `osv-scanner` installed):
+
+```bash
+find . -name '*gradle.lockfile' -not -path './.git/*' -delete
+./gradlew --init-script scripts/lock-all-dependencies.init.gradle.kts resolveAndLockAll --write-locks --no-configuration-cache
+osv-scanner --config=osv-scanner.toml --recursive ./
+```
+
+Locally, `osv-scanner` lists every severity and exits 1 on any of them; check the CVSS column for what CI would fail on.
+
+The first command clears out lockfiles from an earlier scan; the second leaves a fresh `gradle.lockfile` in each
+project. Don't commit them; they'd only go stale.
+
+Build tooling isn't scanned, since it never ships: Gradle plugins, ktlint, and AGP's on-device test platform.
+
+The fix is usually bumping the version in `gradle/libs.versions.toml`, or pinning the transitive one that's vulnerable.
+If a vulnerability really doesn't apply, add it to `osv-scanner.toml` with a reason and an `ignoreUntil` date.
+
 ## 🔀 Pull requests
 
 1. Open or pick an issue, and branch from `main` (e.g. `feat-42`, `fix-90`).
