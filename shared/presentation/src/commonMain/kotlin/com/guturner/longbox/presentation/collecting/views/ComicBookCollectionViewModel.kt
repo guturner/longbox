@@ -36,6 +36,7 @@ import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.sorting.search.CollectionSearch
 import com.guturner.longbox.presentation.sorting.states.SearchState
+import com.guturner.longbox.presentation.sorting.timeline.CollectionTimeline
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -152,6 +153,7 @@ class ComicBookCollectionViewModel(
                 box = box,
                 boxItems = box?.let { BoxContents.of(entries, dividersShownIn(it, entries.size, t.pendingDividerMoves)) }
                     ?: entries.map { BoxItem.Comic(it) },
+                timeline = CollectionTimeline.of(entries, sort, librarySort = q.sort, aliases = aliases),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ComicBookCollectionState())
 

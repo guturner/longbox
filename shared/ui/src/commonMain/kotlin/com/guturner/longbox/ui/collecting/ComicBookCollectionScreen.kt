@@ -1,13 +1,16 @@
 package com.guturner.longbox.ui.collecting
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,9 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
@@ -431,46 +436,61 @@ internal fun ComicBookCollectionScreen(
                     modifier = Modifier.weight(1f),
                 )
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = coverSize.gridMinDp.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    items(state.comicBookCollectionEntries, key = { it.id.value }) { entry ->
-                        ComicBookCollectionTile(
-                            entry,
-                            onClick = {
-                                if (state.isInSelectionMode) {
-                                    viewModel.toggleSelection(entry.id)
+                // A timeline scroll bar on the right, by the top sort level, while the grid scrolls (FEAT-43).
+                val gridState = rememberLazyGridState()
+                // The first comic of the segment the grid is in, marked in its segment's color while the bar shows.
+                var segmentStart by remember { mutableStateOf<SegmentStart?>(null) }
+                Box(Modifier.weight(1f)) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = coverSize.gridMinDp.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        itemsIndexed(state.comicBookCollectionEntries, key = { _, entry -> entry.id.value }) { index, entry ->
+                            ComicBookCollectionTile(
+                                entry,
+                                onClick = {
+                                    if (state.isInSelectionMode) {
+                                        viewModel.toggleSelection(entry.id)
+                                    } else {
+                                        entry.comicBook?.let { onOpenComic(it.id) }
+                                    }
+                                },
+                                onLongClick = {
+                                    if (state.isInSelectionMode) {
+                                        viewModel.toggleSelection(entry.id)
+                                    } else {
+                                        viewModel.enterSelectionMode(entry.id)
+                                    }
+                                },
+                                selectionIndex = state.selectedEntries.indexOf(entry.id),
+                                isSelectionMode = state.isInSelectionMode,
+                                isPendingMove = entry.id in state.pendingMoveEntries,
+                                onDismiss = if (!state.isInSelectionMode && entry.comicBook == null) {
+                                    { viewModel.remove(entry.id) }
                                 } else {
-                                    entry.comicBook?.let { onOpenComic(it.id) }
-                                }
-                            },
-                            onLongClick = {
-                                if (state.isInSelectionMode) {
-                                    viewModel.toggleSelection(entry.id)
+                                    null
+                                },
+                                onOpenDiagnostics = if (!state.isInSelectionMode && entry.comicBook == null && !entry.isQueuedOnDevice) {
+                                    { diagnosticEntry = entry }
                                 } else {
-                                    viewModel.enterSelectionMode(entry.id)
-                                }
-                            },
-                            selectionIndex = state.selectedEntries.indexOf(entry.id),
-                            isSelectionMode = state.isInSelectionMode,
-                            isPendingMove = entry.id in state.pendingMoveEntries,
-                            onDismiss = if (!state.isInSelectionMode && entry.comicBook == null) {
-                                { viewModel.remove(entry.id) }
-                            } else {
-                                null
-                            },
-                            onOpenDiagnostics = if (!state.isInSelectionMode && entry.comicBook == null && !entry.isQueuedOnDevice) {
-                                { diagnosticEntry = entry }
-                            } else {
-                                null
-                            },
-                            arcs = arcsState?.arcsOn(entry).orEmpty(),
-                        )
+                                    null
+                                },
+                                arcs = arcsState?.arcsOn(entry).orEmpty(),
+                                segmentColor = segmentStart?.takeIf { it.index == index }?.color,
+                            )
+                        }
                     }
+                    TimelineScrollbar(
+                        gridState = gridState,
+                        itemCount = state.comicBookCollectionEntries.size,
+                        timeline = state.timeline,
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                        onSegmentStartChange = { segmentStart = it },
+                    )
                 }
             }
             if (state.isInSelectionMode) {
@@ -617,8 +637,11 @@ internal fun ComicBookCollectionTile(
     onOpenDiagnostics: (() -> Unit)? = null,
     /** Arcs on the user's list this comic is in, shown as dots on its cover (FEAT-33). */
     arcs: List<UserStoryArc> = emptyList(),
+    /** The timeline segment's color when this comic starts the segment the grid is in (FEAT-43); null otherwise. */
+    segmentColor: Color? = null,
 ) {
     val comic = entry.comicBook
+    val segmentBorder by animateColorAsState(segmentColor ?: Color.Transparent)
     val colorKey = entry.id.value.hashCode()
     val isSelected = selectionIndex >= 0
     Box {
@@ -644,7 +667,8 @@ internal fun ComicBookCollectionTile(
                     }
                 },
         ) {
-            Box {
+            // A thin outline in the segment's color fades in on the comic that starts it, and out as the grid moves on.
+            Box(Modifier.border(SegmentStartBorder, segmentBorder, RoundedCornerShape(4.dp))) {
                 when {
                     comic != null -> CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle)
                     else -> PendingCover(PendingScanStatus.of(entry) ?: PendingScanStatus.PROCESSING, entry.scannedBarcode, colorKey)
@@ -950,3 +974,6 @@ private sealed interface DividerDialog {
 
 /** Digital Blue's place in [LongboxRainbow]. */
 private const val DIGITAL_BLUE = 1
+
+/** How thick the outline on the comic that starts the timeline segment is (FEAT-43). */
+private val SegmentStartBorder = 2.dp

@@ -529,6 +529,33 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
+    fun testTimelineFollowsTheUsersTopSortLevel() {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook),
+        )
+
+        // Then: nothing of the user's, so Show All Comics' own order, series by letter (FEAT-43)
+        assertEquals(ComicBookCollectionSortField.TITLE, viewModel.state.value.timeline?.field)
+        assertEquals(listOf("S", "S"), viewModel.state.value.timeline?.labels)
+
+        // When
+        viewModel.applyUserSort(ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER))))
+
+        // Then: one label per comic, in the order they show
+        val timeline = viewModel.state.value.timeline
+        assertEquals(ComicBookCollectionSortField.ISSUE_NUMBER, timeline?.field)
+        assertEquals(listOf("1", "1"), timeline?.labels)
+
+        // When
+        viewModel.applyUserSort(null)
+
+        // Then: back to the library's order
+        assertEquals(ComicBookCollectionSortField.TITLE, viewModel.state.value.timeline?.field)
+    }
+
+    @Test
     fun testRemoveRemovesEntry() {
         // When
         viewModel.remove(E1)
