@@ -1,5 +1,8 @@
 package com.guturner.longbox.ui.collecting
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -99,5 +102,29 @@ class SelectionActionButtonTest {
         // Then: it ran once, and the main button still moves
         assertEquals(listOf(SelectionAction.PRICE_CHECK), actions)
         onNodeWithText("Move 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun testThePickedActionOutlivesTheButtonForTheNextBatch() = runComposeUiTest {
+        // Given: the screen keeps the pick, and Add To Story Arc is picked for the first batch (FIX-94)
+        val picked = mutableStateOf(SelectionAction.MOVE)
+        var selectedCount by mutableStateOf(3)
+        setContent {
+            if (selectedCount > 0) {
+                SelectionActionButton(selectedCount = selectedCount, actions = SelectionAction.entries, onAction = { actions += it }, picked = picked)
+            }
+        }
+        onNodeWithContentDescription("Choose selection action").performClick()
+        onNodeWithText("Add To Story Arc").performClick()
+
+        // When: the finished batch lets go of its comics, taking the button with it, and a second batch is picked
+        selectedCount = 0
+        waitForIdle()
+        selectedCount = 2
+
+        // Then: one tap tags the second batch too
+        onNodeWithText("Add 2 To Story Arc").performClick()
+        assertEquals(listOf(SelectionAction.ADD_TO_STORY_ARC, SelectionAction.ADD_TO_STORY_ARC), actions)
+        assertEquals(SelectionAction.ADD_TO_STORY_ARC, picked.value)
     }
 }

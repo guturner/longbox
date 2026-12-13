@@ -161,6 +161,71 @@ class UserStoryArcsViewModelTest {
     }
 
     @Test
+    fun testOnDoneRunsOnceTheArcIsSaved() {
+        // Given: the save is slow to come back (FIX-94)
+        val gate = CompletableDeferred<Unit>()
+        arcs.attachGate = gate
+        var done = 0
+
+        // When
+        viewModel.toggle(knightfall.id, listOf(e1, e2)) { done++ }
+
+        // Then: not while it's saving, and once after
+        assertEquals(0, done)
+        gate.complete(Unit)
+        assertEquals(1, done)
+    }
+
+    @Test
+    fun testOnDoneDoesNotRunWhenTheToggleFails() {
+        // Given
+        arcs.error = ApplicationError.Offline
+        var done = 0
+
+        // When
+        viewModel.toggle(knightfall.id, listOf(e1)) { done++ }
+
+        // Then: the comics stay picked, to try again
+        assertEquals(0, done)
+    }
+
+    @Test
+    fun testOnDoneDoesNotRunWithNoComics() {
+        // Given
+        var done = 0
+
+        // When
+        viewModel.toggle(knightfall.id, emptyList()) { done++ }
+
+        // Then
+        assertEquals(0, done)
+    }
+
+    @Test
+    fun testANewArcRunsOnDoneOnceItsAttached() {
+        // Given
+        var done = 0
+
+        // When
+        viewModel.createAndAttach(UserStoryArcDraft("Court of Owls"), listOf(e1, e2)) { done++ }
+
+        // Then
+        assertEquals(1, done)
+    }
+
+    @Test
+    fun testANewArcThatCantBeSavedDoesNotRunOnDone() {
+        // Given
+        var done = 0
+
+        // When
+        viewModel.createAndAttach(UserStoryArcDraft("reading ORDER"), listOf(e1)) { done++ }
+
+        // Then
+        assertEquals(0, done)
+    }
+
+    @Test
     fun testToggleWithNoComicsDoesNothing() {
         // When
         viewModel.toggle(knightfall.id, emptyList())

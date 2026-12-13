@@ -367,6 +367,14 @@ class ComicBookCollectionViewModel(
     fun clearSelection() = transient.update { it.copy(selectedEntries = emptyList()) }
 
     /**
+     * Takes [ids] out of the selection once an action on them is done (FIX-94), leaving any others picked since. An
+     * action can finish after a new selection has been started, and that selection isn't the finished action's to drop.
+     */
+    fun deselect(ids: Collection<ComicBookCollectionEntryId>) = transient.update { t ->
+        t.copy(selectedEntries = t.selectedEntries.filterNot { it in ids })
+    }
+
+    /**
      * Immediately marks all selected entries as in-flight (grayed out in UI),
      * fires moves concurrently, and refreshes containers once all complete.
      * If they won't all fit in a box, none move and the selection stays, to pick another (FIX-72).

@@ -76,30 +76,38 @@ class UserStoryArcsViewModel(
         }
     }
 
-    /** Attaches the arc to all of [entryIds], or detaches it when they all have it already. */
+    /**
+     * Attaches the arc to all of [entryIds], or detaches it when they all have it already. [onDone] runs once it's
+     * saved, so a selection can let go of the comics (FIX-94); on a failure it doesn't, and they stay picked to retry.
+     */
     fun toggle(
         arcId: UserStoryArcId,
         entryIds: Collection<ComicBookCollectionEntryId>,
+        onDone: () -> Unit = {},
     ) {
         if (entryIds.isEmpty()) return
         viewModelScope.launch {
             transient.update { it.copy(busyArcIds = it.busyArcIds + arcId) }
             val result = toggleUserStoryArcUseCase(arcId, entryIds)
-            if (result is Result.Success) refreshComicBookCollectionUseCase()
+            if (result is Result.Success) {
+                refreshComicBookCollectionUseCase()
+                onDone()
+            }
             transient.update { t ->
                 t.copy(busyArcIds = t.busyArcIds - arcId, message = (result as? Result.Failure)?.error?.toUiMessage() ?: t.message)
             }
         }
     }
 
-    /** Adds a new arc of the user's own from the attach sheet, attached straight away to [entryIds]. */
+    /** Adds a new arc of the user's own from the attach sheet, attached straight away to [entryIds], then [onDone]. */
     fun createAndAttach(
         draft: UserStoryArcDraft,
         entryIds: Collection<ComicBookCollectionEntryId>,
+        onDone: () -> Unit = {},
     ) {
         viewModelScope.launch {
             when (val created = saveUserStoryArcUseCase(draft)) {
-                is Result.Success -> toggle(created.value.id, entryIds)
+                is Result.Success -> toggle(created.value.id, entryIds, onDone)
                 is Result.Failure -> transient.update { it.copy(message = created.error.toUiMessage()) }
             }
         }

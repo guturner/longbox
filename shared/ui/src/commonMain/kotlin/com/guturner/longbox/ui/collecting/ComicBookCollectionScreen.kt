@@ -228,6 +228,8 @@ internal fun ComicBookCollectionScreen(
     var filterOpen by remember { mutableStateOf(false) }
     var moveSheetEntry by remember { mutableStateOf<ComicBookCollectionEntryId?>(null) }
     var showMultiMoveSheet by remember { mutableStateOf(false) }
+    // The selection action last picked, kept here for the next batch: a finished action lets go of its comics (FIX-94).
+    val pickedSelectionAction = remember { mutableStateOf(SelectionAction.MOVE) }
     var diagnosticEntry by remember { mutableStateOf<ComicBookCollectionEntry?>(null) }
     var showSortDialog by remember { mutableStateOf(false) }
     val selectedCounts = mapOf(
@@ -347,6 +349,7 @@ internal fun ComicBookCollectionScreen(
                     val priceCheckable = state.selectedEntries.singleOrNull()
                         ?.let { id -> state.comicBookCollectionEntries.firstOrNull { it.id == id && it.comicBook != null } }
                     SelectionActionButton(
+                        picked = pickedSelectionAction,
                         selectedCount = state.selectedEntries.size,
                         actions = buildList {
                             add(SelectionAction.MOVE)
@@ -356,8 +359,14 @@ internal fun ComicBookCollectionScreen(
                         onAction = { action ->
                             when (action) {
                                 SelectionAction.MOVE -> showMultiMoveSheet = true
+
                                 SelectionAction.ADD_TO_STORY_ARC -> arcSheetEntries = state.selectedEntries
-                                SelectionAction.PRICE_CHECK -> priceCheckable?.let { onPriceCheck?.invoke(it) }
+
+                                // Price Check opens a dialog of its own for the comic, so it's done with the selection (FIX-94).
+                                SelectionAction.PRICE_CHECK -> priceCheckable?.let { entry ->
+                                    viewModel.deselect(listOf(entry.id))
+                                    onPriceCheck?.invoke(entry)
+                                }
                             }
                         },
                     )
@@ -367,6 +376,12 @@ internal fun ComicBookCollectionScreen(
                     onAddDivider = dividerBox?.let { { dividerDialog = DividerDialog.Add(if (state.boxItems.isEmpty()) 0 else boxPosition) } },
                     onScan = onScan,
                 )
+            }
+        },
+        // The bottom bar, so the floating selection button sits above Deselect All rather than over it (FIX-92).
+        bottomBar = {
+            if (state.isInSelectionMode) {
+                SelectionBar(selectedCount = state.selectedEntries.size, onDeselectAll = viewModel::clearSelection)
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -473,24 +488,6 @@ internal fun ComicBookCollectionScreen(
                     }
                 }
             }
-            if (state.isInSelectionMode) {
-                HorizontalDivider()
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "${state.selectedEntries.size} selected",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = viewModel::clearSelection) { Text("Cancel") }
-                }
-            }
-
             MetronAttribution(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
     }
@@ -529,8 +526,9 @@ internal fun ComicBookCollectionScreen(
             title = if (arcSheetFor.size == 1) "Arcs for this comic" else "Arcs for ${arcSheetFor.size} comics",
             choices = arcsState.choicesFor(arcSheetFor),
             busyArcIds = arcsState.busyArcIds,
-            onToggle = { arc -> storyArcs.toggle(arc.id, arcSheetFor) },
-            onCreate = { draft -> storyArcs.createAndAttach(draft, arcSheetFor) },
+            // Once an arc is saved to them, these comics are done with (FIX-94); others picked since stay picked.
+            onToggle = { arc -> storyArcs.toggle(arc.id, arcSheetFor) { viewModel.deselect(arcSheetFor) } },
+            onCreate = { draft -> storyArcs.createAndAttach(draft, arcSheetFor) { viewModel.deselect(arcSheetFor) } },
             onManageArcs = {
                 arcSheetEntries = null
                 onBrowseArcs()
