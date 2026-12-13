@@ -7,6 +7,7 @@ import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
@@ -41,13 +42,73 @@ class CollectionTimelineTest {
     private fun sortBy(field: ComicBookCollectionSortField) = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(field)))
 
     @Test
-    fun testNoTimelineWithoutAUserSort() {
+    fun testWithoutAUserSortItReadsTheLibrarysOrder() {
+        // Given: Show All Comics' default order, series then issue
+        val entries = listOf(entry(comic("Batman")), entry(comic("Detective Comics")))
+
+        // When
+        val unsorted = CollectionTimeline.of(entries, sort = null)!!
+        val noLevels = CollectionTimeline.of(entries, ComicBookCollectionSortSpec())!!
+
+        // Then: series by letter
+        assertEquals(ComicBookCollectionSortField.TITLE, unsorted.field)
+        assertEquals(CollectionTimeline.Style.LETTERS, unsorted.style)
+        assertEquals(listOf("B", "D"), unsorted.labels)
+        assertEquals(unsorted, noLevels)
+    }
+
+    @Test
+    fun testNewestReleasedFirstReadsAsYearsFallingBackOnTheCoverDate() {
         // Given
-        val entries = listOf(entry(comic()))
+        val entries = listOf(
+            entry(comic(storeDate = CalendarDate(2024, 1, 10))),
+            entry(comic(coverDate = CalendarDate(1992, 8, 1))),
+            entry(comic()),
+        )
+
+        // When
+        val timeline = CollectionTimeline.of(entries, sort = null, librarySort = ComicBookCollectionSort.RELEASE_DATE_NEWEST)!!
 
         // Then
-        assertNull(CollectionTimeline.of(entries, sort = null))
-        assertNull(CollectionTimeline.of(entries, ComicBookCollectionSortSpec()))
+        assertEquals(CollectionTimeline.Style.RANGE, timeline.style)
+        assertEquals(listOf("2024", "1992", null), timeline.labels)
+    }
+
+    @Test
+    fun testRecentlyAddedReadsAsTheMonthsTheyWereAdded() {
+        // Given: 2026-12-13 and 2026-11-02, UTC
+        val entries = listOf(
+            Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("dec"), comic(), addedAtEpochMillis = 1_797_120_000_000),
+            Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("nov"), comic(), addedAtEpochMillis = 1_793_577_600_000),
+        )
+
+        // When
+        val timeline = CollectionTimeline.of(entries, sort = null, librarySort = ComicBookCollectionSort.RECENTLY_ADDED)!!
+
+        // Then
+        assertNull(timeline.field)
+        assertEquals(CollectionTimeline.Style.RANGE, timeline.style)
+        assertEquals(listOf("Dec 2026", "Nov 2026"), timeline.labels)
+        assertEquals("Jan 1970", CollectionTimeline.addedMonthOf(0))
+        assertEquals("Dec 1969", CollectionTimeline.addedMonthOf(-1))
+    }
+
+    @Test
+    fun testALetterThatComesRoundAgainIsItsOwnSegment() {
+        // Given: loose comics A to Z, then boxed ones A to Z again, as Show All Comics files them
+        val timeline = CollectionTimeline(ComicBookCollectionSortField.TITLE, listOf("A", "B", "B", "A", "B"))
+
+        // Then
+        assertEquals(
+            listOf(
+                CollectionTimeline.Section("A", 0, 1),
+                CollectionTimeline.Section("B", 1, 3),
+                CollectionTimeline.Section("A", 3, 4),
+                CollectionTimeline.Section("B", 4, 5),
+            ),
+            timeline.sections,
+        )
+        assertEquals(listOf(0, 1, 1, 2, 3), (0..4).map(timeline::sectionAt))
     }
 
     @Test
@@ -73,7 +134,7 @@ class CollectionTimelineTest {
         assertEquals(CollectionTimeline.Style.LETTERS, timeline.style)
         assertEquals(listOf("A", "B", "B", "D", null), timeline.labels)
         assertEquals(
-            listOf(CollectionTimeline.Section("A", 0), CollectionTimeline.Section("B", 1), CollectionTimeline.Section("D", 3)),
+            listOf(CollectionTimeline.Section("A", 0, 1), CollectionTimeline.Section("B", 1, 3), CollectionTimeline.Section("D", 3, 4)),
             timeline.sections,
         )
     }

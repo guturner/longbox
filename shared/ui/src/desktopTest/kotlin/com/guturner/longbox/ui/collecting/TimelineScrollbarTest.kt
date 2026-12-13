@@ -168,4 +168,32 @@ class TimelineScrollbarTest {
         onNodeWithTag(TIMELINE_SEGMENT_LABEL_TAG).assertDoesNotExist()
         assertNull(reported.lastOrNull())
     }
+
+    @Test
+    fun testNotOfferedForFewerThanTwentyComics() = runComposeUiTest {
+        // Given: 19 comics, still more than a screen of them
+        showGrid(CollectionTimeline(ComicBookCollectionSortField.TITLE, List(TIMELINE_MIN_COMICS - 1) { "B" }))
+
+        // When
+        onNodeWithTag("grid").performTouchInput { swipeUp() }
+        mainClock.advanceTimeBy(500)
+
+        // Then
+        onNodeWithTag(TIMELINE_SCROLLBAR_TAG).assertDoesNotExist()
+        assertNull(reported.lastOrNull())
+    }
+
+    @Test
+    fun testOfferedFromTwentyComics() = runComposeUiTest {
+        // Given
+        showGrid(CollectionTimeline(ComicBookCollectionSortField.TITLE, List(TIMELINE_MIN_COMICS) { "B" }))
+
+        // When
+        onNodeWithTag("grid").performTouchInput { swipeUp() }
+        mainClock.advanceTimeBy(500)
+
+        // Then
+        onNodeWithTag(TIMELINE_SCROLLBAR_TAG).assertIsDisplayed()
+        assertEquals(20, TIMELINE_MIN_COMICS)
+    }
 }

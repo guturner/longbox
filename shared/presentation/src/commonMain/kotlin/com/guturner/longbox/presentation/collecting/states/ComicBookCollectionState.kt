@@ -30,7 +30,7 @@ data class ComicBookCollectionState(
     val box: Container? = null,
     /** What the box view shows front to back: the comics, with the [box]'s dividers between them (FEAT-47). */
     val boxItems: List<BoxItem> = emptyList(),
-    /** The scroll bar's timeline by the user's top sort level (FEAT-43); null when nothing is sorted. */
+    /** The scroll bar's timeline (FEAT-43): by the user's top sort level, else the library's order; null when empty. */
     val timeline: CollectionTimeline? = null,
 ) {
     val isInSelectionMode: Boolean get() = selectedEntries.isNotEmpty()

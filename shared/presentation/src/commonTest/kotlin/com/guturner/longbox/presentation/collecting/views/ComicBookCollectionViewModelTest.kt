@@ -536,22 +536,23 @@ class ComicBookCollectionViewModelTest {
             Fixtures.comicBookCollectionEntry(E2, imageComicBook),
         )
 
-        // Then: nothing sorted, so the scroll bar has no timeline (FEAT-43)
-        assertNull(viewModel.state.value.timeline)
+        // Then: nothing of the user's, so Show All Comics' own order, series by letter (FEAT-43)
+        assertEquals(ComicBookCollectionSortField.TITLE, viewModel.state.value.timeline?.field)
+        assertEquals(listOf("S", "S"), viewModel.state.value.timeline?.labels)
 
         // When
-        viewModel.applyUserSort(ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false))))
+        viewModel.applyUserSort(ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER))))
 
         // Then: one label per comic, in the order they show
         val timeline = viewModel.state.value.timeline
-        assertEquals(ComicBookCollectionSortField.TITLE, timeline?.field)
-        assertEquals(listOf("S", "S"), timeline?.labels)
+        assertEquals(ComicBookCollectionSortField.ISSUE_NUMBER, timeline?.field)
+        assertEquals(listOf("1", "1"), timeline?.labels)
 
         // When
         viewModel.applyUserSort(null)
 
-        // Then
-        assertNull(viewModel.state.value.timeline)
+        // Then: back to the library's order
+        assertEquals(ComicBookCollectionSortField.TITLE, viewModel.state.value.timeline?.field)
     }
 
     @Test

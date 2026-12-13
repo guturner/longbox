@@ -153,7 +153,7 @@ class ComicBookCollectionViewModel(
                 box = box,
                 boxItems = box?.let { BoxContents.of(entries, dividersShownIn(it, entries.size, t.pendingDividerMoves)) }
                     ?: entries.map { BoxItem.Comic(it) },
-                timeline = CollectionTimeline.of(entries, sort, aliases),
+                timeline = CollectionTimeline.of(entries, sort, librarySort = q.sort, aliases = aliases),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ComicBookCollectionState())
 

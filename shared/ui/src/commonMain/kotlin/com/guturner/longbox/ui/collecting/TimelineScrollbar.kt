@@ -47,6 +47,9 @@ import kotlin.math.roundToInt
 /** How long the scroll bar stays after the grid stops, before it fades (FEAT-43). */
 internal const val TIMELINE_FADE_DELAY_MS = 1_500L
 
+/** The fewest comics the scroll bar is offered for; with fewer it only crowds the grid (FEAT-43). */
+internal const val TIMELINE_MIN_COMICS = 20
+
 internal const val TIMELINE_SCROLLBAR_TAG = "timelineScrollbar"
 internal const val TIMELINE_SEGMENT_LABEL_TAG = "timelineSegmentLabel"
 
@@ -74,7 +77,8 @@ internal fun timelineSegmentColor(ordinal: Int): Color = LongboxRainbow[ordinal.
  * fades out [TIMELINE_FADE_DELAY_MS] after. With a [timeline] the track is split into rainbow segments, one per
  * letter (or issue number, or year) of the top sort level, each as tall as its share of the comics; the segment the
  * grid is in is bright, with its letter beside it, and its first comic is reported to [onSegmentStartChange] (null
- * once the bar fades). Without one (no user sort) it's a plain draggable bar.
+ * once the bar fades). Without one it's a plain draggable bar. It isn't offered at all for fewer than
+ * [TIMELINE_MIN_COMICS] comics.
  */
 @Composable
 internal fun TimelineScrollbar(
@@ -86,10 +90,13 @@ internal fun TimelineScrollbar(
 ) {
     var dragging by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
-    val active = (gridState.isScrollInProgress || dragging) && (gridState.canScrollForward || gridState.canScrollBackward)
-    LaunchedEffect(active) {
+    val offered = itemCount >= TIMELINE_MIN_COMICS
+    val active = offered && (gridState.isScrollInProgress || dragging) && (gridState.canScrollForward || gridState.canScrollBackward)
+    LaunchedEffect(active, offered) {
         if (active) {
             shown = true
+        } else if (!offered) {
+            shown = false
         } else {
             delay(TIMELINE_FADE_DELAY_MS)
             shown = false
@@ -107,7 +114,7 @@ internal fun TimelineScrollbar(
     val report by rememberUpdatedState(onSegmentStartChange)
     LaunchedEffect(shown, segmentStart) { report(segmentStart.takeIf { shown }) }
 
-    AnimatedVisibility(visible = shown && itemCount > 1, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
+    AnimatedVisibility(visible = shown && offered, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         BoxWithConstraints(Modifier.fillMaxHeight().width(TrackWidth).padding(vertical = 8.dp).testTag(TIMELINE_SCROLLBAR_TAG)) {
             val trackPx = constraints.maxHeight.toFloat()
             val thumbTop = (maxHeight - ThumbHeight) * thumbFraction(first, itemCount)
