@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.sorting.services
 
 import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
+import com.guturner.longbox.contract.sorting.dtos.SaveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.mappers.ContainerMapper
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
@@ -8,6 +9,7 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ContainerAutoName
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
@@ -17,6 +19,7 @@ import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
 import com.guturner.longbox.server.sorting.events.ContainerEvent
 import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import com.guturner.longbox.server.sorting.persistence.DividerChange
 import java.time.Instant
 import java.util.UUID
 
@@ -31,6 +34,7 @@ class ContainerService(
     private val arcAliases: suspend (userId: UUID) -> StoryArcAliases = { StoryArcAliases.NONE },
 ) {
     private val autoNamer = ContainerAutoNamer(store, arcAliases, listEntries)
+    private val dividerFitter = DividerFitter(store)
 
     suspend fun list(userId: UUID): List<Container> = store.list(userId)
 
@@ -207,7 +211,11 @@ class ContainerService(
             ),
         )
         // Both ends changed: the comic left one container and joined another (FEAT-37).
-        if (leaving != cId) autoNamer.refresh(userId, leaving)
+        if (leaving != cId) {
+            autoNamer.refresh(userId, leaving)
+            // A divider left past the end of the box it came out of moves to the end (FEAT-47).
+            dividerFitter.contentsChanged(userId, leaving)
+        }
         autoNamer.refresh(userId, cId)
         return Result.Success(entry)
     }
@@ -222,9 +230,87 @@ class ContainerService(
         val entry = store.removeFromContainer(userId, eId) ?: return Result.Failure(ApplicationError.NotFound)
         entryEvents.publish(ComicBookCollectionEntryEvent.RemovedFromContainer(entryId = eId, occurredAt = now()))
         autoNamer.refresh(userId, leaving)
+        dividerFitter.contentsChanged(userId, leaving)
         return Result.Success(entry)
     }
+
+    /** Puts a divider in a box at [request]'s position (FEAT-47); answers the box as it now stands. */
+    suspend fun addDivider(
+        userId: UUID,
+        containerId: String,
+        request: SaveComicBookDividerRequest,
+    ): Result<Container> {
+        val cId = uuidOf(containerId) ?: return Result.Failure(ApplicationError.NotFound)
+        val draft = dividerDraftOf(request) ?: return invalid(dividerProblemWith(request))
+        if (request.position !in 0..MAX_SHELF_SLOTS) return invalid(POSITION_MESSAGE)
+        return dividerChange("addDivider") { store.insertDivider(userId, cId, UUID.randomUUID(), draft, request.position) }
+    }
+
+    /** Changes what a divider says and its colour; its position stays. */
+    suspend fun updateDivider(
+        userId: UUID,
+        containerId: String,
+        dividerId: String,
+        request: SaveComicBookDividerRequest,
+    ): Result<Container> {
+        val cId = uuidOf(containerId) ?: return Result.Failure(ApplicationError.NotFound)
+        val dId = uuidOf(dividerId) ?: return Result.Failure(ApplicationError.NotFound)
+        val draft = dividerDraftOf(request) ?: return invalid(dividerProblemWith(request))
+        return dividerChange("updateDivider") { store.updateDivider(userId, cId, dId, draft) }
+    }
+
+    suspend fun moveDivider(
+        userId: UUID,
+        containerId: String,
+        dividerId: String,
+        position: Int,
+    ): Result<Container> {
+        val cId = uuidOf(containerId) ?: return Result.Failure(ApplicationError.NotFound)
+        val dId = uuidOf(dividerId) ?: return Result.Failure(ApplicationError.NotFound)
+        if (position !in 0..MAX_SHELF_SLOTS) return invalid(POSITION_MESSAGE)
+        return dividerChange("moveDivider") { store.moveDivider(userId, cId, dId, position) }
+    }
+
+    suspend fun removeDivider(
+        userId: UUID,
+        containerId: String,
+        dividerId: String,
+    ): Result<Container> {
+        val cId = uuidOf(containerId) ?: return Result.Failure(ApplicationError.NotFound)
+        val dId = uuidOf(dividerId) ?: return Result.Failure(ApplicationError.NotFound)
+        return dividerChange("removeDivider") { store.deleteDivider(userId, cId, dId) }
+    }
+
+    /** The checked, trimmed divider, or null when the colour isn't one the app knows or the title is too long. */
+    private fun dividerDraftOf(request: SaveComicBookDividerRequest): ComicBookDividerDraft? =
+        ContainerMapper.asComicBookDividerDraft(request)?.takeIf { it.problem == null }?.trimmed()
+
+    private fun dividerProblemWith(request: SaveComicBookDividerRequest): String =
+        ContainerMapper.asComicBookDividerDraft(request)?.problem ?: "That isn't one of the divider colours."
+
+    private suspend fun dividerChange(
+        action: String,
+        change: suspend () -> DividerChange,
+    ): Result<Container> {
+        val done = runCatching { change() }.getOrElse { return Result.Failure(ApplicationError.Unexpected(it.message ?: "$action failed")) }
+        return when (done) {
+            is DividerChange.Changed -> Result.Success(done.container)
+
+            DividerChange.NotFound -> Result.Failure(ApplicationError.NotFound)
+
+            DividerChange.NotABox -> invalid("Dividers go in boxes, not stacks.")
+
+            // Checked here as well as on the device: another device may have filled the box.
+            is DividerChange.Full -> invalid("${done.containerName} is full, so there's no room for a divider.")
+        }
+    }
+
+    private fun uuidOf(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()
+
+    private fun invalid(message: String) = Result.Failure(ApplicationError.InvalidInput(message))
 }
+
+private const val POSITION_MESSAGE = "That isn't a place in the box."
 
 private const val NAME_LENGTH_MESSAGE = "Names can be up to 100 characters."
 

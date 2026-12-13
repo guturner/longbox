@@ -1,9 +1,12 @@
 package com.guturner.longbox.data.sorting.repositories
 
 import com.guturner.longbox.contract.common.API_V1
+import com.guturner.longbox.contract.sorting.dtos.ComicBookDividerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.MoveComicBookDividerRequest
+import com.guturner.longbox.contract.sorting.dtos.SaveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerEntrySortRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
 import com.guturner.longbox.data.common.clients.LongboxApiClient
@@ -16,9 +19,12 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
+import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import io.ktor.client.engine.mock.MockEngine
@@ -54,6 +60,9 @@ class OfflineFirstContainerRepositoryTest {
     private var serverContainers = listOf(container("a", sortOrder = 1, createdAt = 1), container("b", sortOrder = 2, createdAt = 2))
     private var online = true
     private val layoutRequests = mutableListOf<UpdateContainerLayoutRequest>()
+
+    /** "<method> <path after the box id>" for every request about a box's dividers. */
+    private val dividerRequests = mutableListOf<String>()
 
     /** When set, the server answers layout saves with this status instead of saving. */
     private var layoutFailure: HttpStatusCode? = null
@@ -380,6 +389,51 @@ class OfflineFirstContainerRepositoryTest {
     }
 
     @Test
+    fun testDividersAreSavedForEveryDevice() = runTest {
+        // Given (FEAT-47)
+        val repo = newRepo()
+        repo.refreshContainers()
+        val a = ContainerId("a")
+
+        // When
+        val added = repo.addDivider(a, ComicBookDividerDraft("1.1 Owls", ComicBookDividerColor.PINK), position = 2)
+        val id = assertIs<Result.Success<Container>>(added).value.dividers.single().id
+        repo.updateDivider(a, id, ComicBookDividerDraft("1.2 Joker", ComicBookDividerColor.GREEN))
+        val moved = repo.moveDivider(a, id, 5)
+
+        // Then: shown here at once, and on another device once it refreshes
+        val expected = ComicBookDivider(id, "1.2 Joker", ComicBookDividerColor.GREEN, 5)
+        assertEquals(listOf(expected), assertIs<Result.Success<Container>>(moved).value.dividers)
+        assertEquals(listOf(expected), repo.observeContainers().first().single { it.id == a }.dividers)
+        val otherDevice = newRepo()
+        otherDevice.refreshContainers()
+        assertEquals(listOf(expected), otherDevice.observeContainers().first().single { it.id == a }.dividers)
+        assertEquals(listOf("POST /dividers", "PUT /dividers/d1", "PUT /dividers/d1/position"), dividerRequests)
+
+        // When
+        val removed = repo.removeDivider(a, id)
+
+        // Then
+        assertEquals(emptyList(), assertIs<Result.Success<Container>>(removed).value.dividers)
+        assertEquals(emptyList(), repo.observeContainers().first().single { it.id == a }.dividers)
+    }
+
+    @Test
+    fun testADividerNeedsTheServer() = runTest {
+        // Given
+        val repo = newRepo()
+        repo.refreshContainers()
+        online = false
+
+        // When
+        val result = repo.addDivider(ContainerId("a"), ComicBookDividerDraft(), position = 0)
+
+        // Then
+        assertEquals(ApplicationError.Offline, assertIs<Result.Failure>(result).error)
+        assertEquals(emptyList(), repo.observeContainers().first().single { it.id == ContainerId("a") }.dividers)
+    }
+
+    @Test
     fun testAComicOrderThatCannotBeSavedIsReported() = runTest {
         // Given
         val repo = newRepo()
@@ -529,6 +583,32 @@ class OfflineFirstContainerRepositoryTest {
                 val body = json.decodeFromString(UpdateContainerEntrySortRequest.serializer(), (request.body as TextContent).text)
                 val id = path.removeSuffix("/entry-sort").substringAfterLast('/')
                 serverContainers = serverContainers.map { if (it.id == id) it.copy(entrySort = body.levels) else it }
+                respond(json.encodeToString(ContainerDto.serializer(), serverContainers.single { it.id == id }), HttpStatusCode.OK, jsonHeaders)
+            }
+
+            // A box's dividers (FEAT-47): each change answers the box as it now stands.
+            "/dividers" in path -> {
+                val id = path.removePrefix("$API_V1/containers/").substringBefore('/')
+                val dividerId = path.substringAfter("/dividers").removePrefix("/").substringBefore('/')
+                dividerRequests += "${request.method.value} ${path.substringAfter("/containers/$id")}"
+                val dividers = serverContainers.single { it.id == id }.dividers
+                val changed = when (request.method) {
+                    HttpMethod.Post -> {
+                        val body = json.decodeFromString(SaveComicBookDividerRequest.serializer(), (request.body as TextContent).text)
+                        dividers + ComicBookDividerDto("d${dividers.size + 1}", body.title, body.color, body.position)
+                    }
+
+                    HttpMethod.Delete -> dividers.filterNot { it.id == dividerId }
+
+                    else -> if (path.endsWith("/position")) {
+                        val body = json.decodeFromString(MoveComicBookDividerRequest.serializer(), (request.body as TextContent).text)
+                        dividers.map { if (it.id == dividerId) it.copy(position = body.position) else it }
+                    } else {
+                        val body = json.decodeFromString(SaveComicBookDividerRequest.serializer(), (request.body as TextContent).text)
+                        dividers.map { if (it.id == dividerId) it.copy(title = body.title, color = body.color) else it }
+                    }
+                }
+                serverContainers = serverContainers.map { if (it.id == id) it.copy(dividers = changed) else it }
                 respond(json.encodeToString(ContainerDto.serializer(), serverContainers.single { it.id == id }), HttpStatusCode.OK, jsonHeaders)
             }
 

@@ -7,6 +7,7 @@ import com.guturner.longbox.contract.sorting.dtos.ContainerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.MoveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerEntrySortRequest
@@ -22,15 +23,18 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import io.ktor.client.call.body
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
@@ -285,6 +289,77 @@ class OfflineFirstContainerRepository(
                     }
                 }
 
+                ContainerMapper.asContainer(dto)?.let { Result.Success(it) }
+                    ?: Result.Failure(ApplicationError.Unexpected("invalid container kind: ${dto.kind}"))
+            }
+
+            is Result.Failure -> result
+        }
+    }
+
+    override suspend fun addDivider(
+        id: ContainerId,
+        draft: ComicBookDividerDraft,
+        position: Int,
+    ): Result<Container> = saveDividers(id) {
+        method = HttpMethod.Post
+        url.takeFrom("$API_V1/containers/${id.value}/dividers")
+        contentType(ContentType.Application.Json)
+        setBody(ContainerMapper.asSaveComicBookDividerRequest(draft, position))
+    }
+
+    override suspend fun updateDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+        draft: ComicBookDividerDraft,
+    ): Result<Container> = saveDividers(id) {
+        method = HttpMethod.Put
+        url.takeFrom("$API_V1/containers/${id.value}/dividers/${dividerId.value}")
+        contentType(ContentType.Application.Json)
+        setBody(ContainerMapper.asSaveComicBookDividerRequest(draft))
+    }
+
+    override suspend fun moveDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+        position: Int,
+    ): Result<Container> = saveDividers(id) {
+        method = HttpMethod.Put
+        url.takeFrom("$API_V1/containers/${id.value}/dividers/${dividerId.value}/position")
+        contentType(ContentType.Application.Json)
+        setBody(MoveComicBookDividerRequest(position))
+    }
+
+    override suspend fun removeDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+    ): Result<Container> = saveDividers(id) {
+        method = HttpMethod.Delete
+        url.takeFrom("$API_V1/containers/${id.value}/dividers/${dividerId.value}")
+    }
+
+    /**
+     * Sends a change to box [id]'s dividers (FEAT-47), which needs the server, like moving comics. The server answers
+     * the box as it now stands, which replaces the cached copy so the dividers show away from home too.
+     */
+    private suspend fun saveDividers(
+        id: ContainerId,
+        request: HttpRequestBuilder.() -> Unit,
+    ): Result<Container> {
+        val result = apiClient.send(request)
+        return when (result) {
+            is Result.Success -> {
+                val dto = try {
+                    result.value.body<ContainerDto>()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
+                }
+                cacheMutex.withLock {
+                    cache.value?.let { cached ->
+                        persistCache(cached.copy(containers = cached.containers.map { if (it.id == id.value) dto else it }))
+                    }
+                }
                 ContainerMapper.asContainer(dto)?.let { Result.Success(it) }
                     ?: Result.Failure(ApplicationError.Unexpected("invalid container kind: ${dto.kind}"))
             }

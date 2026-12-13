@@ -9,6 +9,7 @@ import com.guturner.longbox.server.collecting.rest.catalogSearchRoutes
 import com.guturner.longbox.server.collecting.rest.comicBookCollectionRoutes
 import com.guturner.longbox.server.collecting.rest.imageProxyRoutes
 import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
+import com.guturner.longbox.server.collecting.services.ContainerContentsListeners
 import com.guturner.longbox.server.collecting.services.IssueDetailsRefresher
 import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.Database
@@ -27,6 +28,7 @@ import com.guturner.longbox.server.sorting.persistence.JdbcContainerStore
 import com.guturner.longbox.server.sorting.rest.containerRoutes
 import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
 import com.guturner.longbox.server.sorting.services.ContainerService
+import com.guturner.longbox.server.sorting.services.DividerFitter
 import com.guturner.longbox.server.tagging.persistence.JdbcUserStoryArcStore
 import com.guturner.longbox.server.tagging.rest.userStoryArcRoutes
 import com.guturner.longbox.server.tagging.services.StoryArcRelinker
@@ -102,7 +104,8 @@ fun Application.module(config: AppConfig) {
         worker,
         eventBus,
         containerAssigner = containerStore,
-        containerContents = autoNamer,
+        // Unnamed boxes rename themselves, and dividers left past the end move up, as comics leave (FEAT-37, FEAT-47).
+        containerContents = ContainerContentsListeners(listOf(autoNamer, DividerFitter(containerStore))),
         enrichComicBooks = integrations.enrichComicBooks,
         userStoryArcs = storyArcService,
     )

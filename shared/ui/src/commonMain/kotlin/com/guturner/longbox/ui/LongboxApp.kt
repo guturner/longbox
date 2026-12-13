@@ -179,6 +179,7 @@ private fun SignedInApp(
             graph.containerRepository,
             graph.checkContainerRoom,
             graph.arcAliases,
+            graph.saveComicBookDivider,
         )
     }
     val containersVm: ContainerViewModel = viewModel {

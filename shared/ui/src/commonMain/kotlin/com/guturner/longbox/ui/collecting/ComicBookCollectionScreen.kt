@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,11 +69,13 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.Facet
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
+import com.guturner.longbox.ui.LongboxRainbow
 import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.BarcodeIcon
 import com.guturner.longbox.ui.components.CenteredMessage
@@ -84,11 +87,15 @@ import com.guturner.longbox.ui.components.PendingScanStatus
 import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.components.SearchTextField
 import com.guturner.longbox.ui.components.relativeTime
+import com.guturner.longbox.ui.sorting.ComicBookDividerDialog
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
 import com.guturner.longbox.ui.sorting.ShelfSearchBar
 import com.guturner.longbox.ui.sorting.fillLabelColorOnSurface
 import com.guturner.longbox.ui.tagging.StoryArcBadges
 import com.guturner.longbox.ui.tagging.UserStoryArcSheet
+import longbox.shared.ui.generated.resources.Res
+import longbox.shared.ui.generated.resources.ic_comic_book_divider
+import org.jetbrains.compose.resources.painterResource
 
 /**
  * The library's hamburger menu (operational actions only). [showStoryArcs] is true only on Show All Comics
@@ -188,6 +195,12 @@ internal fun ComicBookCollectionScreen(
     val hasActiveFilters = !state.query.filter.copy(text = "").isEmpty
     // Box view is the default when browsing a specific container; grid otherwise.
     var boxView by remember(activeContainer) { mutableStateOf(activeContainer != null) }
+    val showsBox = boxView && activeContainer != null
+    // Where the page showing in the box view stands in the box, so a new divider goes in front of it (FEAT-47).
+    var boxPosition by remember(activeContainer) { mutableStateOf(0) }
+    // The divider dialog: adding one at a position, or changing one already in the box.
+    var dividerDialog by remember { mutableStateOf<DividerDialog?>(null) }
+    val dividerBox = state.box.takeIf { showsBox }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -304,9 +317,23 @@ internal fun ComicBookCollectionScreen(
                     )
                 }
 
-                // The barcode, large, in the same purple button that said "Scan" (FEAT-35).
-                onScan != null -> LargeFloatingActionButton(onClick = onScan) {
-                    Icon(BarcodeIcon, contentDescription = "Scan", modifier = Modifier.size(48.dp))
+                // A new divider in front of the page showing, to the left of Scan, in the rainbow's Digital Blue (FEAT-47).
+                dividerBox != null || onScan != null -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (dividerBox != null) {
+                        LargeFloatingActionButton(
+                            onClick = { dividerDialog = DividerDialog.Add(if (state.boxItems.isEmpty()) 0 else boxPosition) },
+                            containerColor = LongboxRainbow[DIGITAL_BLUE],
+                            contentColor = Color.White,
+                        ) {
+                            Icon(painterResource(Res.drawable.ic_comic_book_divider), contentDescription = "Add divider", modifier = Modifier.size(48.dp))
+                        }
+                    }
+                    // The barcode, large, in the same purple button that said "Scan" (FEAT-35).
+                    if (onScan != null) {
+                        LargeFloatingActionButton(onClick = onScan) {
+                            Icon(BarcodeIcon, contentDescription = "Scan", modifier = Modifier.size(48.dp))
+                        }
+                    }
                 }
             }
         },
@@ -344,16 +371,18 @@ internal fun ComicBookCollectionScreen(
                 )
             }
 
-            if (state.comicBookCollectionEntries.isEmpty()) {
+            // A box with only dividers in it still shows them (FEAT-47).
+            val nothingToShow = if (showsBox) state.boxItems.isEmpty() else state.comicBookCollectionEntries.isEmpty()
+            if (nothingToShow) {
                 val message = when {
                     activeContainer != null -> "No comics in ${activeContainer.name} yet.\nScan a barcode to add your first comic."
                     state.totalInCollection == 0 -> "Your longbox is empty.\nScan a barcode to add your first comic."
                     else -> "No comics match these filters."
                 }
                 CenteredMessage(message, Modifier.weight(1f))
-            } else if (boxView && activeContainer != null) {
+            } else if (showsBox) {
                 BoxBrowseContent(
-                    entries = state.comicBookCollectionEntries,
+                    items = state.boxItems,
                     onOpenComic = onOpenComic,
                     onMoveEntry = { moveSheetEntry = it },
                     onRemove = { viewModel.remove(it) },
@@ -364,6 +393,9 @@ internal fun ComicBookCollectionScreen(
                     onEnterSelection = { viewModel.enterSelectionMode(it) },
                     onToggleSelection = { viewModel.toggleSelection(it) },
                     arcsOn = { entry -> arcsState?.arcsOn(entry).orEmpty() },
+                    onEditDivider = { divider: ComicBookDivider -> dividerDialog = DividerDialog.Edit(divider) }.takeIf { dividerBox != null },
+                    onMoveDivider = { divider: ComicBookDivider, position: Int -> viewModel.moveDivider(divider.id, position) }.takeIf { dividerBox != null },
+                    onCurrentIndexChange = { boxPosition = it },
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -497,6 +529,27 @@ internal fun ComicBookCollectionScreen(
             },
             onRescan = onScan,
             onDismiss = { diagnosticEntry = null },
+        )
+    }
+
+    dividerDialog?.let { dialog ->
+        val editing = (dialog as? DividerDialog.Edit)?.divider
+        ComicBookDividerDialog(
+            divider = editing,
+            onSave = { draft ->
+                when (dialog) {
+                    is DividerDialog.Add -> viewModel.addDivider(draft, dialog.position)
+                    is DividerDialog.Edit -> viewModel.editDivider(dialog.divider.id, draft)
+                }
+                dividerDialog = null
+            },
+            onRemove = editing?.let { divider ->
+                {
+                    viewModel.removeDivider(divider.id)
+                    dividerDialog = null
+                }
+            },
+            onDismiss = { dividerDialog = null },
         )
     }
 
@@ -775,7 +828,7 @@ private fun MultiMoveDialog(
             } else {
                 LazyColumn(Modifier.height(300.dp)) {
                     items(containers) { container ->
-                        val capacity = container.kind.capacity
+                        val capacity = container.capacity
                         val isFull = capacity != null && container.entryCount >= capacity
                         Row(
                             Modifier
@@ -843,3 +896,14 @@ private fun <K> FacetPickerDialog(
         },
     )
 }
+
+/** The divider dialog on the box view (FEAT-47). */
+private sealed interface DividerDialog {
+    /** A new divider, to go at [position]: in front of the page showing. */
+    data class Add(val position: Int) : DividerDialog
+
+    data class Edit(val divider: ComicBookDivider) : DividerDialog
+}
+
+/** Digital Blue's place in [LongboxRainbow]. */
+private const val DIGITAL_BLUE = 1

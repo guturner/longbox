@@ -5,9 +5,12 @@ import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
+import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.TestDatabase
@@ -15,6 +18,7 @@ import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.prepare
+import com.guturner.longbox.server.common.querySingle
 import com.guturner.longbox.server.common.update
 import com.guturner.longbox.server.givenCatalogIssue
 import com.guturner.longbox.server.givenUser
@@ -649,5 +653,127 @@ class JdbcContainerStoreTest {
         assertEquals(owner to box.uuid, store.containerOf(filed))
         assertNull(store.containerOf(loose))
         assertNull(store.containerOf(UUID.randomUUID()))
+    }
+
+    private fun DividerChange.box() = assertIs<DividerChange.Changed>(this).container
+
+    private fun Container.dividerPositions() = dividers.associate { it.title to it.position }
+
+    private suspend fun givenDivider(
+        box: Container,
+        title: String,
+        position: Int,
+        color: ComicBookDividerColor = ComicBookDividerColor.BLACK,
+    ): ComicBookDivider {
+        val id = UUID.randomUUID()
+        val added = store.insertDivider(owner, box.uuid, id, ComicBookDividerDraft(title, color), position).box()
+        return added.dividers.single { it.id.value == id.toString() }
+    }
+
+    @Test
+    fun testDividersAreSavedWithTheirBoxForEveryDevice() = runTest {
+        // Given (FEAT-47)
+        val box = givenContainer("Event Box", ContainerKind.SHORT_BOX)
+        givenEntriesIn(box, 4)
+
+        // When
+        val divider = givenDivider(box, "1.1 Owls", 2, ComicBookDividerColor.PINK)
+
+        // Then: listed and found with the box, and nobody else's
+        assertEquals(listOf(divider), store.find(owner, box.uuid)?.dividers)
+        assertEquals(listOf(divider), store.list(owner).single().dividers)
+        assertEquals(ComicBookDivider(divider.id, "1.1 Owls", ComicBookDividerColor.PINK, 2), divider)
+        assertEquals(DividerChange.NotFound, store.insertDivider(stranger, box.uuid, UUID.randomUUID(), ComicBookDividerDraft(), 0))
+    }
+
+    @Test
+    fun testANewDividerPushesOneInItsPlaceBack() = runTest {
+        // Given
+        val box = givenContainer("Event Box", ContainerKind.SHORT_BOX)
+        givenEntriesIn(box, 4)
+        givenDivider(box, "A", 2)
+
+        // When
+        givenDivider(box, "B", 2)
+
+        // Then
+        assertEquals(mapOf("B" to 2, "A" to 3), store.find(owner, box.uuid)?.dividerPositions())
+    }
+
+    @Test
+    fun testEachDividerTakesTheRoomOfAComic() = runTest {
+        // Given: 149 comics and a divider fill a short box
+        val box = givenContainer("Event Box", ContainerKind.SHORT_BOX)
+        givenEntriesIn(box, 149)
+        givenDivider(box, "A", 0)
+
+        // When
+        val divider = store.insertDivider(owner, box.uuid, UUID.randomUUID(), ComicBookDividerDraft(), 0)
+        val comic = store.moveEntry(owner, givenResolvedEntry(), box.uuid)
+
+        // Then
+        assertEquals(DividerChange.Full("Event Box", 149), divider)
+        assertEquals(EntryMoveResult.ContainerFull("Event Box", 149), comic)
+        assertEquals(149, store.find(owner, box.uuid)?.capacity)
+    }
+
+    @Test
+    fun testStacksHaveNoDividers() = runTest {
+        // Given
+        val stack = givenContainer("To Read", ContainerKind.STACK)
+
+        // When / Then
+        assertEquals(DividerChange.NotABox, store.insertDivider(owner, stack.uuid, UUID.randomUUID(), ComicBookDividerDraft(), 0))
+    }
+
+    @Test
+    fun testADividerIsChangedMovedAndTakenOut() = runTest {
+        // Given
+        val box = givenContainer("Event Box", ContainerKind.SHORT_BOX)
+        givenEntriesIn(box, 4)
+        val a = givenDivider(box, "A", 0)
+        givenDivider(box, "B", 3)
+        val aId = UUID.fromString(a.id.value)
+
+        // When
+        val changed = store.updateDivider(owner, box.uuid, aId, ComicBookDividerDraft("A2", ComicBookDividerColor.GREEN)).box()
+        val moved = store.moveDivider(owner, box.uuid, aId, 3).box()
+        val removed = store.deleteDivider(owner, box.uuid, aId).box()
+
+        // Then: dropped where B stands, it takes the place and B makes way
+        assertEquals(ComicBookDividerColor.GREEN, changed.dividers.single { it.title == "A2" }.color)
+        assertEquals(mapOf("A2" to 3, "B" to 4), moved.dividerPositions())
+        assertEquals(mapOf("B" to 4), removed.dividerPositions())
+        assertEquals(DividerChange.NotFound, store.deleteDivider(owner, box.uuid, aId))
+        assertEquals(DividerChange.NotFound, store.moveDivider(stranger, box.uuid, aId, 0))
+    }
+
+    @Test
+    fun testDividersLeftPastTheEndMoveToTheEndAndStay() = runTest {
+        // Given: a divider at 40 in a box of 40 comics
+        val box = givenContainer("Event Box", ContainerKind.SHORT_BOX)
+        val comics = givenEntriesIn(box, 40)
+        givenDivider(box, "A", 40)
+
+        // When: 10 comics leave, then the box is told
+        comics.take(10).forEach { store.removeFromContainer(owner, it) }
+        store.fitDividers(owner, box.uuid)
+        givenEntriesIn(box.copy(sortOrder = box.sortOrder + 1), 10)
+
+        // Then: it moved to the end, 30, and stays there as the box fills again
+        assertEquals(mapOf("A" to 30), store.find(owner, box.uuid)?.dividerPositions())
+    }
+
+    @Test
+    fun testDeletingABoxTakesItsDividers() = runTest {
+        // Given
+        val box = givenContainer("Event Box", ContainerKind.SHORT_BOX)
+        givenDivider(box, "A", 0)
+
+        // When
+        store.delete(owner, box.uuid)
+
+        // Then
+        assertEquals(0, db.transaction { prepare("select count(*) from container_divider").querySingle { it.getInt(1) } })
     }
 }

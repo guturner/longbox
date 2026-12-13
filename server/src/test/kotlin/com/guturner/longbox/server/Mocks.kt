@@ -16,6 +16,7 @@ import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearc
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.IntegrationId
@@ -28,7 +29,10 @@ import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.BoxContents
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
@@ -48,6 +52,7 @@ import com.guturner.longbox.server.session.persistence.TokenKind
 import com.guturner.longbox.server.sorting.events.ContainerEvent
 import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import com.guturner.longbox.server.sorting.persistence.DividerChange
 import com.guturner.longbox.server.tagging.persistence.SaveArcResult
 import com.guturner.longbox.server.tagging.persistence.SavedCatalogArc
 import com.guturner.longbox.server.tagging.persistence.UserStoryArcStore
@@ -325,7 +330,8 @@ class MockContainerStore : ContainerStore {
     ): EntryMoveResult {
         moves += Triple(userId, entryId, containerId)
         val container = find(userId, containerId) ?: return EntryMoveResult.NotFound
-        val capacity = container.kind.capacity
+        // Its dividers take room too (FEAT-47).
+        val capacity = container.capacity
         if (capacity != null && entries.count { (id, e) -> id != entryId && e.containerId == container.id } >= capacity) {
             return EntryMoveResult.ContainerFull(container.name, capacity)
         }
@@ -377,6 +383,81 @@ class MockContainerStore : ContainerStore {
         containerOfFailure?.let { throw it }
         val containerId = entries[entryId]?.containerId?.let { UUID.fromString(it.value) } ?: return null
         return owners[containerId]?.let { it to containerId }
+    }
+
+    /** Every fitDividers call: (userId, containerId). */
+    val fits = mutableListOf<Pair<UUID, UUID>>()
+
+    override suspend fun insertDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+        draft: ComicBookDividerDraft,
+        position: Int,
+    ): DividerChange {
+        writeFailure?.let { throw it }
+        val container = owned(userId, containerId) ?: return DividerChange.NotFound
+        val boxCapacity = container.kind.capacity ?: return DividerChange.NotABox
+        if (comicsIn(container) + container.dividers.size >= boxCapacity) return DividerChange.Full(container.name, checkNotNull(container.capacity))
+        val divider = ComicBookDivider(ComicBookDividerId(dividerId.toString()), draft.title, draft.color, position)
+        return fitted(container, container.dividers + divider, divider.id)
+    }
+
+    override suspend fun updateDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+        draft: ComicBookDividerDraft,
+    ): DividerChange {
+        val container = owned(userId, containerId) ?: return DividerChange.NotFound
+        val id = ComicBookDividerId(dividerId.toString())
+        if (container.dividers.none { it.id == id }) return DividerChange.NotFound
+        return fitted(container, container.dividers.map { if (it.id == id) it.copy(title = draft.title, color = draft.color) else it })
+    }
+
+    override suspend fun moveDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+        position: Int,
+    ): DividerChange {
+        val container = owned(userId, containerId) ?: return DividerChange.NotFound
+        val id = ComicBookDividerId(dividerId.toString())
+        if (container.dividers.none { it.id == id }) return DividerChange.NotFound
+        return fitted(container, container.dividers.map { if (it.id == id) it.copy(position = position) else it }, id)
+    }
+
+    override suspend fun deleteDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+    ): DividerChange {
+        val container = owned(userId, containerId) ?: return DividerChange.NotFound
+        val id = ComicBookDividerId(dividerId.toString())
+        if (container.dividers.none { it.id == id }) return DividerChange.NotFound
+        return fitted(container, container.dividers.filterNot { it.id == id })
+    }
+
+    override suspend fun fitDividers(
+        userId: UUID,
+        containerId: UUID,
+    ) {
+        writeFailure?.let { throw it }
+        fits += userId to containerId
+        owned(userId, containerId)?.let { fitted(it, it.dividers) }
+    }
+
+    private fun comicsIn(container: Container) = entries.values.count { it.containerId == container.id }
+
+    /** Saves [dividers] fitted to the box, as the JDBC store does, and answers the box. */
+    private fun fitted(
+        container: Container,
+        dividers: List<ComicBookDivider>,
+        placed: ComicBookDividerId? = null,
+    ): DividerChange {
+        val updated = container.copy(dividers = BoxContents.fit(dividers, comicsIn(container), placed).sortedBy { it.position })
+        containers[UUID.fromString(container.id.value)] = updated
+        return DividerChange.Changed(updated)
     }
 
     private fun ComicBookCollectionEntryLifecycleState.isAwaitingLookup() =

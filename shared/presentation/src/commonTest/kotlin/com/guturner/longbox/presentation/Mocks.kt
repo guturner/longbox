@@ -13,6 +13,7 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
@@ -33,6 +34,8 @@ import com.guturner.longbox.domain.session.repositories.SessionRepository
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
@@ -248,6 +251,61 @@ class MockContainerRepository : ContainerRepository {
     var removeFromContainerError: ApplicationError? = null
     var entrySortError: ApplicationError? = null
     var moveGate: CompletableDeferred<Unit>? = null
+
+    /** Every divider added: (box, draft, position). */
+    val addedDividers = mutableListOf<Triple<ContainerId, ComicBookDividerDraft, Int>>()
+
+    /** Every divider moved: (divider, position). */
+    val movedDividers = mutableListOf<Pair<ComicBookDividerId, Int>>()
+    val removedDividers = mutableListOf<ComicBookDividerId>()
+
+    /** What changing a divider fails with, as when the server can't be reached; null for no failure. */
+    var dividerError: ApplicationError? = null
+
+    /** Holds a divider move until completed, to see it shown before it's saved. */
+    var dividerMoveGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun addDivider(
+        id: ContainerId,
+        draft: ComicBookDividerDraft,
+        position: Int,
+    ): Result<Container> {
+        addedDividers += Triple(id, draft, position)
+        dividerError?.let { return Result.Failure(it) }
+        val divider = ComicBookDivider(ComicBookDividerId("divider-${addedDividers.size}"), draft.title, draft.color, position)
+        return updateContainer(id) { it.copy(dividers = it.dividers + divider) }
+    }
+
+    override suspend fun updateDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+        draft: ComicBookDividerDraft,
+    ): Result<Container> {
+        dividerError?.let { return Result.Failure(it) }
+        return updateContainer(id) { box ->
+            box.copy(dividers = box.dividers.map { if (it.id == dividerId) it.copy(title = draft.title, color = draft.color) else it })
+        }
+    }
+
+    override suspend fun moveDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+        position: Int,
+    ): Result<Container> {
+        dividerMoveGate?.await()
+        movedDividers += dividerId to position
+        dividerError?.let { return Result.Failure(it) }
+        return updateContainer(id) { box -> box.copy(dividers = box.dividers.map { if (it.id == dividerId) it.copy(position = position) else it }) }
+    }
+
+    override suspend fun removeDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+    ): Result<Container> {
+        removedDividers += dividerId
+        dividerError?.let { return Result.Failure(it) }
+        return updateContainer(id) { box -> box.copy(dividers = box.dividers.filterNot { it.id == dividerId }) }
+    }
 
     override fun observeContainers(): Flow<List<Container>> = containers
     override suspend fun refreshContainers(): Result<Unit> {

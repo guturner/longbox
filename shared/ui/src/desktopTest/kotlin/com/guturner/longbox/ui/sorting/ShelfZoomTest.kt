@@ -3,8 +3,11 @@ package com.guturner.longbox.ui.sorting
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.ui.FillingUpOnDark
 import com.guturner.longbox.ui.FillingUpOnLight
@@ -70,6 +73,29 @@ class ShelfZoomTest {
         // Then
         assertEquals("108/150", compactCount(container(ContainerKind.SHORT_BOX, 108)))
         assertEquals("18", compactCount(container(ContainerKind.STACK, 18)))
+    }
+
+    @Test
+    fun testDividersTakeRoomInTheCounts() {
+        // Given: a short box with 108 comics and two dividers (FEAT-47)
+        val dividers = listOf(0, 1).map { ComicBookDivider(ComicBookDividerId("d$it"), "", ComicBookDividerColor.BLACK, it) }
+        val box = container(ContainerKind.SHORT_BOX, 108).copy(dividers = dividers)
+
+        // Then
+        assertEquals("108/148", compactCount(box))
+        assertEquals("108/148 · 72%", fillText(box))
+        assertEquals(0.5f, fillFraction(container(ContainerKind.SHORT_BOX, 74).copy(dividers = dividers)))
+    }
+
+    @Test
+    fun testABoxFullOfDividersIsFull() {
+        // Given: no room left for comics
+        val dividers = (0 until 150).map { ComicBookDivider(ComicBookDividerId("d$it"), "", ComicBookDividerColor.BLACK, it) }
+        val box = container(ContainerKind.SHORT_BOX, 0).copy(dividers = dividers)
+
+        // Then
+        assertEquals(1f, fillFraction(box))
+        assertEquals("0/0 · 100%", fillText(box))
     }
 
     @Test

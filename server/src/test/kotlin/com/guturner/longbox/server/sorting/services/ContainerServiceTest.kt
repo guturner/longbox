@@ -1,10 +1,12 @@
 package com.guturner.longbox.server.sorting.services
 
 import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
+import com.guturner.longbox.contract.sorting.dtos.SaveComicBookDividerRequest
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
@@ -14,9 +16,11 @@ import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
+import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
@@ -854,5 +858,91 @@ class ContainerServiceTest {
         // Then
         assertEquals(Result.Failure(ApplicationError.NotFound), result)
         assertTrue(entryEvents.recorded.isEmpty())
+    }
+
+    private fun Result<Container>.box() = assertIs<Result.Success<Container>>(this).value
+
+    private fun dividerRequest(
+        title: String = "",
+        color: String = "BLACK",
+        position: Int = 0,
+    ) = SaveComicBookDividerRequest(title, color, position)
+
+    @Test
+    fun testADividerIsAddedChangedMovedAndTakenOut() = runTest {
+        // Given (FEAT-47)
+        val box = store.givenContainer(userId, "Event Box", ContainerKind.SHORT_BOX)
+        store.givenEntriesIn(box, 4)
+
+        // When
+        val added = service.addDivider(userId, box.id.value, dividerRequest(" 1.1 Owls ", "PINK", position = 2)).box()
+        val id = added.dividers.single().id.value
+        val changed = service.updateDivider(userId, box.id.value, id, dividerRequest("1.2 Joker", "GREEN")).box()
+        val moved = service.moveDivider(userId, box.id.value, id, 4).box()
+        val removed = service.removeDivider(userId, box.id.value, id).box()
+
+        // Then: trimmed, and its place kept when it's changed
+        assertEquals(ComicBookDivider(ComicBookDividerId(id), "1.1 Owls", ComicBookDividerColor.PINK, 2), added.dividers.single())
+        assertEquals(ComicBookDivider(ComicBookDividerId(id), "1.2 Joker", ComicBookDividerColor.GREEN, 2), changed.dividers.single())
+        assertEquals(4, moved.dividers.single().position)
+        assertTrue(removed.dividers.isEmpty())
+    }
+
+    @Test
+    fun testADividerIsCheckedLikeTheApp() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Event Box", ContainerKind.SHORT_BOX)
+        val invalid = { message: String -> Result.Failure(ApplicationError.InvalidInput(message)) }
+
+        // Then
+        assertEquals(invalid("Divider titles are up to 12 characters."), service.addDivider(userId, box.id.value, dividerRequest("1.1 - Court of Owls")))
+        assertEquals(invalid("That isn't one of the divider colours."), service.addDivider(userId, box.id.value, dividerRequest(color = "TEAL")))
+        assertEquals(invalid("That isn't a place in the box."), service.addDivider(userId, box.id.value, dividerRequest(position = -1)))
+        assertEquals(invalid("That isn't a place in the box."), service.moveDivider(userId, box.id.value, UUID.randomUUID().toString(), -1))
+        assertTrue(store.containers.getValue(box.uuid).dividers.isEmpty())
+    }
+
+    @Test
+    fun testFullBoxesStacksAndOtherPeoplesBoxesTakeNoDivider() = runTest {
+        // Given
+        val full = store.givenContainer(userId, "Full", ContainerKind.SHORT_BOX)
+        store.givenEntriesIn(full, 150)
+        val stack = store.givenContainer(userId, "To Read", ContainerKind.STACK)
+        val theirs = store.givenContainer(otherUserId, "Theirs", ContainerKind.SHORT_BOX)
+
+        // Then
+        val invalid = { message: String -> Result.Failure(ApplicationError.InvalidInput(message)) }
+        assertEquals(invalid("Full is full, so there's no room for a divider."), service.addDivider(userId, full.id.value, dividerRequest()))
+        assertEquals(invalid("Dividers go in boxes, not stacks."), service.addDivider(userId, stack.id.value, dividerRequest()))
+        assertEquals(Result.Failure(ApplicationError.NotFound), service.addDivider(userId, theirs.id.value, dividerRequest()))
+        assertEquals(Result.Failure(ApplicationError.NotFound), service.removeDivider(userId, "not-a-uuid", "nor-this"))
+        assertEquals(Result.Failure(ApplicationError.NotFound), service.updateDivider(userId, full.id.value, UUID.randomUUID().toString(), dividerRequest()))
+    }
+
+    @Test
+    fun testAStoreFailureIsUnexpected() = runTest {
+        // Given
+        val box = store.givenContainer(userId, "Event Box", ContainerKind.SHORT_BOX)
+        store.writeFailure = IllegalStateException("database down")
+
+        // When / Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("database down")), service.addDivider(userId, box.id.value, dividerRequest()))
+    }
+
+    @Test
+    fun testComicsLeavingABoxFitItsDividers() = runTest {
+        // Given: two comics in a box and a divider after them
+        val box = store.givenContainer(userId, "Event Box", ContainerKind.SHORT_BOX)
+        val stack = store.givenContainer(userId, "To Read", ContainerKind.STACK)
+        val (batman, squad) = givenComicsIn(box, "Batman", "Suicide Squad")
+        service.addDivider(userId, box.id.value, dividerRequest(position = 2))
+
+        // When: one moves to a stack, the other comes out of its container
+        service.moveComicBookCollectionEntry(userId, batman.toString(), stack.id.value)
+        service.removeComicBookCollectionEntryFromContainer(userId, squad.toString())
+
+        // Then: the divider is back at the front, the only thing left
+        assertEquals(listOf(userId to box.uuid, userId to box.uuid), store.fits)
+        assertEquals(0, store.containers.getValue(box.uuid).dividers.single().position)
     }
 }

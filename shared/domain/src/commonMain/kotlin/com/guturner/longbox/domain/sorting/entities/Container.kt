@@ -18,7 +18,13 @@ data class Container(
     val entrySort: ComicBookCollectionSortSpec = ComicBookCollectionSortSpec(),
     /** Left unnamed, so [name] comes from the titles inside and is worked out again on each resort (FEAT-37). */
     val isAutoNamed: Boolean = false,
+    /** The dividers between its comics, front to back (FEAT-47); only boxes have them. */
+    val dividers: List<ComicBookDivider> = emptyList(),
 ) {
-    /** How close to full it is, for the fill label's colour. */
-    val fillLevel: ContainerFillLevel get() = ContainerFillLevel.of(entryCount, kind.capacity)
+    /** How many comics it holds when full: each divider takes the room of one (FEAT-47). Null for no limit. */
+    val capacity: Int? get() = kind.capacity?.let { (it - dividers.size).coerceAtLeast(0) }
+
+    /** How close to full it is, for the fill label's colour; a box its dividers leave no room in is full. */
+    val fillLevel: ContainerFillLevel
+        get() = if (capacity == 0) ContainerFillLevel.NEARLY_FULL else ContainerFillLevel.of(entryCount, capacity)
 }

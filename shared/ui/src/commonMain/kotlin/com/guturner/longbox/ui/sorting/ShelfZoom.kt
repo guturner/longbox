@@ -130,13 +130,19 @@ enum class NameSize {
     TINY,
 }
 
-/** How full [container] is, from 0 to 1, or null for a stack, which has no limit. */
-internal fun fillFraction(container: Container): Float? = container.kind.capacity?.let { (container.entryCount.toFloat() / it).coerceIn(0f, 1f) }
+/**
+ * How full [container] is, from 0 to 1, or null for a stack, which has no limit. Its dividers take room (FEAT-47), so
+ * a box with no room left for comics is full.
+ */
+internal fun fillFraction(container: Container): Float? = container.capacity?.let { capacity ->
+    if (capacity == 0) 1f else (container.entryCount.toFloat() / capacity).coerceIn(0f, 1f)
+}
 
-/** The count with the fill level: "108/150 · 72%", or "18 comics" for a stack. */
+/** The count with the fill level: "108/148 · 72%" (a 150-comic box with two dividers), or "18 comics" for a stack. */
 internal fun fillText(container: Container): String {
-    val capacity = container.kind.capacity ?: return if (container.entryCount == 1) "1 comic" else "${container.entryCount} comics"
-    return "${container.entryCount}/$capacity · ${container.entryCount * 100 / capacity}%"
+    val capacity = container.capacity ?: return if (container.entryCount == 1) "1 comic" else "${container.entryCount} comics"
+    val percent = if (capacity == 0) 100 else container.entryCount * 100 / capacity
+    return "${container.entryCount}/$capacity · $percent%"
 }
 
 /**
@@ -158,7 +164,7 @@ internal fun fillLabelColorOnSurface(container: Container): Color? =
     fillLabelColor(container.fillLevel, onDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f)
 
 /** The count where there's little room: "108/150", or "18" for a stack. */
-internal fun compactCount(container: Container): String = container.kind.capacity?.let { "${container.entryCount}/$it" } ?: "${container.entryCount}"
+internal fun compactCount(container: Container): String = container.capacity?.let { "${container.entryCount}/$it" } ?: "${container.entryCount}"
 
 /**
  * How many slots every shelf shows: as many as fit across at [zoom], or more if any shelf holds a

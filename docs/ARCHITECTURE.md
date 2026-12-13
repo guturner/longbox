@@ -98,6 +98,24 @@ A move made while the server is unreachable is kept on the device (key `shelf-la
 
 Before layouts synced, each device kept its own under `slot-map-v1`. On first launch after updating, that layout is sent once with `onlyIfUnarranged`: the server saves it only if the account's shelves are still in creation order, so the first device to update keeps its arrangement and the rest adopt it. The old key is then deleted.
 
+## Comic book dividers
+
+A box (never a stack) can hold dividers between its comics (FEAT-47), saved with the container so every device shows
+them: `Container.dividers`, each a `ComicBookDivider` with an optional title of up to 12 characters, a colour, and a
+`position`. The position is the divider's place among *everything* in the box, dividers included, counting from 0, and
+it stays put whatever the box's sort: re-sorting, or filing a comic in the middle, moves comics past a divider rather
+than the divider with them.
+
+- **Room:** each divider takes the room of one comic, so `Container.capacity` is the kind's capacity minus the dividers.
+  Every check (`CheckContainerRoomUseCase`, `moveEntry`, the Overflow box) and every "108/148" label uses it.
+- **Fitting:** `BoxContents.fit` keeps positions distinct and inside the box. A divider dropped where another stands
+  takes the place, and the other moves back one. When comics leave (`ContainerService` moves, `DividerFitter` as a
+  `ContainerContentsListener` for removals), a divider left past the end moves to the end and is saved there.
+- **Showing:** `BoxContents.of` slots the dividers in among the comics in the order shown. The view model only does
+  this for one whole box: while a search or another filter narrows it, positions wouldn't line up, so dividers hide.
+- **Changes need the server**, like moving comics: `POST/PUT/DELETE /api/v1/containers/{id}/dividers[/{dividerId}]`
+  and `PUT …/{dividerId}/position`, each answering the box as it now stands.
+
 ## Pull list
 
 `PullListRepository` stores a list of `PullListEntry` values — either `ByPublisher(publisherName)` or `BySeries(seriesId, seriesName, publisherName)`. `KeyValueStorePullListRepository` serialises the list to JSON via `kotlinx.serialization` and writes it atomically through the same `KeyValueStore` used by the outbox.

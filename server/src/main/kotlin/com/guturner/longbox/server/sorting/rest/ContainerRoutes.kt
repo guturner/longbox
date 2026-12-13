@@ -5,8 +5,10 @@ import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.MoveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
+import com.guturner.longbox.contract.sorting.dtos.SaveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerEntrySortRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
@@ -17,12 +19,14 @@ import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.common.API_RATE_LIMIT
 import com.guturner.longbox.server.common.SESSION_AUTH
 import com.guturner.longbox.server.common.respondError
 import com.guturner.longbox.server.common.userId
 import com.guturner.longbox.server.sorting.services.ContainerService
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receive
@@ -129,7 +133,37 @@ fun Route.containerRoutes(containers: ContainerService) {
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }
+
+                // Dividers between a box's comics (FEAT-47); each change answers the box as it now stands.
+                post("{id}/dividers") {
+                    val request = call.receive<SaveComicBookDividerRequest>()
+                    when (val result = containers.addDivider(call.userId(), call.parameters["id"].orEmpty(), request)) {
+                        is Result.Success -> call.respond(HttpStatusCode.Created, ContainerMapper.asContainerDto(result.value))
+                        is Result.Failure -> call.respondError(result.error)
+                    }
+                }
+
+                put("{id}/dividers/{dividerId}") {
+                    val request = call.receive<SaveComicBookDividerRequest>()
+                    val result = containers.updateDivider(call.userId(), call.parameters["id"].orEmpty(), call.parameters["dividerId"].orEmpty(), request)
+                    call.respondContainer(result)
+                }
+
+                put("{id}/dividers/{dividerId}/position") {
+                    val request = call.receive<MoveComicBookDividerRequest>()
+                    val containerId = call.parameters["id"].orEmpty()
+                    call.respondContainer(containers.moveDivider(call.userId(), containerId, call.parameters["dividerId"].orEmpty(), request.position))
+                }
+
+                delete("{id}/dividers/{dividerId}") {
+                    call.respondContainer(containers.removeDivider(call.userId(), call.parameters["id"].orEmpty(), call.parameters["dividerId"].orEmpty()))
+                }
             }
         }
     }
+}
+
+private suspend fun ApplicationCall.respondContainer(result: Result<Container>) = when (result) {
+    is Result.Success -> respond(ContainerMapper.asContainerDto(result.value))
+    is Result.Failure -> respondError(result.error)
 }

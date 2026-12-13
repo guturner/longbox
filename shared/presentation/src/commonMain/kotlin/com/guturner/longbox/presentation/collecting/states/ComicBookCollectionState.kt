@@ -3,9 +3,11 @@ package com.guturner.longbox.presentation.collecting.states
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.session.entities.SyncState
+import com.guturner.longbox.domain.sorting.entities.BoxItem
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionFacets
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.sorting.states.SearchState
 
@@ -23,6 +25,10 @@ data class ComicBookCollectionState(
     val pendingMoveEntries: Set<ComicBookCollectionEntryId> = emptySet(),
     /** The search bar: its text, look-ahead suggestions, and any problem with the query (FIX-78). */
     val search: SearchState = SearchState(),
+    /** The box in view, whole, whose dividers show and can be added to (FEAT-47); null otherwise. */
+    val box: Container? = null,
+    /** What the box view shows front to back: the comics, with the [box]'s dividers between them (FEAT-47). */
+    val boxItems: List<BoxItem> = emptyList(),
 ) {
     val isInSelectionMode: Boolean get() = selectedEntries.isNotEmpty()
 

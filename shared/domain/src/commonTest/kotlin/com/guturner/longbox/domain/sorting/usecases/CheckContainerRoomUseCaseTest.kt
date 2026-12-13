@@ -5,8 +5,11 @@ import com.guturner.longbox.domain.MockContainerRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.results.ContainerRoom
 import kotlinx.coroutines.test.runTest
@@ -195,5 +198,21 @@ class CheckContainerRoomUseCaseTest {
 
         // Then
         assertEquals(0, assertIs<ContainerRoom.Full>(room).room)
+    }
+
+    @Test
+    fun testDividersTakeRoomInTheBox() = runTest {
+        // Given: 147 comics and two dividers in a 150-comic box (FEAT-47)
+        val dividers = listOf(0, 1).map { ComicBookDivider(ComicBookDividerId("d$it"), "", ComicBookDividerColor.BLACK, it) }
+        containers.containers.value = listOf(container(ContainerKind.SHORT_BOX).copy(dividers = dividers))
+        collection.entries.value = entriesIn(boxId, 147)
+
+        // When
+        val one = checkRoom(boxId, newComics = 1)
+        val two = checkRoom(boxId, newComics = 2)
+
+        // Then
+        assertEquals(ContainerRoom.Fits, one)
+        assertEquals(1, assertIs<ContainerRoom.Full>(two).room)
     }
 }

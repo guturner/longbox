@@ -17,6 +17,10 @@ value class ComicBookSeriesId(val value: Long)
 @JvmInline
 value class ContainerId(val value: String)
 
+/** A comic book divider in a box (FEAT-47). */
+@JvmInline
+value class ComicBookDividerId(val value: String)
+
 @JvmInline
 value class PublisherId(val value: Long)
 

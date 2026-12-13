@@ -31,7 +31,8 @@ class CheckContainerRoomUseCase(
     ): ContainerRoom {
         // An unknown container is the server's to refuse; it can't be full here.
         val container = containerRepository.observeContainers().first().firstOrNull { it.id == containerId } ?: return ContainerRoom.Fits
-        val capacity = container.kind.capacity ?: return ContainerRoom.Fits
+        // Its dividers take room too (FEAT-47).
+        val capacity = container.capacity ?: return ContainerRoom.Fits
 
         val entries = comicBookCollectionRepository.observeComicBookCollectionEntries().first()
         val alreadyIn = entries.filter { it.containerId == containerId }.map { it.id }.toSet()

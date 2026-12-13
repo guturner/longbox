@@ -43,6 +43,7 @@ import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
+import com.guturner.longbox.domain.sorting.usecases.SaveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
@@ -136,6 +137,9 @@ class AppGraph(
     val queueComicBookScan = QueueComicBookScanUseCase(offlineFirst)
     val checkComicBookOwnership = CheckComicBookOwnershipUseCase(collectionRepository)
     val checkContainerRoom = CheckContainerRoomUseCase(collectionRepository, containerRepository)
+
+    /** Adds and changes the dividers in a box (FEAT-47). */
+    val saveComicBookDivider = SaveComicBookDividerUseCase(containerRepository, checkContainerRoom)
     val lookupComicBookInCatalog = LookupComicBookInCatalogUseCase(comicBookCatalogRepository)
     val lookupComicBookCreatorInCatalog = LookupComicBookCreatorInCatalogUseCase(comicBookCatalogRepository)
     val lookupStoryArcInCatalog = LookupStoryArcInCatalogUseCase(comicBookCatalogRepository)

@@ -1,18 +1,25 @@
 package com.guturner.longbox.contract.sorting.mappers
 
+import com.guturner.longbox.contract.sorting.dtos.ComicBookDividerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
 import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
+import com.guturner.longbox.contract.sorting.dtos.SaveComicBookDividerRequest
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
+import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class ContainerMapperTest {
     @Test
@@ -97,5 +104,42 @@ class ContainerMapperTest {
 
         // Then
         assertEquals(ComicBookCollectionSortSpec(), container?.entrySort)
+    }
+
+    @Test
+    fun testDividersTravelWithTheirBox() {
+        // Given (FEAT-47)
+        val divider = ComicBookDivider(ComicBookDividerId("d1"), "DC COMICS", ComicBookDividerColor.BLUE, 3)
+        val box = Container(ContainerId("100"), "Event Box", ContainerKind.SHORT_BOX, 12, createdAtEpochMillis = 1L, dividers = listOf(divider))
+
+        // When
+        val dto = ContainerMapper.asContainerDto(box)
+
+        // Then
+        assertEquals(listOf(ComicBookDividerDto("d1", "DC COMICS", "BLUE", 3)), dto.dividers)
+        assertEquals(box, ContainerMapper.asContainer(dto))
+    }
+
+    @Test
+    fun testADividerColourFromANewerVersionShowsAsBlack() {
+        // When
+        val divider = ContainerMapper.asComicBookDivider(ComicBookDividerDto("d1", color = "TEAL", position = 0))
+
+        // Then
+        assertEquals(ComicBookDividerColor.BLACK, divider.color)
+    }
+
+    @Test
+    fun testDividerRequestsBothWays() {
+        // Given
+        val draft = ComicBookDividerDraft("1.1 Owls", ComicBookDividerColor.PINK)
+
+        // When
+        val request = ContainerMapper.asSaveComicBookDividerRequest(draft, position = 7)
+
+        // Then: an unknown colour can't be saved
+        assertEquals(SaveComicBookDividerRequest("1.1 Owls", "PINK", 7), request)
+        assertEquals(draft, ContainerMapper.asComicBookDividerDraft(request))
+        assertNull(ContainerMapper.asComicBookDividerDraft(request.copy(color = "TEAL")))
     }
 }
