@@ -29,7 +29,7 @@ fun ApplicationError.toUiMessage(): UiMessage = when (this) {
 /** Why comics can't go in a box: it's full, or they'd overfill it (FIX-72). */
 fun ContainerRoom.Full.toUiMessage(): UiMessage = UiMessage(
     if (room == 0) {
-        "${container.name} is full (${container.kind.capacity} comics). Pick another container."
+        "${container.name} is full (${container.capacity} comics). Pick another container."
     } else {
         "${container.name} only has room for $room more ${if (room == 1) "comic" else "comics"}, not $incoming."
     },

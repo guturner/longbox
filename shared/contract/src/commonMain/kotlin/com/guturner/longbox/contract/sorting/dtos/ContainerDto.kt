@@ -19,7 +19,33 @@ data class ContainerDto(
     val entrySort: List<EntrySortLevelDto> = emptyList(),
     /** [name] was worked out from the titles inside rather than typed (FEAT-37). */
     val autoNamed: Boolean = false,
+    /** The dividers between its comics (FEAT-47); only boxes have them. */
+    val dividers: List<ComicBookDividerDto> = emptyList(),
 )
+
+/**
+ * A divider in a box (FEAT-47). [color] is a ComicBookDividerColor name; [position] is its place among everything in
+ * the box, dividers included, counting from 0.
+ */
+@Serializable
+data class ComicBookDividerDto(
+    val id: String,
+    val title: String = "",
+    val color: String,
+    val position: Int,
+)
+
+/** `POST /api/v1/containers/{id}/dividers` puts a divider in a box at [position]; `PUT …/dividers/{dividerId}` changes one (position ignored). */
+@Serializable
+data class SaveComicBookDividerRequest(
+    val title: String = "",
+    val color: String,
+    val position: Int = 0,
+)
+
+/** `PUT /api/v1/containers/{id}/dividers/{dividerId}/position`: moves a divider to [position]. */
+@Serializable
+data class MoveComicBookDividerRequest(val position: Int)
 
 /** One level of a container's comic order: [field] is a ComicBookCollectionSortField name. */
 @Serializable

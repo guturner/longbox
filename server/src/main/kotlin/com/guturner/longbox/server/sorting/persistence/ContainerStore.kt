@@ -1,14 +1,19 @@
 package com.guturner.longbox.server.sorting.persistence
 
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
+import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.BoxContents
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.server.collecting.persistence.EntryContainerAssigner
@@ -90,6 +95,67 @@ interface ContainerStore : EntryContainerAssigner {
 
     /** The owner and container of the comic [entryId], or null when it isn't in one (FEAT-37). */
     suspend fun containerOf(entryId: UUID): Pair<UUID, UUID>?
+
+    /**
+     * Puts a divider in the user's box at [position] (FEAT-47), the box's other dividers fitted around it. Refused
+     * for a stack, and for a box with no room: a divider takes the room of one comic.
+     */
+    suspend fun insertDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+        draft: ComicBookDividerDraft,
+        position: Int,
+    ): DividerChange
+
+    /** Changes what a divider says and its colour. */
+    suspend fun updateDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+        draft: ComicBookDividerDraft,
+    ): DividerChange
+
+    /** Moves a divider to [position], the box's other dividers fitted around it. */
+    suspend fun moveDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+        position: Int,
+    ): DividerChange
+
+    suspend fun deleteDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+    ): DividerChange
+
+    /**
+     * Fits the user's box's dividers to the comics in it after some left (FEAT-47): one now past the end moves to the
+     * end, and keeps that place. Nothing happens for a container that isn't the user's.
+     */
+    suspend fun fitDividers(
+        userId: UUID,
+        containerId: UUID,
+    )
+}
+
+/** What came of changing a box's dividers (FEAT-47). */
+sealed interface DividerChange {
+    /** Done: the box as it now stands. */
+    data class Changed(val container: Container) : DividerChange
+
+    /** The box, or the divider in it, isn't the user's. */
+    data object NotFound : DividerChange
+
+    /** Dividers only go in boxes. */
+    data object NotABox : DividerChange
+
+    /** No room for another divider. */
+    data class Full(
+        val containerName: String,
+        val capacity: Int,
+    ) : DividerChange
 }
 
 class JdbcContainerStore(
@@ -111,26 +177,29 @@ class JdbcContainerStore(
             order by c.sort_order, c.created_at
         """.trimIndent(),
         userId,
-    ).queryList(::asContainer)
+    ).queryList(::asContainer).let { withDividers(it) }
 
     override suspend fun find(
         userId: UUID,
         containerId: UUID,
-    ): Container? = db.transaction {
-        prepare(
-            """
-            select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                   c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named, count(e.id) as entry_count
-            from container c
-            left join collection_entry e on e.container_id = c.id
-            where c.user_id = ? and c.id = ?
-            group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
-                     c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named
-            """.trimIndent(),
-            userId,
-            containerId,
-        ).querySingle(::asContainer)
-    }
+    ): Container? = db.transaction { findContainer(userId, containerId) }
+
+    private fun Connection.findContainer(
+        userId: UUID,
+        containerId: UUID,
+    ): Container? = prepare(
+        """
+        select c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
+               c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named, count(e.id) as entry_count
+        from container c
+        left join collection_entry e on e.container_id = c.id
+        where c.user_id = ? and c.id = ?
+        group by c.id, c.name, c.kind, c.created_at, c.sort_order, c.label_logo, c.label_text,
+                 c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named
+        """.trimIndent(),
+        userId,
+        containerId,
+    ).querySingle(::asContainer)?.let { withDividers(listOf(it)).single() }
 
     override suspend fun insert(
         userId: UUID,
@@ -201,7 +270,7 @@ class JdbcContainerStore(
                      c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named
             """.trimIndent(),
             containerId,
-        ).querySingle(::asContainer)
+        ).querySingle(::asContainer)?.let { withDividers(listOf(it)).single() }
     }
 
     override suspend fun updateLabel(
@@ -229,7 +298,7 @@ class JdbcContainerStore(
                      c.label_text_position, c.label_show_in_qr, c.entry_sort, c.auto_named
             """.trimIndent(),
             containerId,
-        ).querySingle(::asContainer)
+        ).querySingle(::asContainer)?.let { withDividers(listOf(it)).single() }
     }
 
     // The listed containers fill slots 1..n in order; with gaps now meaning empty shelf slots,
@@ -295,7 +364,8 @@ class JdbcContainerStore(
             .querySingle { it.getString("name") to ContainerKind.valueOf(it.getString("kind")) }
             ?: return@transaction EntryMoveResult.NotFound
 
-        val capacity = kind.capacity
+        // Each divider in the box takes the room of one comic (FEAT-47).
+        val capacity = kind.capacity?.let { (it - countDividersIn(containerId)).coerceAtLeast(0) }
         if (capacity != null && countEntriesIn(containerId, except = entryId) >= capacity) {
             return@transaction EntryMoveResult.ContainerFull(name, capacity)
         }
@@ -321,7 +391,7 @@ class JdbcContainerStore(
             left join collection_entry e on e.container_id = c.id and e.id <> ?
             where c.user_id = ? and c.kind = 'LONG_BOX' and c.name ~ ?
             group by c.id, c.created_at
-            having count(e.id) < ?
+            having count(e.id) + (select count(*) from container_divider d where d.container_id = c.id) < ?
             order by c.created_at, c.id
             limit 1
             """.trimIndent(),
@@ -337,9 +407,138 @@ class JdbcContainerStore(
 
     private fun Connection.countEntriesIn(
         containerId: UUID,
-        except: UUID,
-    ): Int = prepare("select count(*) from collection_entry where container_id = ? and id <> ?", containerId, except)
+        except: UUID? = null,
+    ): Int = prepare("select count(*) from collection_entry where container_id = ? and id is distinct from ?", containerId, except)
         .querySingle { it.getInt(1) } ?: 0
+
+    private fun Connection.countDividersIn(containerId: UUID): Int =
+        prepare("select count(*) from container_divider where container_id = ?", containerId).querySingle { it.getInt(1) } ?: 0
+
+    /** [containers] with their dividers, front to back (FEAT-47). */
+    private fun Connection.withDividers(containers: List<Container>): List<Container> {
+        if (containers.isEmpty()) return containers
+        val ids = containers.map { UUID.fromString(it.id.value) }
+        val dividers = prepare(
+            "select id, container_id, title, color, position from container_divider where container_id = any(?) order by position, created_at",
+            createArrayOf("uuid", ids.toTypedArray()),
+        ).queryList { rs -> rs.getObject("container_id", UUID::class.java).toString() to asDivider(rs) }
+            .groupBy({ it.first }, { it.second })
+        return containers.map { container -> dividers[container.id.value]?.let { container.copy(dividers = it) } ?: container }
+    }
+
+    private fun asDivider(rs: ResultSet) = ComicBookDivider(
+        id = ComicBookDividerId(rs.getObject("id", UUID::class.java).toString()),
+        title = rs.getString("title"),
+        color = ComicBookDividerColor.entries.firstOrNull { it.name == rs.getString("color") } ?: ComicBookDividerColor.BLACK,
+        position = rs.getInt("position"),
+    )
+
+    /**
+     * Locks the user's container for a change to its dividers, so changes at the same time take turns; null when it
+     * isn't the user's.
+     */
+    private fun Connection.lockContainer(
+        userId: UUID,
+        containerId: UUID,
+    ): Pair<String, ContainerKind>? = prepare("select name, kind from container where id = ? and user_id = ? for update", containerId, userId)
+        .querySingle { it.getString("name") to ContainerKind.valueOf(it.getString("kind")) }
+
+    /** Saves the positions [BoxContents.fit] gives the box's dividers, [placed] keeping the place it was just given. */
+    private fun Connection.saveFittedDividers(
+        containerId: UUID,
+        placed: UUID? = null,
+    ) {
+        val dividers = prepare("select id, title, color, position from container_divider where container_id = ?", containerId).queryList(::asDivider)
+        val fitted = BoxContents.fit(dividers, countEntriesIn(containerId), placed?.let { ComicBookDividerId(it.toString()) })
+        val before = dividers.associate { it.id to it.position }
+        fitted.filter { before[it.id] != it.position }.forEach { divider ->
+            prepare("update container_divider set position = ? where id = ?", divider.position, UUID.fromString(divider.id.value)).update()
+        }
+    }
+
+    override suspend fun insertDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+        draft: ComicBookDividerDraft,
+        position: Int,
+    ): DividerChange = db.transaction {
+        val (name, kind) = lockContainer(userId, containerId) ?: return@transaction DividerChange.NotFound
+        val boxCapacity = kind.capacity ?: return@transaction DividerChange.NotABox
+        val dividers = countDividersIn(containerId)
+        if (countEntriesIn(containerId) + dividers >= boxCapacity) {
+            return@transaction DividerChange.Full(name, (boxCapacity - dividers).coerceAtLeast(0))
+        }
+        prepare(
+            "insert into container_divider (id, container_id, title, color, position) values (?, ?, ?, ?, ?)",
+            dividerId,
+            containerId,
+            draft.title,
+            draft.color.name,
+            position.coerceAtLeast(0),
+        ).update()
+        saveFittedDividers(containerId, placed = dividerId)
+        changed(userId, containerId)
+    }
+
+    override suspend fun updateDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+        draft: ComicBookDividerDraft,
+    ): DividerChange = db.transaction {
+        lockContainer(userId, containerId) ?: return@transaction DividerChange.NotFound
+        val updated = prepare(
+            "update container_divider set title = ?, color = ? where id = ? and container_id = ?",
+            draft.title,
+            draft.color.name,
+            dividerId,
+            containerId,
+        ).update()
+        if (updated == 0) DividerChange.NotFound else changed(userId, containerId)
+    }
+
+    override suspend fun moveDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+        position: Int,
+    ): DividerChange = db.transaction {
+        lockContainer(userId, containerId) ?: return@transaction DividerChange.NotFound
+        val updated = prepare(
+            "update container_divider set position = ? where id = ? and container_id = ?",
+            position.coerceAtLeast(0),
+            dividerId,
+            containerId,
+        ).update()
+        if (updated == 0) return@transaction DividerChange.NotFound
+        saveFittedDividers(containerId, placed = dividerId)
+        changed(userId, containerId)
+    }
+
+    override suspend fun deleteDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+    ): DividerChange = db.transaction {
+        lockContainer(userId, containerId) ?: return@transaction DividerChange.NotFound
+        val deleted = prepare("delete from container_divider where id = ? and container_id = ?", dividerId, containerId).update()
+        if (deleted == 0) return@transaction DividerChange.NotFound
+        saveFittedDividers(containerId)
+        changed(userId, containerId)
+    }
+
+    override suspend fun fitDividers(
+        userId: UUID,
+        containerId: UUID,
+    ) = db.transaction {
+        if (lockContainer(userId, containerId) != null) saveFittedDividers(containerId)
+    }
+
+    private fun Connection.changed(
+        userId: UUID,
+        containerId: UUID,
+    ): DividerChange = findContainer(userId, containerId)?.let { DividerChange.Changed(it) } ?: DividerChange.NotFound
 
     /** "Overflow", or "Overflow 2", "Overflow 3"… when the user already has a long box by that name. */
     private fun Connection.nextOverflowName(userId: UUID): String {

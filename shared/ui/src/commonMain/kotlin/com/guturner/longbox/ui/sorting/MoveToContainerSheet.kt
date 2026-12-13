@@ -74,9 +74,9 @@ fun MoveToContainerSheet(
                 )
                 list.forEach { container ->
                     val isCurrent = container.id == currentContainerId
-                    val capacity = container.kind.capacity
+                    val capacity = container.capacity
                     val isFull = capacity != null && container.entryCount >= capacity
-                    val fill = capacity?.let { (container.entryCount.toFloat() / it).coerceIn(0f, 1f) }
+                    val fill = fillFraction(container)
                     ContainerPickerRow(
                         container = container,
                         isCurrent = isCurrent,

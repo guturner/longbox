@@ -7,6 +7,7 @@ import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollec
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.StoryArcId
@@ -14,15 +15,20 @@ import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
+import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.BoxItem
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
+import com.guturner.longbox.domain.sorting.usecases.SaveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.presentation.Fixtures
@@ -979,6 +985,175 @@ class ComicBookCollectionViewModelTest {
 
         // Then
         assertEquals(UiMessage("Short Box 1 is full."), viewModel.state.value.message)
+    }
+
+    /** A view model that handles dividers (FEAT-47), browsing short box [C1] holding E1 and E2, with [dividers]. */
+    private fun browsingABoxWith(vararg dividers: ComicBookDivider): ComicBookCollectionViewModel {
+        containerRepository.containers.value = listOf(
+            Fixtures.container(C1.value, kind = ContainerKind.SHORT_BOX, name = "Event Box", entryCount = 2).copy(dividers = dividers.toList()),
+        )
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook, containerId = C1),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook, containerId = C1),
+        )
+        val checkRoom = CheckContainerRoomUseCase(comicBookCollectionRepository, containerRepository)
+        return ComicBookCollectionViewModel(
+            viewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(comicBookCollectionRepository),
+            refreshComicBookCollectionUseCase = RefreshComicBookCollectionUseCase(comicBookCollectionRepository),
+            removeComicBookFromCollectionUseCase = RemoveComicBookFromCollectionUseCase(comicBookCollectionRepository),
+            syncRepository = syncRepository,
+            containerRepository = containerRepository,
+            checkContainerRoomUseCase = checkRoom,
+            saveComicBookDividerUseCase = SaveComicBookDividerUseCase(containerRepository, checkRoom),
+        ).also { it.toggleContainer(C1) }
+    }
+
+    private fun divider(
+        id: String,
+        position: Int,
+    ) = ComicBookDivider(ComicBookDividerId(id), id.uppercase(), ComicBookDividerColor.BLUE, position)
+
+    /** The box view front to back: entry ids for comics, titles for dividers. */
+    private fun ComicBookCollectionViewModel.boxShown() = state.value.boxItems.map {
+        when (it) {
+            is BoxItem.Comic -> it.entry.id.value
+            is BoxItem.Divider -> it.divider.title
+        }
+    }
+
+    @Test
+    fun testTheWholeBoxShowsItsDividersAmongItsComics() {
+        // Given (FEAT-47)
+        val box = browsingABoxWith(divider("a", 1))
+
+        // Then
+        assertEquals(C1, box.state.value.box?.id)
+        assertEquals(listOf("e1", "A", "e2"), box.boxShown())
+    }
+
+    @Test
+    fun testASearchHidesTheDividers() {
+        // Given: positions count the whole box, so they can't stand among some of it
+        val box = browsingABoxWith(divider("a", 1))
+
+        // When
+        box.setText("series IS Series 2")
+
+        // Then
+        assertNull(box.state.value.box)
+        assertEquals(listOf("e2"), box.boxShown())
+    }
+
+    @Test
+    fun testTheLibraryAndStacksShowNoDividers() {
+        // Given
+        val box = browsingABoxWith(divider("a", 1))
+
+        // When: back to the whole library
+        box.toggleContainer(C1)
+
+        // Then
+        assertNull(box.state.value.box)
+        assertEquals(listOf("e1", "e2"), box.boxShown())
+
+        // When: the box is a stack
+        containerRepository.containers.value = containerRepository.containers.value.map { it.copy(kind = ContainerKind.STACK) }
+        box.toggleContainer(C1)
+
+        // Then
+        assertNull(box.state.value.box)
+    }
+
+    @Test
+    fun testAddingADividerPutsItInFrontOfThePageShowing() {
+        // Given
+        val box = browsingABoxWith()
+
+        // When
+        box.addDivider(ComicBookDividerDraft(" 1.1 Owls ", ComicBookDividerColor.PINK), position = 1)
+
+        // Then
+        assertEquals(listOf(Triple(C1, ComicBookDividerDraft("1.1 Owls", ComicBookDividerColor.PINK), 1)), containerRepository.addedDividers)
+        assertEquals(listOf("e1", "1.1 Owls", "e2"), box.boxShown())
+    }
+
+    @Test
+    fun testAFullBoxRefusesADividerWithAReason() {
+        // Given: 150 comics in the box
+        val box = browsingABoxWith()
+        comicBookCollectionRepository.entries.value = Fixtures.entriesIn(C1, 150)
+
+        // When
+        box.addDivider(ComicBookDividerDraft(), position = 0)
+
+        // Then
+        assertEquals(UiMessage("Event Box is full, so there's no room for a divider."), box.state.value.message)
+        assertTrue(containerRepository.addedDividers.isEmpty())
+    }
+
+    @Test
+    fun testADroppedDividerShowsInItsNewPlaceWhileItSaves() {
+        // Given: the save is held
+        val box = browsingABoxWith(divider("a", 0))
+        val gate = CompletableDeferred<Unit>()
+        containerRepository.dividerMoveGate = gate
+
+        // When
+        box.moveDivider(ComicBookDividerId("a"), 2)
+
+        // Then: there at once, and still there once saved
+        assertEquals(listOf("e1", "e2", "A"), box.boxShown())
+        gate.complete(Unit)
+        assertEquals(listOf(ComicBookDividerId("a") to 2), containerRepository.movedDividers)
+        assertEquals(listOf("e1", "e2", "A"), box.boxShown())
+    }
+
+    @Test
+    fun testADividerThatCantBeMovedGoesBack() {
+        // Given
+        val box = browsingABoxWith(divider("a", 0))
+        containerRepository.dividerError = ApplicationError.Offline
+
+        // When
+        box.moveDivider(ComicBookDividerId("a"), 2)
+
+        // Then
+        assertEquals(listOf("A", "e1", "e2"), box.boxShown())
+        assertEquals(ApplicationError.Offline.toUiMessage(), box.state.value.message)
+    }
+
+    @Test
+    fun testADividerIsChangedAndTakenOut() {
+        // Given
+        val box = browsingABoxWith(divider("a", 1))
+
+        // When
+        box.editDivider(ComicBookDividerId("a"), ComicBookDividerDraft("1.2 Joker", ComicBookDividerColor.GREEN))
+
+        // Then
+        assertEquals(listOf("e1", "1.2 Joker", "e2"), box.boxShown())
+
+        // When
+        box.removeDivider(ComicBookDividerId("a"))
+
+        // Then
+        assertEquals(listOf(ComicBookDividerId("a")), containerRepository.removedDividers)
+        assertEquals(listOf("e1", "e2"), box.boxShown())
+    }
+
+    @Test
+    fun testWithoutDividersNothingHappens() {
+        // Given: the library view model as built without dividers
+        viewModel.toggleContainer(C1)
+
+        // When
+        viewModel.addDivider(ComicBookDividerDraft(), position = 0)
+        viewModel.moveDivider(ComicBookDividerId("a"), 1)
+
+        // Then
+        assertNull(viewModel.state.value.box)
+        assertTrue(containerRepository.addedDividers.isEmpty())
+        assertTrue(containerRepository.movedDividers.isEmpty())
     }
 
     private companion object {

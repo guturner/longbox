@@ -8,6 +8,7 @@ import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollec
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
@@ -15,14 +16,20 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.BoxContents
+import com.guturner.longbox.domain.sorting.entities.BoxItem
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.results.ContainerRoom
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
+import com.guturner.longbox.domain.sorting.usecases.SaveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.presentation.collecting.states.ComicBookCollectionState
 import com.guturner.longbox.presentation.common.UiMessage
@@ -55,6 +62,8 @@ class ComicBookCollectionViewModel(
     private val checkContainerRoomUseCase: CheckContainerRoomUseCase? = null,
     /** The user's arc aliases, to sort and search the comics by (FEAT-46). */
     arcAliases: Flow<StoryArcAliases> = flowOf(StoryArcAliases.NONE),
+    /** Adds and changes the dividers in a box (FEAT-47); null leaves dividers out. */
+    private val saveComicBookDividerUseCase: SaveComicBookDividerUseCase? = null,
 ) : ViewModel() {
 
     private val query = MutableStateFlow(ComicBookCollectionQuery())
@@ -86,7 +95,19 @@ class ComicBookCollectionViewModel(
         val message: UiMessage? = null,
         val selectedEntries: List<ComicBookCollectionEntryId> = emptyList(),
         val pendingMoves: Map<ComicBookCollectionEntryId, ContainerId> = emptyMap(),
+        /** Dividers dropped in a new place and still being saved; shown there until the saved box arrives. */
+        val pendingDividerMoves: Map<ComicBookDividerId, Int> = emptyMap(),
     )
+
+    /**
+     * The box whose dividers show (FEAT-47): one box in view, whole. Their positions count everything in the box, so
+     * they're left out while a search or another filter shows only some of its comics. Null otherwise.
+     */
+    private val boxInView: Flow<Container?> = combine(query, containerRepository?.observeContainers() ?: flowOf(emptyList())) { q, containers ->
+        val containerId = containerWithOwnOrder(q) ?: return@combine null
+        val wholeBox = q.filter.text.isBlank() && q.filter.copy(text = "") == ComicBookCollectionQueryFilter(containerIds = setOf(containerId))
+        containers.firstOrNull { it.id == containerId }?.takeIf { wholeBox && saveComicBookDividerUseCase != null && it.kind != ContainerKind.STACK }
+    }
 
     /**
      * The query without its search text. The text is searched with the shelves' query language below (FIX-78), not
@@ -95,12 +116,18 @@ class ComicBookCollectionViewModel(
     private val withoutSearchText: Flow<ComicBookCollectionQuery> =
         query.map { it.copy(filter = it.filter.copy(text = "")) }.distinctUntilChanged()
 
-    /** The order to show the comics in, with the aliases it may sort by. */
-    private val sortWithAliases: Flow<Pair<ComicBookCollectionSortSpec?, StoryArcAliases>> = combine(userSort, arcAliases) { sort, aliases -> sort to aliases }
+    /** The order to show the comics in, with the aliases it may sort by, and the box whose dividers show. */
+    private data class Arrangement(
+        val sort: ComicBookCollectionSortSpec?,
+        val aliases: StoryArcAliases,
+        val box: Container?,
+    )
+
+    private val arrangement: Flow<Arrangement> = combine(userSort, arcAliases, boxInView, ::Arrangement)
 
     val state: StateFlow<ComicBookCollectionState> =
-        combine(viewComicBookCollectionUseCase(withoutSearchText), query, transient, syncRepository.state, sortWithAliases) { view, q, t, syncState, sorting ->
-            val (sort, aliases) = sorting
+        combine(viewComicBookCollectionUseCase(withoutSearchText), query, transient, syncRepository.state, arrangement) { view, q, t, syncState, arranged ->
+            val (sort, aliases, box) = arranged
             val inScope = sort?.comparator(aliases)?.let { view.entries.sortedWith(it) } ?: view.entries
             val search = CollectionSearch.parse(q.filter.text)
             val entries = if (search.isEmpty) inScope else inScope.filter { CollectionSearch.matches(it, search, aliases) }
@@ -122,6 +149,9 @@ class ComicBookCollectionViewModel(
                 userSortSpec = sort,
                 selectedEntries = t.selectedEntries,
                 pendingMoveEntries = t.pendingMoves.keys,
+                box = box,
+                boxItems = box?.let { BoxContents.of(entries, dividersShownIn(it, entries.size, t.pendingDividerMoves)) }
+                    ?: entries.map { BoxItem.Comic(it) },
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ComicBookCollectionState())
 
@@ -264,10 +294,64 @@ class ComicBookCollectionViewModel(
     /**
      * The container being viewed, when it has an order of its own: viewing exactly one, with
      * containers to save the order to. Otherwise the library's order applies.
+     *
+     * [box]'s dividers as they show: any still being saved in a new place are there already.
      */
+    private fun dividersShownIn(
+        box: Container,
+        comicCount: Int,
+        pending: Map<ComicBookDividerId, Int>,
+    ): List<ComicBookDivider> {
+        var dividers = box.dividers
+        pending.forEach { (id, position) ->
+            dividers = BoxContents.fit(dividers.map { if (it.id == id) it.copy(position = position) else it }, comicCount, id)
+        }
+        return dividers
+    }
+
     private fun containerWithOwnOrder(q: ComicBookCollectionQuery): ContainerId? = q.filter.containerIds.singleOrNull()?.takeIf { containerRepository != null }
 
     fun dismissMessage() = transient.update { it.copy(message = null) }
+
+    /** Puts a divider in the box in view at [position], in front of what's there now (FEAT-47). */
+    fun addDivider(
+        draft: ComicBookDividerDraft,
+        position: Int,
+    ) = changeDividers { box, save -> save(box.id, draft, position, null) }
+
+    /** Saves what a divider in the box in view says and its colour. */
+    fun editDivider(
+        dividerId: ComicBookDividerId,
+        draft: ComicBookDividerDraft,
+    ) = changeDividers { box, save -> save(box.id, draft, 0, dividerId) }
+
+    /** Takes a divider out of the box in view. */
+    fun removeDivider(dividerId: ComicBookDividerId) = changeDividers { box, _ -> containerRepository?.removeDivider(box.id, dividerId) }
+
+    /** Drops a divider at [position] in the box in view. It shows there at once; if the save fails, it goes back. */
+    fun moveDivider(
+        dividerId: ComicBookDividerId,
+        position: Int,
+    ) {
+        transient.update { it.copy(pendingDividerMoves = it.pendingDividerMoves + (dividerId to position)) }
+        changeDividers(
+            done = { transient.update { it.copy(pendingDividerMoves = it.pendingDividerMoves - dividerId) } },
+        ) { box, _ -> containerRepository?.moveDivider(box.id, dividerId, position) }
+    }
+
+    private fun changeDividers(
+        done: () -> Unit = {},
+        change: suspend (Container, SaveDivider) -> Result<Container>?,
+    ) {
+        val box = state.value.box
+        val save = saveComicBookDividerUseCase
+        if (box == null || save == null) return done()
+        viewModelScope.launch {
+            val result = change(box) { id, draft, position, dividerId -> save(id, draft, position, dividerId) }
+            done()
+            if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
+        }
+    }
 
     fun enterSelectionMode(id: ComicBookCollectionEntryId) = transient.update { it.copy(selectedEntries = listOf(id)) }
 
@@ -335,3 +419,6 @@ class ComicBookCollectionViewModel(
         const val POLL_INTERVAL_MS = 5_000L
     }
 }
+
+/** How [ComicBookCollectionViewModel] adds or changes a divider, with or without a [ComicBookDividerId] to change. */
+private typealias SaveDivider = suspend (ContainerId, ComicBookDividerDraft, Int, ComicBookDividerId?) -> Result<Container>

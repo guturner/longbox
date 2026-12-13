@@ -3,13 +3,16 @@ package com.guturner.longbox.server.sorting.rest
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
+import com.guturner.longbox.contract.sorting.dtos.ComicBookDividerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.MoveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.ReorderContainersRequest
+import com.guturner.longbox.contract.sorting.dtos.SaveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerEntrySortRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLabelRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerLayoutRequest
@@ -386,6 +389,46 @@ class ContainerRoutesTest {
         val response = client.put("$API_V1/containers/${box.id.value}/entry-sort") {
             jsonBody(UpdateContainerEntrySortRequest(listOf(EntrySortLevelDto("SHOE_SIZE"))))
         }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun testDividersAreAddedChangedMovedAndTakenOut() = testApplication {
+        // Given (FEAT-47)
+        api()
+        val (client, userId) = signedIn()
+        val box = store.givenContainer(userId, "Event Box", ContainerKind.SHORT_BOX)
+        store.givenEntriesIn(box, 3)
+        val path = "$API_V1/containers/${box.id.value}/dividers"
+
+        // When
+        val added = client.post(path) { jsonBody(SaveComicBookDividerRequest("1.1 Owls", "PINK", position = 1)) }
+        val id = added.body<ContainerDto>().dividers.single().id
+        val changed = client.put("$path/$id") { jsonBody(SaveComicBookDividerRequest("1.2 Joker", "GREEN")) }
+        val moved = client.put("$path/$id/position") { jsonBody(MoveComicBookDividerRequest(3)) }
+        val removed = client.delete("$path/$id")
+        val again = client.delete("$path/$id")
+
+        // Then: each answers the box as it now stands
+        assertEquals(HttpStatusCode.Created, added.status)
+        assertEquals(ComicBookDividerDto(id, "1.1 Owls", "PINK", 1), added.body<ContainerDto>().dividers.single())
+        assertEquals(ComicBookDividerDto(id, "1.2 Joker", "GREEN", 1), changed.body<ContainerDto>().dividers.single())
+        assertEquals(3, moved.body<ContainerDto>().dividers.single().position)
+        assertTrue(removed.body<ContainerDto>().dividers.isEmpty())
+        assertEquals(HttpStatusCode.NotFound, again.status)
+    }
+
+    @Test
+    fun testADividerInAStackIsBadRequest() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val stack = store.givenContainer(userId, "To Read", ContainerKind.STACK)
+
+        // When
+        val response = client.post("$API_V1/containers/${stack.id.value}/dividers") { jsonBody(SaveComicBookDividerRequest(color = "BLACK")) }
 
         // Then
         assertEquals(HttpStatusCode.BadRequest, response.status)

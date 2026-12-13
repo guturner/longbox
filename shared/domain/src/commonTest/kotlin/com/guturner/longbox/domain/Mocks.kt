@@ -11,6 +11,7 @@ import com.guturner.longbox.domain.collecting.repositories.IssueDetailsRepositor
 import com.guturner.longbox.domain.collecting.repositories.StoryArcCatalogRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.IntegrationId
@@ -23,6 +24,8 @@ import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeReposit
 import com.guturner.longbox.domain.scanning.repositories.ComicBookScanRepository
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
@@ -84,6 +87,51 @@ class MockComicBookBarcodeRepository(private val byCode: Map<String, ComicBook>)
 /** Serves [containers] as the cached container list; the use cases under test only read it. */
 class MockContainerRepository(initial: List<Container> = emptyList()) : ContainerRepository {
     val containers = MutableStateFlow(initial)
+
+    /** Every divider added: (box, draft, position). */
+    val addedDividers = mutableListOf<Triple<ContainerId, ComicBookDividerDraft, Int>>()
+
+    /** Every divider changed: (box, divider, draft). */
+    val updatedDividers = mutableListOf<Triple<ContainerId, ComicBookDividerId, ComicBookDividerDraft>>()
+
+    override suspend fun addDivider(
+        id: ContainerId,
+        draft: ComicBookDividerDraft,
+        position: Int,
+    ): Result<Container> {
+        addedDividers += Triple(id, draft, position)
+        return changeDividers(id) { it + ComicBookDivider(ComicBookDividerId("d${addedDividers.size}"), draft.title, draft.color, position) }
+    }
+
+    override suspend fun updateDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+        draft: ComicBookDividerDraft,
+    ): Result<Container> {
+        updatedDividers += Triple(id, dividerId, draft)
+        return changeDividers(id) { dividers -> dividers.map { if (it.id == dividerId) it.copy(title = draft.title, color = draft.color) else it } }
+    }
+
+    override suspend fun moveDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+        position: Int,
+    ): Result<Container> = changeDividers(id) { dividers -> dividers.map { if (it.id == dividerId) it.copy(position = position) else it } }
+
+    override suspend fun removeDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+    ): Result<Container> = changeDividers(id) { dividers -> dividers.filterNot { it.id == dividerId } }
+
+    private fun changeDividers(
+        id: ContainerId,
+        change: (List<ComicBookDivider>) -> List<ComicBookDivider>,
+    ): Result<Container> {
+        val container = containers.value.firstOrNull { it.id == id } ?: return Result.Failure(ApplicationError.NotFound)
+        val updated = container.copy(dividers = change(container.dividers))
+        containers.value = containers.value.map { if (it.id == id) updated else it }
+        return Result.Success(updated)
+    }
 
     override fun observeContainers(): Flow<List<Container>> = containers
     override suspend fun refreshContainers(): Result<Unit> = Result.Success(Unit)

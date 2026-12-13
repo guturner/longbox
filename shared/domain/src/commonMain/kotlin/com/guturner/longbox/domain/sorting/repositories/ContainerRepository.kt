@@ -2,11 +2,13 @@ package com.guturner.longbox.domain.sorting.repositories
 
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import kotlinx.coroutines.flow.Flow
 
@@ -34,6 +36,36 @@ interface ContainerRepository {
         sort: ComicBookCollectionSortSpec,
     ): Result<Container>
     suspend fun deleteContainer(id: ContainerId): Result<Unit>
+
+    /**
+     * Puts a divider in box [id] at [position] among everything in it (FEAT-47), for every device on the account.
+     * Answers the box as it now stands, its dividers' positions fitted around the new one. Needs the server.
+     */
+    suspend fun addDivider(
+        id: ContainerId,
+        draft: ComicBookDividerDraft,
+        position: Int,
+    ): Result<Container>
+
+    /** Changes what divider [dividerId] in box [id] says and its colour; answers the box as it now stands. */
+    suspend fun updateDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+        draft: ComicBookDividerDraft,
+    ): Result<Container>
+
+    /** Moves divider [dividerId] in box [id] to [position]; answers the box as it now stands. */
+    suspend fun moveDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+        position: Int,
+    ): Result<Container>
+
+    /** Takes divider [dividerId] out of box [id]; answers the box as it now stands. */
+    suspend fun removeDivider(
+        id: ContainerId,
+        dividerId: ComicBookDividerId,
+    ): Result<Container>
     suspend fun moveComicBookCollectionEntryToContainer(
         comicBookCollectionEntryId: ComicBookCollectionEntryId,
         containerId: ContainerId,
