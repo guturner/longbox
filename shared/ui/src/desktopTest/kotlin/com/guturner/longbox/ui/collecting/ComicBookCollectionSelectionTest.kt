@@ -3,12 +3,10 @@ package com.guturner.longbox.ui.collecting
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
@@ -34,7 +32,6 @@ import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCa
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
-import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.components.CoverSize
@@ -82,6 +79,7 @@ class ComicBookCollectionSelectionTest {
     private val collection = FakeCollection(listOf(e1, e2, e3))
     private val arcs = FakeArcs(listOf(courtOfOwls))
     private val priceChecked = mutableListOf<ComicBookCollectionEntry>()
+    private var arcsPageOpened = 0
 
     private val library = ComicBookCollectionViewModel(
         viewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(collection),
@@ -92,7 +90,6 @@ class ComicBookCollectionSelectionTest {
     private val storyArcs = UserStoryArcsViewModel(
         arcs,
         collection,
-        SaveUserStoryArcUseCase(arcs),
         ToggleUserStoryArcUseCase(arcs, collection),
         RefreshComicBookCollectionUseCase(collection),
     )
@@ -110,6 +107,7 @@ class ComicBookCollectionSelectionTest {
                 coverSize = CoverSize.SMALL,
                 onCoverSizeChange = {},
                 storyArcs = storyArcs,
+                onBrowseArcs = { arcsPageOpened++ },
                 onPriceCheck = { priceChecked += it },
             )
         }
@@ -167,7 +165,7 @@ class ComicBookCollectionSelectionTest {
     }
 
     @Test
-    fun testANewArcLetsGoOfTheComicsOnceItsAdded() = runComposeUiTest {
+    fun testNewArcGoesToTheArcsPageWithoutAttachingAnything() = runComposeUiTest {
         // Given
         showLibrary()
         select(e1, e2)
@@ -175,12 +173,12 @@ class ComicBookCollectionSelectionTest {
 
         // When
         onNodeWithText("+ New arc").performClick()
-        onNode(hasText("New arc's name", substring = true)).performTextInput("Night of Owls")
-        onNodeWithText("Create and add").performClick()
 
-        // Then
-        awaitNothingSelected()
-        assertEquals(listOf("Night of Owls"), arcs.created.map { it.name })
+        // Then: off to the arcs page (FIX-97); nothing made or attached here, and the sheet is put away for the trip
+        assertEquals(1, arcsPageOpened)
+        assertEquals(emptyList(), arcs.created)
+        assertEquals(emptyList(), arcs.attached)
+        onNodeWithText("+ New arc").assertDoesNotExist()
     }
 
     @Test

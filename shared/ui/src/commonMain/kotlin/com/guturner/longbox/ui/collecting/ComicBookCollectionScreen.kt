@@ -99,6 +99,7 @@ import com.guturner.longbox.ui.sorting.ShelfSearchBar
 import com.guturner.longbox.ui.sorting.fillLabelColorOnSurface
 import com.guturner.longbox.ui.tagging.StoryArcBadges
 import com.guturner.longbox.ui.tagging.UserStoryArcSheet
+import com.guturner.longbox.ui.tagging.rememberArcSheetVisibility
 import longbox.shared.ui.generated.resources.Res
 import longbox.shared.ui.generated.resources.ic_comic_book_divider
 import org.jetbrains.compose.resources.painterResource
@@ -226,7 +227,8 @@ internal fun ComicBookCollectionScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val arcsState = storyArcs?.state?.collectAsStateWithLifecycle()?.value
-    var arcSheetEntries by remember { mutableStateOf<List<ComicBookCollectionEntryId>?>(null) }
+    // Still open after a trip to the arcs page, with what changed there (FIX-97).
+    val arcSheet = rememberArcSheetVisibility(onReturnFromArcsPage = { storyArcs?.refresh() })
     val snackbar = remember { SnackbarHostState() }
     var openFacet by remember { mutableStateOf<FacetKind?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -365,7 +367,7 @@ internal fun ComicBookCollectionScreen(
                             when (action) {
                                 SelectionAction.MOVE -> showMultiMoveSheet = true
 
-                                SelectionAction.ADD_TO_STORY_ARC -> arcSheetEntries = state.selectedEntries
+                                SelectionAction.ADD_TO_STORY_ARC -> arcSheet.open(state.selectedEntries)
 
                                 // Price Check opens a dialog of its own for the comic, so it's done with the selection (FIX-94).
                                 SelectionAction.PRICE_CHECK -> priceCheckable?.let { entry ->
@@ -540,7 +542,7 @@ internal fun ComicBookCollectionScreen(
         )
     }
 
-    val arcSheetFor = arcSheetEntries
+    val arcSheetFor = arcSheet.entryIds
     if (storyArcs != null && arcsState != null && arcSheetFor != null) {
         UserStoryArcSheet(
             title = if (arcSheetFor.size == 1) "Arcs for this comic" else "Arcs for ${arcSheetFor.size} comics",
@@ -548,12 +550,11 @@ internal fun ComicBookCollectionScreen(
             busyArcIds = arcsState.busyArcIds,
             // Once an arc is saved to them, these comics are done with (FIX-94); others picked since stay picked.
             onToggle = { arc -> storyArcs.toggle(arc.id, arcSheetFor) { viewModel.deselect(arcSheetFor) } },
-            onCreate = { draft -> storyArcs.createAndAttach(draft, arcSheetFor) { viewModel.deselect(arcSheetFor) } },
-            onManageArcs = {
-                arcSheetEntries = null
+            onNewArc = {
+                arcSheet.leaveForArcsPage()
                 onBrowseArcs()
             },
-            onDismiss = { arcSheetEntries = null },
+            onDismiss = arcSheet::close,
         )
     }
 
