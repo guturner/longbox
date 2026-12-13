@@ -80,6 +80,19 @@ class UserStoryArcsViewModelTest {
     }
 
     @Test
+    fun testTheListIsInTheOrderTheUserCallsTheArcs() {
+        // Given: the repository has them by catalog name, but the reading order's alias files it first
+        val filedFirst = readingOrder.copy(alias = "1.1 - Reading order")
+
+        // When
+        arcs.arcs.value = listOf(knightfall, filedFirst)
+
+        // Then
+        assertEquals(listOf(filedFirst, knightfall), viewModel.state.value.rows.map { it.arc })
+        assertEquals(listOf(filedFirst, knightfall), viewModel.state.value.choicesFor(listOf(e1)).map { it.arc })
+    }
+
+    @Test
     fun testARefreshThatFailsSaysWhy() {
         // Given
         arcs.error = ApplicationError.Offline

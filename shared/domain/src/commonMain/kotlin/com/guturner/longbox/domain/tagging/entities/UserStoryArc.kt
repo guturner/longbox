@@ -28,6 +28,18 @@ data class UserStoryArc(
 
     /** What the user calls it: the [alias] if it has one, else its [name]. */
     val displayName: String get() = alias ?: name
+
+    companion object {
+        /**
+         * The order the user's list shows arcs in (FIX-98): by what they're called, so an arc with an alias is
+         * filed under its alias, the way the boxes are (FEAT-47). Case doesn't matter; same-named arcs go by
+         * catalog name, then id, so the order never shifts between loads.
+         */
+        val DISPLAY_ORDER: Comparator<UserStoryArc> =
+            compareBy<UserStoryArc> { it.displayName.lowercase() }
+                .thenBy { it.name.lowercase() }
+                .thenBy { it.id.value }
+    }
 }
 
 /** An arc on the user's list as attached to a comic: enough for its badge and the filter. */

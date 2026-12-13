@@ -50,7 +50,8 @@ class UserStoryArcsViewModel(
         transient,
     ) { arcs, entries, t ->
         UserStoryArcsState(
-            rows = arcs.map { arc ->
+            // The repository keeps the list by catalog name; the page shows it by what the user calls each arc (FIX-98).
+            rows = arcs.sortedWith(UserStoryArc.DISPLAY_ORDER).map { arc ->
                 val inArc = ComicBookCollectionQueryFilter(storyArcs = setOf(StoryArcKey.of(arc)))
                 UserStoryArcRow(arc, entries.count(inArc::matches))
             },
