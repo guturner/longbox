@@ -14,8 +14,12 @@ import com.guturner.longbox.domain.Fixtures.snyderComicBookCreator
 import com.guturner.longbox.domain.Fixtures.writer
 import com.guturner.longbox.domain.Fixtures.xMenComicBookSeries
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -154,6 +158,27 @@ class ComicBookCollectionSortSpecTest {
 
         // When / Then: "mikel janín" < "nick dragotta"
         assertEquals(listOf("e1", "e2"), entries.sortedBy(spec(ComicBookCollectionSortField.ARTIST to true)))
+    }
+
+    @Test
+    fun testEventAliasSortsByTheUsersNamesForArcs() {
+        // Given: "Absolute Power" files before "Knightfall" by name, but its alias files after it
+        val knightfall = StoryArcRef(StoryArcId(42), "Knightfall")
+        val entries = listOf(
+            comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1", arcs = listOf(knightfall)), addedAtMillis = 1),
+            comicBookCollectionEntry(comicBook(2, batmanComicBookSeries, "2"), addedAtMillis = 2),
+            comicBookCollectionEntry(comicBook(3, batmanComicBookSeries, "3", arcs = listOf(absolutePowerStoryArc)), addedAtMillis = 3),
+        )
+        val aliases = StoryArcAliases.of(listOf(UserStoryArc(UserStoryArcId("ap"), "Absolute Power", catalogId = absolutePowerStoryArc.id, alias = "Zeta")))
+
+        // When
+        val byAlias = entries.sortedWith(spec(ComicBookCollectionSortField.EVENT_ALIAS to true).comparator(aliases)!!).map { it.id.value }
+        val byAliasDescending = entries.sortedWith(spec(ComicBookCollectionSortField.EVENT_ALIAS to false).comparator(aliases)!!).map { it.id.value }
+
+        // Then: comics in no arc last either way, and the catalog's names still sort as they are
+        assertEquals(listOf("e1", "e3", "e2"), byAlias)
+        assertEquals(listOf("e3", "e1", "e2"), byAliasDescending)
+        assertEquals(listOf("e3", "e1", "e2"), entries.sortedBy(spec(ComicBookCollectionSortField.EVENT to true)))
     }
 
     @Test

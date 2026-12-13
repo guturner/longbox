@@ -30,6 +30,23 @@ class UserStoryArcMapperTest {
     }
 
     @Test
+    fun testAnAliasTravelsBothWays() {
+        // Given
+        val aliased = knightfall.copy(alias = "Bane Saga")
+
+        // When
+        val dto = UserStoryArcMapper.asUserStoryArcDto(aliased)
+        val request = UserStoryArcMapper.asSaveUserStoryArcRequest(aliased.draft)
+
+        // Then
+        assertEquals("Bane Saga", dto.alias)
+        assertEquals(aliased, UserStoryArcMapper.asUserStoryArc(dto))
+        assertEquals("Bane Saga", request.alias)
+        assertEquals(aliased.draft, UserStoryArcMapper.asUserStoryArcDraft(request))
+        assertNull(UserStoryArcMapper.asUserStoryArcDraft(SaveUserStoryArcRequest("Knightfall"))?.alias)
+    }
+
+    @Test
     fun testAnArcOfYourOwnHasNoCatalogIdOrColour() {
         // Given
         val mine = UserStoryArc(UserStoryArcId("a2"), "Reading order")

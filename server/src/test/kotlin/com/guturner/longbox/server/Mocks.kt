@@ -555,9 +555,18 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
     }
 }
 
-/** The arcs lists in memory, with the database's rules: one copy of a Metron arc, one name per arc of your own. */
+/**
+ * The arcs lists in memory, with the database's rules: one copy of a Metron arc, one name per arc of your own, and
+ * catalog arcs taken off a list stay off it (FEAT-46).
+ */
 class MockUserStoryArcStore : UserStoryArcStore {
     private val arcs = mutableMapOf<UUID, Pair<UUID, UserStoryArc>>()
+
+    /** (userId, catalog arc) for every catalog arc a user took off their list. */
+    val dismissed = mutableSetOf<Pair<UUID, StoryArcId>>()
+
+    /** Every call to [addCatalogArcs]: the user, and the arcs it was given. */
+    val addedCatalogArcs = mutableListOf<Pair<UUID, List<StoryArcRef>>>()
 
     /** (arcId, entryId) for every comic an arc is attached to. */
     val attached = mutableSetOf<Pair<UUID, UUID>>()
@@ -578,6 +587,7 @@ class MockUserStoryArcStore : UserStoryArcStore {
     ): SaveArcResult {
         failure?.let { throw it }
         if (clashes(userId, arcId, draft)) return SaveArcResult.Clash
+        draft.catalogId?.let { dismissed -= userId to it }
         return save(userId, arcId, draft)
     }
 
@@ -596,9 +606,21 @@ class MockUserStoryArcStore : UserStoryArcStore {
         arcId: UUID,
     ): Boolean {
         if (arcs[arcId]?.first != userId) return false
-        arcs.remove(arcId)
+        arcs.remove(arcId)?.second?.catalogId?.let { dismissed += userId to it }
         attached.removeAll { it.first == arcId }
         return true
+    }
+
+    override suspend fun addCatalogArcs(
+        userId: UUID,
+        arcs: Collection<StoryArcRef>,
+    ): Int {
+        failure?.let { throw it }
+        addedCatalogArcs += userId to arcs.toList()
+        val onList = this.arcs.values.filter { it.first == userId }.mapNotNull { it.second.catalogId }.toSet()
+        val adding = arcs.distinctBy { it.id }.filter { it.id !in onList && (userId to it.id) !in dismissed }
+        adding.forEach { save(userId, UUID.randomUUID(), UserStoryArcDraft(it.name, catalogId = it.id)) }
+        return adding.size
     }
 
     override suspend fun attach(
@@ -647,7 +669,7 @@ class MockUserStoryArcStore : UserStoryArcStore {
         arcId: UUID,
         draft: UserStoryArcDraft,
     ): SaveArcResult {
-        val arc = UserStoryArc(UserStoryArcId(arcId.toString()), draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId)
+        val arc = UserStoryArc(UserStoryArcId(arcId.toString()), draft.name, draft.description, draft.imageUrl, draft.color, draft.catalogId, draft.alias)
         arcs[arcId] = userId to arc
         return SaveArcResult.Saved(arc)
     }

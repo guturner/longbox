@@ -3,9 +3,13 @@ package com.guturner.longbox.domain.sorting.entities
 import com.guturner.longbox.domain.Fixtures
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeries
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -85,6 +89,21 @@ class ContainerAutoNameTest {
 
         // When / Then
         assertEquals("SUISQ-BATMA", ContainerAutoName.of(entries, zToA))
+    }
+
+    @Test
+    fun testNameFollowsASortByArcAlias() {
+        // Given: Batman's arc has an alias that files after Suicide Squad's arc
+        val knightfall = StoryArcRef(StoryArcId(1), "Knightfall")
+        val absolutePower = StoryArcRef(StoryArcId(2), "Absolute Power")
+        val batman = comic("Batman").let { it.copy(comicBook = it.comicBook?.copy(storyArcs = listOf(absolutePower))) }
+        val squad = comic("Suicide Squad").let { it.copy(comicBook = it.comicBook?.copy(storyArcs = listOf(knightfall))) }
+        val byAlias = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.EVENT_ALIAS)))
+        val aliases = StoryArcAliases.of(listOf(UserStoryArc(UserStoryArcId("ap"), "Absolute Power", catalogId = absolutePower.id, alias = "Zeta")))
+
+        // When / Then
+        assertEquals("SUISQ-BATMA", ContainerAutoName.of(listOf(batman, squad), byAlias, aliases))
+        assertEquals("BATMA-SUISQ", ContainerAutoName.of(listOf(batman, squad), byAlias))
     }
 
     @Test

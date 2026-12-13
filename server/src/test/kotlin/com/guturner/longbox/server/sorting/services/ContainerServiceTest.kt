@@ -3,10 +3,13 @@ package com.guturner.longbox.server.sorting.services
 import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
@@ -15,6 +18,8 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.RecordingContainerEventPublisher
@@ -198,6 +203,25 @@ class ContainerServiceTest {
         assertEquals("SUISQ-BATMA", last.name)
         assertTrue(last.isAutoNamed)
         assertEquals("SUISQ-BATMA", store.containers.getValue(container.uuid).name)
+    }
+
+    @Test
+    fun testResortByArcAliasNamesTheBoxInThatOrder() = runTest {
+        // Given: Batman's arc is called "Zeta", which files after Suicide Squad's arc (FEAT-46)
+        val absolutePower = StoryArcRef(StoryArcId(500), "Absolute Power")
+        val knightfall = StoryArcRef(StoryArcId(42), "Knightfall")
+        val aliases = StoryArcAliases.of(listOf(UserStoryArc(UserStoryArcId("ap"), "Absolute Power", catalogId = absolutePower.id, alias = "Zeta")))
+        val withAliases = ContainerService(store, entryEvents, containerEvents, listEntries = { store.entries.values.toList() }, arcAliases = { aliases })
+        val container = assertIs<Result.Success<Container>>(withAliases.create(userId, "", ContainerKind.SHORT_BOX)).value
+        val (batman, squad) = givenComicsIn(container, "Batman", "Suicide Squad")
+        store.entries[batman] = store.entries.getValue(batman).let { it.copy(comicBook = it.comicBook?.copy(storyArcs = listOf(absolutePower))) }
+        store.entries[squad] = store.entries.getValue(squad).let { it.copy(comicBook = it.comicBook?.copy(storyArcs = listOf(knightfall))) }
+
+        // When
+        val sorted = withAliases.updateEntrySort(userId, container.id.value, listOf(EntrySortLevelDto("EVENT_ALIAS")))
+
+        // Then
+        assertEquals("SUISQ-BATMA", assertIs<Result.Success<Container>>(sorted).value.name)
     }
 
     @Test

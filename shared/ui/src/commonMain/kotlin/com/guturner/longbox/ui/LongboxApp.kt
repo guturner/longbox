@@ -178,10 +178,11 @@ private fun SignedInApp(
             graph.syncRepository,
             graph.containerRepository,
             graph.checkContainerRoom,
+            graph.arcAliases,
         )
     }
     val containersVm: ContainerViewModel = viewModel {
-        ContainerViewModel(graph.containerRepository, graph.collectionRepository.observeComicBookCollectionEntries())
+        ContainerViewModel(graph.containerRepository, graph.collectionRepository.observeComicBookCollectionEntries(), graph.arcAliases)
     }
     val containersState: ContainerState by containersVm.state.collectAsStateWithLifecycle()
     val pullListVm: PullListViewModel = viewModel {

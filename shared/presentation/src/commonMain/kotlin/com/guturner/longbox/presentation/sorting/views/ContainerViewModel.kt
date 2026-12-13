@@ -7,6 +7,7 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -25,10 +27,15 @@ import kotlinx.coroutines.launch
 class ContainerViewModel(
     private val containersRepository: ContainerRepository,
     observeComicBookCollectionEntries: Flow<List<ComicBookCollectionEntry>>,
+    /** The user's arc aliases, which the search matches too (FEAT-46). */
+    arcAliases: Flow<StoryArcAliases> = flowOf(StoryArcAliases.NONE),
 ) : ViewModel() {
 
     private val transient = MutableStateFlow(Transient(isLoading = true))
     private val searchText = MutableStateFlow("")
+
+    /** The search text, with the aliases it searches by. */
+    private val searchWithAliases: Flow<Pair<String, StoryArcAliases>> = combine(searchText, arcAliases) { text, aliases -> text to aliases }
     private data class Transient(
         val isLoading: Boolean = false,
         val message: UiMessage? = null,
@@ -40,8 +47,8 @@ class ContainerViewModel(
             containersRepository.observeContainerSlotMap(),
             transient,
             observeComicBookCollectionEntries,
-            searchText,
-        ) { list, rawSlotMap, t, entries, text ->
+            searchWithAliases,
+        ) { list, rawSlotMap, t, entries, (text, aliases) ->
             val counts: Map<ContainerId?, Int> = entries.groupingBy { it.containerId }.eachCount()
 
             val updatedList = list
@@ -61,7 +68,7 @@ class ContainerViewModel(
                 containersById = containersById,
                 isLoading = t.isLoading,
                 message = t.message,
-                search = searchStateFor(text, entries),
+                search = searchStateFor(text, entries, aliases),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContainerState(isLoading = true))
 
@@ -148,13 +155,14 @@ class ContainerViewModel(
     private fun searchStateFor(
         text: String,
         entries: List<ComicBookCollectionEntry>,
+        aliases: StoryArcAliases,
     ): SearchState {
-        if (text.isBlank()) return SearchState(text = text, suggestions = CollectionSearch.suggest(text, entries))
+        if (text.isBlank()) return SearchState(text = text, suggestions = CollectionSearch.suggest(text, entries, aliases))
         val query = CollectionSearch.parse(text)
         return SearchState(
             text = text,
-            suggestions = CollectionSearch.suggest(text, entries),
-            result = CollectionSearch.search(entries, query),
+            suggestions = CollectionSearch.suggest(text, entries, aliases),
+            result = CollectionSearch.search(entries, query, aliases),
             problem = query.problem,
         )
     }

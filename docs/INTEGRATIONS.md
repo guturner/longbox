@@ -46,6 +46,10 @@ its old catalog and still opens, as long as that catalog is enabled. The log say
 
 Moving arcs back from ComicVine to Metron isn't automatic: those arcs keep their ComicVine ids.
 
+The arcs your comics are in join your arcs list by themselves, from whichever catalog `storyArcs` answers with (FEAT-46).
+An arc you take off the list stays off, but only under that catalog's id: after a switch, the new catalog's copy of it
+can join again.
+
 ## ComicVine
 
 The API is free for **non-commercial use** at **200 requests per resource per hour** (issue lookups, arc lookups and

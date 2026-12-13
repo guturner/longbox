@@ -1,12 +1,17 @@
 package com.guturner.longbox.presentation.sorting.views
 
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.MockContainerRepository
@@ -14,6 +19,7 @@ import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -387,6 +393,30 @@ class ContainerViewModelTest {
         assertTrue(search.highlights(dcBox))
         assertFalse(search.highlights(imageBox))
         assertEquals(1, search.matchesIn(dcBox))
+    }
+
+    @Test
+    fun testSearchFindsComicsByTheUsersArcAlias() = runTest {
+        // Given: the user calls Knightfall "Bane Saga" (FEAT-46)
+        val box = ContainerId("dc")
+        val knightfall = StoryArcRef(StoryArcId(42), "Knightfall")
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(
+                ComicBookCollectionEntryId("1"),
+                Fixtures.comicBook(1, Fixtures.dcComicBookPublisher).copy(storyArcs = listOf(knightfall)),
+                containerId = box,
+            ),
+        )
+        val aliases = StoryArcAliases.of(listOf(UserStoryArc(UserStoryArcId("k"), "Knightfall", catalogId = knightfall.id, alias = "Bane Saga")))
+        val vm = ContainerViewModel(containerRepository, comicBookCollectionRepository.entries, flowOf(aliases))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+
+        // When
+        vm.setSearch("arc is \"bane saga\"")
+
+        // Then
+        assertEquals(1, vm.state.value.search.result?.matchCount)
+        assertTrue(vm.state.value.search.highlights(box))
     }
 
     @Test

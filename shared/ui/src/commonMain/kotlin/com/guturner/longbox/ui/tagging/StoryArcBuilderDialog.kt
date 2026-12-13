@@ -150,8 +150,28 @@ private fun CatalogDetails(
         state.catalogArc is Loadable.Failed -> Hint("Couldn't load its description; it can still be added.")
         state.description.isNotBlank() -> Text(state.description, style = MaterialTheme.typography.bodyMedium, maxLines = 6)
     }
+    AliasField(state, viewModel)
     Text("Badge colour", style = MaterialTheme.typography.labelLarge)
     ArcColorPicker(state.color, viewModel::chooseColor)
+    if (state.alias.isNotEmpty()) {
+        state.problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+/** The user's own name for the arc (FEAT-46): the arc keeps its name, and the library can sort and search by this. */
+@Composable
+private fun AliasField(
+    state: StoryArcBuilderState,
+    viewModel: StoryArcBuilderViewModel,
+) {
+    OutlinedTextField(
+        value = state.alias,
+        onValueChange = viewModel::updateAlias,
+        singleLine = true,
+        label = { Text("Alias (optional)") },
+        supportingText = { Text("Your own name for it, to sort and search by") },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -182,10 +202,11 @@ private fun CustomDetails(
         placeholder = { Text("https://…") },
         modifier = Modifier.fillMaxWidth(),
     )
+    AliasField(state, viewModel)
     Text("Badge colour", style = MaterialTheme.typography.labelLarge)
     ArcColorPicker(state.color, viewModel::chooseColor)
     // Say what's wrong once there's something to check, not on an empty form.
-    if (state.name.isNotEmpty() || state.imageUrl.isNotEmpty()) {
+    if (state.name.isNotEmpty() || state.imageUrl.isNotEmpty() || state.alias.isNotEmpty()) {
         state.problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }

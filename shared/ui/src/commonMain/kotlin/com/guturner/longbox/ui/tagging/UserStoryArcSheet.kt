@@ -84,7 +84,7 @@ internal fun UserStoryArcSheet(
                         }
                         ArcDot(choice.arc.color, 12.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(choice.arc.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(choice.arc.displayName, style = MaterialTheme.typography.bodyLarge)
                             choice.arc.catalogId?.let { catalogId ->
                                 Text(
                                     "${catalogId.source.displayName} arc",

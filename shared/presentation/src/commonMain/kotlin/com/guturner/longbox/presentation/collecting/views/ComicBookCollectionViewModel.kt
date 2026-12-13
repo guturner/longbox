@@ -18,6 +18,7 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.results.ContainerRoom
@@ -52,6 +53,8 @@ class ComicBookCollectionViewModel(
     private val containerRepository: ContainerRepository? = null,
     /** Refuses moves into a box that's full or would overflow (FIX-72); null skips the check. */
     private val checkContainerRoomUseCase: CheckContainerRoomUseCase? = null,
+    /** The user's arc aliases, to sort and search the comics by (FEAT-46). */
+    arcAliases: Flow<StoryArcAliases> = flowOf(StoryArcAliases.NONE),
 ) : ViewModel() {
 
     private val query = MutableStateFlow(ComicBookCollectionQuery())
@@ -92,17 +95,21 @@ class ComicBookCollectionViewModel(
     private val withoutSearchText: Flow<ComicBookCollectionQuery> =
         query.map { it.copy(filter = it.filter.copy(text = "")) }.distinctUntilChanged()
 
+    /** The order to show the comics in, with the aliases it may sort by. */
+    private val sortWithAliases: Flow<Pair<ComicBookCollectionSortSpec?, StoryArcAliases>> = combine(userSort, arcAliases) { sort, aliases -> sort to aliases }
+
     val state: StateFlow<ComicBookCollectionState> =
-        combine(viewComicBookCollectionUseCase(withoutSearchText), query, transient, syncRepository.state, userSort) { view, q, t, syncState, sort ->
-            val inScope = sort?.comparator()?.let { view.entries.sortedWith(it) } ?: view.entries
+        combine(viewComicBookCollectionUseCase(withoutSearchText), query, transient, syncRepository.state, sortWithAliases) { view, q, t, syncState, sorting ->
+            val (sort, aliases) = sorting
+            val inScope = sort?.comparator(aliases)?.let { view.entries.sortedWith(it) } ?: view.entries
             val search = CollectionSearch.parse(q.filter.text)
-            val entries = if (search.isEmpty) inScope else inScope.filter { CollectionSearch.matches(it, search) }
+            val entries = if (search.isEmpty) inScope else inScope.filter { CollectionSearch.matches(it, search, aliases) }
             ComicBookCollectionState(
                 comicBookCollectionEntries = entries,
                 // Suggestions come from the comics in view before the search, so they only offer what's here.
                 search = SearchState(
                     text = q.filter.text,
-                    suggestions = CollectionSearch.suggest(q.filter.text, inScope),
+                    suggestions = CollectionSearch.suggest(q.filter.text, inScope, aliases),
                     problem = search.problem,
                 ),
                 facets = view.facets,

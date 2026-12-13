@@ -3,6 +3,7 @@ package com.guturner.longbox.server
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.common.CSRF_HEADER
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
 import com.guturner.longbox.server.collecting.rest.catalogSearchRoutes
 import com.guturner.longbox.server.collecting.rest.comicBookCollectionRoutes
@@ -90,8 +91,11 @@ fun Application.module(config: AppConfig) {
     val collectionStore = JdbcCollectionStore(db)
     val containerStore = JdbcContainerStore(db)
     val eventBus = AppEventBus()
+    val userStoryArcStore = JdbcUserStoryArcStore(db)
+    val storyArcService = UserStoryArcService(userStoryArcStore)
     // Unnamed containers take their name from the titles inside, kept up to date as comics come and go (FEAT-37).
-    val autoNamer = ContainerAutoNamer(containerStore, collectionStore::list)
+    val arcAliases: suspend (UUID) -> StoryArcAliases = { userId -> StoryArcAliases.of(userStoryArcStore.list(userId)) }
+    val autoNamer = ContainerAutoNamer(containerStore, arcAliases, collectionStore::list)
     val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus, containerContents = autoNamer)
     val collection = ComicBookCollectionService(
         collectionStore,
@@ -100,11 +104,10 @@ fun Application.module(config: AppConfig) {
         containerAssigner = containerStore,
         containerContents = autoNamer,
         enrichComicBooks = integrations.enrichComicBooks,
+        userStoryArcs = storyArcService,
     )
-    val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list)
+    val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list, arcAliases = arcAliases)
     val pullListService = PullListService(JdbcPullListStore(db))
-    val userStoryArcStore = JdbcUserStoryArcStore(db)
-    val storyArcService = UserStoryArcService(userStoryArcStore)
 
     val imageClient = HttpClient(OkHttp) {
         followRedirects = false // a redirect could point the proxy at an internal host

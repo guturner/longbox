@@ -57,14 +57,14 @@ internal fun StoryArcBadges(
         modifier
             .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
             .padding(horizontal = 5.dp, vertical = 3.dp)
-            .clearAndSetSemantics { contentDescription = "In " + arcs.joinToString { it.name } },
+            .clearAndSetSemantics { contentDescription = "In " + arcs.joinToString { it.displayName } },
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         shown.forEach { arc ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 ArcDot(arc.color, 8.dp)
                 Text(
-                    arc.name,
+                    arc.displayName,
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
                     maxLines = 1,

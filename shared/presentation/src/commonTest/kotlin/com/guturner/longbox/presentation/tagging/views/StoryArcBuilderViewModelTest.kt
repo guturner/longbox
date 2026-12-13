@@ -268,11 +268,73 @@ class StoryArcBuilderViewModelTest {
     }
 
     @Test
+    fun testAMetronArcCanBeSavedWithAnAlias() {
+        // Given (FEAT-46)
+        viewModel.selectCatalogArc(knightfallRef)
+        viewModel.updateAlias("  Bane Saga ")
+
+        // When
+        viewModel.save()
+
+        // Then: the arc keeps the catalog's name
+        val saved = arcs.arcs.value.single()
+        assertEquals("Knightfall", saved.name)
+        assertEquals("Bane Saga", saved.alias)
+    }
+
+    @Test
+    fun testEditingAnArcShowsAndChangesItsAlias() {
+        // Given
+        val saved = UserStoryArc(UserStoryArcId("k"), "Knightfall", catalogId = StoryArcId(42), alias = "Bane Saga")
+        arcs.arcs.value = listOf(saved)
+
+        // When
+        viewModel.startEditing(saved)
+        val opened = viewModel.state.value
+        viewModel.updateAlias("")
+        viewModel.save()
+
+        // Then: a cleared alias is no alias
+        assertEquals("Bane Saga", opened.alias)
+        assertEquals(saved.copy(alias = null), arcs.arcs.value.single())
+    }
+
+    @Test
+    fun testChoosingAMetronArcAlreadyOnTheListEditsIt() {
+        // Given: added for the user because one of their comics is in it (FEAT-46)
+        val saved = UserStoryArc(UserStoryArcId("k"), "Knightfall", catalogId = StoryArcId(42), color = UserStoryArcColor.RED, alias = "Bane Saga")
+        arcs.arcs.value = listOf(saved)
+
+        // When
+        viewModel.selectCatalogArc(knightfallRef)
+
+        // Then
+        assertEquals(saved.id, viewModel.state.value.editingId)
+        assertEquals("Bane Saga", viewModel.state.value.alias)
+        assertEquals(UserStoryArcColor.RED, viewModel.state.value.color)
+        assertTrue(viewModel.state.value.canSave)
+    }
+
+    @Test
+    fun testAnAliasTooLongCantBeSaved() {
+        // Given
+        viewModel.selectCatalogArc(knightfallRef)
+
+        // When
+        viewModel.updateAlias("a".repeat(101))
+
+        // Then
+        assertEquals("Aliases are up to 100 characters.", viewModel.state.value.problem)
+        assertFalse(viewModel.state.value.canSave)
+    }
+
+    @Test
     fun testBackAndStartBeginAgain() {
         // Given
         viewModel.updateQuery("knight")
         viewModel.selectCatalogArc(knightfallRef)
         viewModel.chooseColor(UserStoryArcColor.RED)
+        viewModel.updateAlias("Bane Saga")
 
         // When
         viewModel.back()
@@ -283,6 +345,7 @@ class StoryArcBuilderViewModelTest {
         assertEquals(StoryArcBuilderStep.CHOOSE, afterBack.step)
         assertEquals("knight", afterBack.query)
         assertNull(afterBack.color)
+        assertEquals("", afterBack.alias)
         assertEquals("", viewModel.state.value.query)
         assertFalse(viewModel.state.value.canSave)
     }

@@ -2,11 +2,14 @@ package com.guturner.longbox.server.tagging.services
 
 import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
 import com.guturner.longbox.contract.tagging.mappers.UserStoryArcMapper
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.server.tagging.persistence.SaveArcResult
 import com.guturner.longbox.server.tagging.persistence.UserStoryArcStore
+import kotlinx.coroutines.CancellationException
+import org.slf4j.LoggerFactory
 import java.util.UUID
 
 /** The account's list of story arcs, shared by all of its devices (FEAT-33). */
@@ -14,6 +17,7 @@ class UserStoryArcService(
     private val store: UserStoryArcStore,
     private val newId: () -> UUID = UUID::randomUUID,
 ) {
+    private val log = LoggerFactory.getLogger(UserStoryArcService::class.java)
 
     suspend fun list(userId: UUID): Result<List<UserStoryArc>> = attempt("list") { Result.Success(store.list(userId)) }
 
@@ -52,6 +56,26 @@ class UserStoryArcService(
         if (entryIds.isEmpty() || entryIds.size > MAX_ENTRIES_PER_ATTACH) return invalid("Attach an arc to 1 to $MAX_ENTRIES_PER_ATTACH comics at a time.")
         val entries = entryIds.map { uuidOf(it) ?: return invalid("One of those comics hasn't synced yet.") }
         return attempt("attach") { found(store.attach(userId, id, entries.distinct())) }
+    }
+
+    /**
+     * Puts the catalog arcs of the user's comics on their list (FEAT-46), so each can be given a colour or an alias
+     * and every comic in it shows it. Called as the collection is listed; a failure is only logged, because the
+     * listing mustn't fail over it and the next one tries again.
+     */
+    suspend fun addCatalogArcs(
+        userId: UUID,
+        arcs: Collection<StoryArcRef>,
+    ) {
+        if (arcs.isEmpty()) return
+        try {
+            val added = store.addCatalogArcs(userId, arcs)
+            if (added > 0) log.info("Added {} catalog arcs to a user's list", added)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("Couldn't add the comics' catalog arcs to the list", e)
+        }
     }
 
     suspend fun detach(

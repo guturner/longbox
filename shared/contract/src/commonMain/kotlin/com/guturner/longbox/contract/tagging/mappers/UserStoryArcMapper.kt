@@ -19,6 +19,7 @@ object UserStoryArcMapper {
         color = arc.color?.name,
         catalogId = arc.catalogId?.value,
         catalogSource = arc.catalogId?.sourceName,
+        alias = arc.alias,
     )
 
     fun asUserStoryArc(dto: UserStoryArcDto) = UserStoryArc(
@@ -28,6 +29,7 @@ object UserStoryArcMapper {
         imageUrl = dto.imageUrl,
         color = asColor(dto.color),
         catalogId = dto.catalogId?.let { StoryArcId.of(it, dto.catalogSource) },
+        alias = dto.alias,
     )
 
     fun asUserStoryArcRefDto(ref: UserStoryArcRef) =
@@ -43,13 +45,14 @@ object UserStoryArcMapper {
         color = draft.color?.name,
         catalogId = draft.catalogId?.value,
         catalogSource = draft.catalogId?.sourceName,
+        alias = draft.alias,
     )
 
     /** Null when [SaveUserStoryArcRequest.color] names no colour, so the server can refuse it. */
     fun asUserStoryArcDraft(request: SaveUserStoryArcRequest): UserStoryArcDraft? {
         val color = request.color?.let { asColor(it) ?: return null }
         val catalogId = request.catalogId?.let { StoryArcId.of(it, request.catalogSource) }
-        return UserStoryArcDraft(request.name, request.description, request.imageUrl, color, catalogId)
+        return UserStoryArcDraft(request.name, request.description, request.imageUrl, color, catalogId, request.alias)
     }
 
     /** A colour a newer app version added shows as no colour rather than failing. */

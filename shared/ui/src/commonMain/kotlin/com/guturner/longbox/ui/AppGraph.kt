@@ -40,6 +40,7 @@ import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseC
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.session.repositories.SessionRepository
 import com.guturner.longbox.domain.session.repositories.SyncRepository
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
@@ -49,9 +50,11 @@ import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.sorting.ShelfZoom
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -125,7 +128,6 @@ class AppGraph(
     val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport)
 
     val viewComicBookCollection = ViewComicBookCollectionUseCase(collectionRepository)
-    val refreshComicBookCollection = RefreshComicBookCollectionUseCase(collectionRepository)
     val removeComicBookFromCollection = RemoveComicBookFromCollectionUseCase(collectionRepository)
 
     /** The Android status bar's pending scan count and its Remove All (FEAT-39). */
@@ -156,4 +158,10 @@ class AppGraph(
     val userStoryArcRepository: UserStoryArcRepository = OfflineFirstUserStoryArcRepository(api, localStore, appScope)
     val saveUserStoryArc = SaveUserStoryArcUseCase(userStoryArcRepository)
     val toggleUserStoryArc = ToggleUserStoryArcUseCase(userStoryArcRepository, collectionRepository)
+
+    /** Also fetches the arcs list again, which the server tops up with the comics' catalog arcs (FEAT-46). */
+    val refreshComicBookCollection = RefreshComicBookCollectionUseCase(collectionRepository, userStoryArcRepository)
+
+    /** The user's arc aliases, for sorting and searching comics by them (FEAT-46). */
+    val arcAliases: Flow<StoryArcAliases> = userStoryArcRepository.observeArcs().map { StoryArcAliases.of(it) }
 }

@@ -20,14 +20,16 @@ object ContainerAutoName {
 
     /**
      * The name for a container holding [entries], ordered as the container shows them: series then issue,
-     * then [sort] on top. Null when none of them has its comic yet, so there's no title to go by.
+     * then [sort] on top, with the user's arc [aliases] (FEAT-46). Null when none of them has its comic yet, so
+     * there's no title to go by.
      */
     fun of(
         entries: List<ComicBookCollectionEntry>,
         sort: ComicBookCollectionSortSpec = ComicBookCollectionSortSpec(),
+        aliases: StoryArcAliases = StoryArcAliases.NONE,
     ): String? {
         val byDefault = entries.sortedWith(ComicBookCollectionSort.SERIES_THEN_ISSUE.comparator)
-        val ordered = sort.comparator()?.let { byDefault.sortedWith(it) } ?: byDefault
+        val ordered = sort.comparator(aliases)?.let { byDefault.sortedWith(it) } ?: byDefault
         val titles = ordered.mapNotNull { entry -> entry.comicBook?.series?.name?.let(::abbreviate)?.takeIf { it.isNotEmpty() } }
         val first = titles.firstOrNull() ?: return null
         val last = titles.last()

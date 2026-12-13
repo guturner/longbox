@@ -10,6 +10,7 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ContainerAutoName
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
@@ -26,8 +27,10 @@ class ContainerService(
     private val now: () -> Instant = Instant::now,
     /** The account's comics, for naming a container left unnamed from the titles inside (FEAT-37). */
     private val listEntries: suspend (userId: UUID) -> List<ComicBookCollectionEntry> = { emptyList() },
+    /** The account's arc aliases, for naming a container sorted by them (FEAT-46). */
+    private val arcAliases: suspend (userId: UUID) -> StoryArcAliases = { StoryArcAliases.NONE },
 ) {
-    private val autoNamer = ContainerAutoNamer(store, listEntries)
+    private val autoNamer = ContainerAutoNamer(store, arcAliases, listEntries)
 
     suspend fun list(userId: UUID): List<Container> = store.list(userId)
 

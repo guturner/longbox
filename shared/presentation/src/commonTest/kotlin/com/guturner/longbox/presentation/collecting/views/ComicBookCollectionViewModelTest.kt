@@ -1,6 +1,7 @@
 package com.guturner.longbox.presentation.collecting.views
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
 import com.guturner.longbox.domain.common.ApplicationError
@@ -9,6 +10,7 @@ import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
@@ -17,10 +19,12 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilt
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.MockContainerRepository
@@ -31,6 +35,7 @@ import com.guturner.longbox.presentation.sorting.search.SearchSuggestion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -479,6 +484,42 @@ class ComicBookCollectionViewModelTest {
         // Then: back to the query's sort
         assertNull(viewModel.state.value.userSortSpec)
         assertEquals(listOf(E1, E2, E3), displayedIds())
+    }
+
+    @Test
+    fun testSortsAndSearchesByTheUsersArcAliases() {
+        // Given: Absolute Power files before Knightfall by name, but the user calls it "Zeta" (FEAT-46)
+        val absolutePower = StoryArcRef(StoryArcId(1), "Absolute Power")
+        val knightfall = StoryArcRef(StoryArcId(2), "Knightfall")
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook.copy(storyArcs = listOf(absolutePower))),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook.copy(storyArcs = listOf(knightfall))),
+        )
+        val aliases = MutableStateFlow(StoryArcAliases.NONE)
+        val withAliases = ComicBookCollectionViewModel(
+            viewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(comicBookCollectionRepository),
+            refreshComicBookCollectionUseCase = RefreshComicBookCollectionUseCase(comicBookCollectionRepository),
+            removeComicBookFromCollectionUseCase = RemoveComicBookFromCollectionUseCase(comicBookCollectionRepository),
+            syncRepository = syncRepository,
+            arcAliases = aliases,
+        )
+        withAliases.applyUserSort(ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.EVENT_ALIAS))))
+        val shown = { withAliases.state.value.comicBookCollectionEntries.map { it.id } }
+
+        // Then: no aliases yet, so by the arcs' own names
+        assertEquals(listOf(E1, E2), shown())
+
+        // When
+        aliases.value = StoryArcAliases.of(listOf(UserStoryArc(UserStoryArcId("ap"), "Absolute Power", catalogId = absolutePower.id, alias = "Zeta")))
+
+        // Then
+        assertEquals(listOf(E2, E1), shown())
+
+        // When
+        withAliases.setText("arc is zeta")
+
+        // Then
+        assertEquals(listOf(E1), shown())
     }
 
     @Test

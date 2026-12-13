@@ -19,7 +19,7 @@ enum class StoryArcBuilderStep {
     /** Step 1: search Metron's arcs, or choose to make one of your own. */
     CHOOSE,
 
-    /** Step 2: the arc's fields (a Metron arc's are its own; only the colour is yours to pick), then save. */
+    /** Step 2: the arc's fields (a Metron arc's are its own; the colour and alias are yours to pick), then save. */
     DETAILS,
 }
 
@@ -46,13 +46,16 @@ data class StoryArcBuilderState(
     val imageUrl: String = "",
     val color: UserStoryArcColor? = null,
     val catalogId: StoryArcId? = null,
+
+    /** The user's own name for the arc, to sort and search by (FEAT-46); blank for none. */
+    val alias: String = "",
     val isSaving: Boolean = false,
     val message: UiMessage? = null,
 
     /** Saved: the builder can close. */
     val isDone: Boolean = false,
 ) {
-    val draft: UserStoryArcDraft get() = UserStoryArcDraft(name, description, imageUrl, color, catalogId)
+    val draft: UserStoryArcDraft get() = UserStoryArcDraft(name, description, imageUrl, color, catalogId, alias)
 
     /** Why it can't be saved yet, once something's been typed. */
     val problem: String? get() = draft.problem

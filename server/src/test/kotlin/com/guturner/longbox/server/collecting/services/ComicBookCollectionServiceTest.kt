@@ -14,16 +14,19 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockComicBookBarcodeRepository
 import com.guturner.longbox.server.MockComicBookCollectionStore
 import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.MockIssueDetailsRepository
+import com.guturner.longbox.server.MockUserStoryArcStore
 import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
 import com.guturner.longbox.server.sorting.persistence.ContainerStore
 import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
+import com.guturner.longbox.server.tagging.services.UserStoryArcService
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
@@ -604,5 +607,52 @@ class ComicBookCollectionServiceTest {
         assertEquals(listOf("From ComicVine.", "From Metron.", null), entries.map { it.comicBook?.summary })
         assertEquals(listOf(arc), entries[0].comicBook?.storyArcs)
         assertEquals(emptyList(), comicVine.lookedUp)
+    }
+
+    @Test
+    fun testTheListPutsItsComicsArcsOnTheUsersArcsList() = runTest {
+        // Given: ComicVine knows issue 42's arc, and the user took Metron's Absolute Power off their list (FEAT-46)
+        val comicVine = MockIssueDetailsRepository(IntegrationId.COMICVINE)
+        val metron = MockIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true)
+        val dcKo = StoryArcRef(StoryArcId(61292, IntegrationId.COMICVINE), "DC K.O.")
+        val absolutePower = StoryArcRef(StoryArcId(500), "Absolute Power")
+        comicVine.known[ComicBookId(42)] = IssueDetails(storyArcs = listOf(dcKo))
+        val arcStore = MockUserStoryArcStore()
+        arcStore.dismissed += userId to absolutePower.id
+        val service = ComicBookCollectionService(
+            store,
+            consumer,
+            events,
+            enrichComicBooks = EnrichComicBooksUseCase(listOf(metron), listOf(comicVine, metron)),
+            userStoryArcs = UserStoryArcService(arcStore),
+        )
+        val (first, _) = store.insertPending(userId, "761941385480", now, clientMutationId = null)
+        val (second, _) = store.insertPending(userId, "761941385497", now, clientMutationId = null)
+        store.rows[first] = store.rows.getValue(first).copy(comicBook = Fixtures.comicBook(42))
+        store.rows[second] = store.rows.getValue(second).copy(comicBook = Fixtures.comicBook(43).copy(storyArcs = listOf(absolutePower)))
+
+        // When
+        service.list(userId)
+        service.list(userId)
+
+        // Then: added once, under the catalog's name, and the one taken off stays off
+        assertEquals(listOf(UserStoryArcDraft("DC K.O.", catalogId = dcKo.id)), arcStore.list(userId).map { it.draft })
+        assertEquals(listOf(listOf(dcKo, absolutePower), listOf(dcKo, absolutePower)), arcStore.addedCatalogArcs.map { it.second })
+    }
+
+    @Test
+    fun testTheListStillAnswersWhenTheArcsListCantBeTopped() = runTest {
+        // Given
+        val arcStore = MockUserStoryArcStore().apply { failure = IllegalStateException("database down") }
+        val service = ComicBookCollectionService(store, consumer, events, userStoryArcs = UserStoryArcService(arcStore))
+        val (id, _) = store.insertPending(userId, "761941385480", now, clientMutationId = null)
+        val absolutePower = StoryArcRef(StoryArcId(500), "Absolute Power")
+        store.rows[id] = store.rows.getValue(id).copy(comicBook = Fixtures.comicBook(42).copy(storyArcs = listOf(absolutePower)))
+
+        // When
+        val entries = service.list(userId)
+
+        // Then
+        assertEquals(1, entries.size)
     }
 }
