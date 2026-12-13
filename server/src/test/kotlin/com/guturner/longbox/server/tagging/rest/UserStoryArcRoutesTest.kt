@@ -6,6 +6,7 @@ import com.guturner.longbox.contract.tagging.dtos.AttachUserStoryArcRequest
 import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcDto
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcListResponse
+import com.guturner.longbox.contract.tagging.dtos.UserStoryArcSortDto
 import com.guturner.longbox.server.MockUserStoryArcStore
 import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
@@ -25,6 +26,7 @@ import io.ktor.server.testing.testApplication
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** FEAT-33: the arcs list is the account's, the same on every device. */
@@ -170,5 +172,80 @@ class UserStoryArcRoutesTest {
 
         // Then
         assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun testASortChosenOnOneDeviceComesWithTheListOnAnother() = testApplication {
+        // Given
+        api()
+        val phone = signedIn()
+        val desktop = signedIn()
+        val byNameDescending = UserStoryArcSortDto("NAME", ascending = false)
+
+        // When
+        val before = desktop.get("$API_V1/story-arcs").body<UserStoryArcListResponse>()
+        val saved = phone.put("$API_V1/story-arcs/sort") { jsonBody(byNameDescending) }
+        val after = desktop.get("$API_V1/story-arcs").body<UserStoryArcListResponse>()
+
+        // Then: none until one's chosen, so a device uses its default
+        assertNull(before.sort)
+        assertEquals(HttpStatusCode.OK, saved.status)
+        assertEquals(byNameDescending, saved.body<UserStoryArcSortDto>())
+        assertEquals(byNameDescending, after.sort)
+    }
+
+    @Test
+    fun testEachAccountHasItsOwnSort() = testApplication {
+        // Given
+        api()
+        signedIn().put("$API_V1/story-arcs/sort") { jsonBody(UserStoryArcSortDto("NAME")) }
+
+        // When
+        val friends = signedIn(FRIEND_GOOGLE_TOKEN).get("$API_V1/story-arcs").body<UserStoryArcListResponse>()
+
+        // Then
+        assertNull(friends.sort)
+    }
+
+    @Test
+    fun testASortByAnUnknownFieldIsRefused() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When
+        val response = client.put("$API_V1/story-arcs/sort") { jsonBody(UserStoryArcSortDto("PUBLISHER")) }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("Arcs can be sorted by name or alias.", response.body<ApplicationErrorDto>().message)
+        assertNull(client.get("$API_V1/story-arcs").body<UserStoryArcListResponse>().sort)
+    }
+
+    @Test
+    fun testSavingASortRequiresSignIn() = testApplication {
+        // Given
+        api()
+
+        // When
+        val response = jsonClient().put("$API_V1/story-arcs/sort") { jsonBody(UserStoryArcSortDto("NAME")) }
+
+        // Then
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun testTheListFailsWhenTheSortCantBeRead() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+        client.create()
+        store.sortFailure = IllegalStateException("database down")
+
+        // When
+        val response = client.get("$API_V1/story-arcs")
+
+        // Then: an error, not the list without the user's order
+        assertEquals(HttpStatusCode.BadGateway, response.status)
     }
 }

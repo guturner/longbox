@@ -3,12 +3,15 @@ package com.guturner.longbox.contract.tagging.mappers
 import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcDto
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcRefDto
+import com.guturner.longbox.contract.tagging.dtos.UserStoryArcSortDto
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
+import com.guturner.longbox.domain.tagging.constants.UserStoryArcSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 
 object UserStoryArcMapper {
     fun asUserStoryArcDto(arc: UserStoryArc) = UserStoryArcDto(
@@ -54,6 +57,12 @@ object UserStoryArcMapper {
         val catalogId = request.catalogId?.let { StoryArcId.of(it, request.catalogSource) }
         return UserStoryArcDraft(request.name, request.description, request.imageUrl, color, catalogId, request.alias)
     }
+
+    fun asUserStoryArcSortDto(sort: UserStoryArcSort) = UserStoryArcSortDto(sort.field.name, sort.ascending)
+
+    /** Null when [UserStoryArcSortDto.field] names no field, as from a newer app version; the server refuses it, a device uses the default. */
+    fun asUserStoryArcSort(dto: UserStoryArcSortDto): UserStoryArcSort? =
+        UserStoryArcSortField.entries.firstOrNull { it.name == dto.field }?.let { UserStoryArcSort(it, dto.ascending) }
 
     /** A colour a newer app version added shows as no colour rather than failing. */
     private fun asColor(name: String?): UserStoryArcColor? = UserStoryArcColor.entries.firstOrNull { it.name == name }

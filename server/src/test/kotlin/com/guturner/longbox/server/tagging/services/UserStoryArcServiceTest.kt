@@ -1,12 +1,15 @@
 package com.guturner.longbox.server.tagging.services
 
 import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
+import com.guturner.longbox.contract.tagging.dtos.UserStoryArcSortDto
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
+import com.guturner.longbox.domain.tagging.constants.UserStoryArcSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.server.MockUserStoryArcStore
 import kotlinx.coroutines.test.runTest
 import java.util.UUID
@@ -240,5 +243,53 @@ class UserStoryArcServiceTest {
 
         // When / Then: only logged
         service.addCatalogArcs(owner, listOf(StoryArcRef(StoryArcId(7), "Zero Year")))
+    }
+
+    @Test
+    fun testTheSortIsTheAccountsOnceChosen() = runTest {
+        // Given
+        val byName = UserStoryArcSort(UserStoryArcSortField.NAME, ascending = false)
+
+        // When
+        val before = service.sort(owner)
+        val saved = service.saveSort(owner, UserStoryArcSortDto("NAME", ascending = false))
+
+        // Then: none until chosen; then the owner's, not anyone else's
+        assertEquals(Result.Success(null), before)
+        assertEquals(Result.Success(byName), saved)
+        assertEquals(Result.Success(byName), service.sort(owner))
+        assertEquals(Result.Success(null), service.sort(stranger))
+    }
+
+    @Test
+    fun testAChosenSortReplacesTheLastOne() = runTest {
+        // Given
+        service.saveSort(owner, UserStoryArcSortDto("NAME"))
+
+        // When
+        service.saveSort(owner, UserStoryArcSortDto("ALIAS", ascending = false))
+
+        // Then
+        assertEquals(Result.Success(UserStoryArcSort(UserStoryArcSortField.ALIAS, ascending = false)), service.sort(owner))
+    }
+
+    @Test
+    fun testASortByAnUnknownFieldIsRefused() = runTest {
+        // When
+        val result = service.saveSort(owner, UserStoryArcSortDto("PUBLISHER"))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Arcs can be sorted by name or alias.")), result)
+        assertTrue(store.sorts.isEmpty())
+    }
+
+    @Test
+    fun testSortStoreFailuresAreUnexpected() = runTest {
+        // Given
+        store.failure = IllegalStateException("database down")
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("database down")), service.sort(owner))
+        assertEquals(Result.Failure(ApplicationError.Unexpected("database down")), service.saveSort(owner, UserStoryArcSortDto("NAME")))
     }
 }

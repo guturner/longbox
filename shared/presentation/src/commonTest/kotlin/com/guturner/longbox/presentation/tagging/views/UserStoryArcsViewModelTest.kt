@@ -7,7 +7,9 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
+import com.guturner.longbox.domain.tagging.constants.UserStoryArcSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.MockUserStoryArcRepository
@@ -90,6 +92,45 @@ class UserStoryArcsViewModelTest {
         // Then
         assertEquals(listOf(filedFirst, knightfall), viewModel.state.value.rows.map { it.arc })
         assertEquals(listOf(filedFirst, knightfall), viewModel.state.value.choicesFor(listOf(e1)).map { it.arc })
+    }
+
+    @Test
+    fun testTheListFollowsTheChosenSort() {
+        // Given: the reading order's alias files it first by alias
+        val filedFirst = readingOrder.copy(alias = "1.1 - Reading order")
+        arcs.arcs.value = listOf(knightfall, filedFirst)
+
+        val byName = UserStoryArcSort(UserStoryArcSortField.NAME)
+
+        // When
+        viewModel.sortBy(byName)
+
+        // Then: by its own name it comes after Knightfall, and the order is saved for every device
+        assertEquals(listOf(knightfall, filedFirst), viewModel.state.value.rows.map { it.arc })
+        assertEquals(byName, viewModel.state.value.sort)
+        assertEquals(byName, arcs.sort.value)
+    }
+
+    @Test
+    fun testASortChosenOnAnotherDeviceShows() {
+        // When
+        arcs.sort.value = UserStoryArcSort(UserStoryArcSortField.ALIAS, ascending = false)
+
+        // Then
+        assertEquals(listOf(readingOrder, knightfall), viewModel.state.value.rows.map { it.arc })
+    }
+
+    @Test
+    fun testASortThatCantBeSavedSaysWhy() {
+        // Given
+        arcs.error = ApplicationError.Offline
+
+        // When
+        viewModel.sortBy(UserStoryArcSort(UserStoryArcSortField.NAME, ascending = false))
+
+        // Then
+        assertEquals(UiMessage("Can't reach the server. Is Tailscale connected?"), viewModel.state.value.message)
+        assertEquals(UserStoryArcSort.DEFAULT, viewModel.state.value.sort)
     }
 
     @Test

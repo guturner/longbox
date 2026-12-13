@@ -11,6 +11,7 @@ import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
@@ -46,18 +47,20 @@ class UserStoryArcsViewModel(
 
     val state: StateFlow<UserStoryArcsState> = combine(
         userStoryArcRepository.observeArcs(),
+        userStoryArcRepository.observeSort(),
         comicBookCollectionRepository.observeComicBookCollectionEntries(),
         transient,
-    ) { arcs, entries, t ->
+    ) { arcs, sort, entries, t ->
         UserStoryArcsState(
-            // The repository keeps the list by catalog name; the page shows it by what the user calls each arc (FIX-98).
-            rows = arcs.sortedWith(UserStoryArc.DISPLAY_ORDER).map { arc ->
+            // The repository keeps the list by catalog name; it shows in the order the user chose (FIX-98).
+            rows = arcs.sortedWith(sort.comparator).map { arc ->
                 val inArc = ComicBookCollectionQueryFilter(storyArcs = setOf(StoryArcKey.of(arc)))
                 UserStoryArcRow(arc, entries.count(inArc::matches))
             },
             isLoading = t.isLoading,
             message = t.message,
             busyArcIds = t.busyArcIds,
+            sort = sort,
             attachedArcIds = entries.filter { it.userStoryArcs.isNotEmpty() }.associate { entry -> entry.id to entry.userStoryArcs.map { it.id }.toSet() },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserStoryArcsState(isLoading = true))
@@ -108,6 +111,14 @@ class UserStoryArcsViewModel(
 
                 is Result.Failure -> transient.update { it.copy(message = result.error.toUiMessage()) }
             }
+        }
+    }
+
+    /** Orders the list [sort]'s way on every device (FIX-98). It shows at once, and goes back if it can't be saved. */
+    fun sortBy(sort: UserStoryArcSort) {
+        viewModelScope.launch {
+            val result = userStoryArcRepository.saveSort(sort)
+            (result as? Result.Failure)?.let { failure -> transient.update { it.copy(message = failure.error.toUiMessage()) } }
         }
     }
 

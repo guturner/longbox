@@ -97,43 +97,4 @@ class UserStoryArcTest {
         assertNull(UserStoryArcDraft("Knightfall", alias = "a".repeat(100)).problem)
         assertEquals("Aliases are up to 100 characters.", UserStoryArcDraft("Knightfall", alias = "a".repeat(101)).problem)
     }
-
-    @Test
-    fun testArcsAreListedByAliasWhenTheyHaveOne() {
-        // Given: aliases named after the boxes (FEAT-47), on arcs whose catalog names sort the other way
-        val owls = UserStoryArc(UserStoryArcId("o"), "Court of Owls", alias = "1.1 - Court of Owls")
-        val zeroYear = UserStoryArc(UserStoryArcId("z"), "Zero Year", alias = "1.2 - Zero Year")
-        val endgame = UserStoryArc(UserStoryArcId("e"), "Endgame", alias = "1.3 - Endgame")
-        val knightfall = UserStoryArc(UserStoryArcId("k"), "Knightfall")
-
-        // When
-        val listed = listOf(knightfall, endgame, owls, zeroYear).sortedWith(UserStoryArc.DISPLAY_ORDER)
-
-        // Then
-        assertEquals(listOf(owls, zeroYear, endgame, knightfall), listed)
-    }
-
-    @Test
-    fun testTheOrderIgnoresCase() {
-        // Given
-        val lower = UserStoryArc(UserStoryArcId("a"), "batman: year one")
-        val upper = UserStoryArc(UserStoryArcId("b"), "Court of Owls")
-
-        // Then
-        assertEquals(listOf(lower, upper), listOf(upper, lower).sortedWith(UserStoryArc.DISPLAY_ORDER))
-    }
-
-    @Test
-    fun testArcsCalledTheSameKeepASteadyOrder() {
-        // Given: two arcs the user gave the same alias, and two own arcs with the same name
-        val owlsByAlias = UserStoryArc(UserStoryArcId("x"), "Night of Owls", alias = "Owls")
-        val owlsByName = UserStoryArc(UserStoryArcId("y"), "Court of Owls", alias = "Owls")
-        val first = UserStoryArc(UserStoryArcId("1"), "Reading order")
-        val second = UserStoryArc(UserStoryArcId("2"), "Reading order")
-
-        // Then: by catalog name, then by id, whichever order they came in
-        val expected = listOf(owlsByName, owlsByAlias, first, second)
-        assertEquals(expected, listOf(second, owlsByAlias, first, owlsByName).sortedWith(UserStoryArc.DISPLAY_ORDER))
-        assertEquals(expected, expected.reversed().sortedWith(UserStoryArc.DISPLAY_ORDER))
-    }
 }

@@ -30,6 +30,7 @@ import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -211,6 +212,8 @@ class MockUserStoryArcRepository(initial: List<UserStoryArc> = emptyList()) : Us
         detached += id to entryId
         return if (entryId in failingDetaches) Result.Failure(ApplicationError.Offline) else Result.Success(Unit)
     }
+    override fun observeSort(): Flow<UserStoryArcSort> = error("not used")
+    override suspend fun saveSort(sort: UserStoryArcSort): Result<Unit> = error("not used")
 }
 
 /** One provider of summaries and arcs: [known] is its cache, [lookups] what asking it finds (FEAT-45). */

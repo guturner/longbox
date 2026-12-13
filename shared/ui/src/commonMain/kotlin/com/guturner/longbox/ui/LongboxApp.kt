@@ -491,7 +491,8 @@ private fun HelpScreen(
                 HelpSection(
                     "Story arcs",
                     "On Show All Comics, Menu → Story Arcs lists your arcs, the same on every device. Tap + to add a story arc or event " +
-                        "from the catalog, or make your own with a name, description, image and colour. Tap an arc to see its comics.\n\n" +
+                        "from the catalog, or make your own with a name, description, image and colour. Tap an arc to see its comics. " +
+                        "The sort button orders the list by name or alias, A to Z or Z to A, the same on every device.\n\n" +
                         "To add comics to an arc by hand, open Story Arcs on a comic's page and tap the pencil, or long-press comics to select " +
                         "them and tap Tag. + New arc there opens Story Arcs to add, change or delete arcs; come back and the list is " +
                         "still open with your changes. Arcs show on the covers by colour and name; up to 3, then \"+N more\".",

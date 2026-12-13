@@ -5,6 +5,7 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -31,4 +32,10 @@ interface UserStoryArcRepository {
         id: UserStoryArcId,
         entryId: ComicBookCollectionEntryId,
     ): Result<Unit>
+
+    /** How the account's list is ordered (FIX-98); [UserStoryArcSort.DEFAULT] until it's been set. Comes with [refreshArcs]. */
+    fun observeSort(): Flow<UserStoryArcSort>
+
+    /** Saves the order for every device. Shows straight away; put back as it was if the server can't save it. */
+    suspend fun saveSort(sort: UserStoryArcSort): Result<Unit>
 }

@@ -38,6 +38,7 @@ import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
 import com.guturner.longbox.server.collecting.persistence.BarcodeLink
@@ -792,6 +793,25 @@ class MockUserStoryArcStore : UserStoryArcStore {
 
     override suspend fun catalogArcsOutside(source: IntegrationId): List<SavedCatalogArc> =
         arcs.mapNotNull { (arcId, owned) -> owned.second.catalogId?.takeIf { it.source != source }?.let { SavedCatalogArc(arcId, owned.second.name, it) } }
+
+    /** The order each user chose for their list (FIX-98). */
+    val sorts = mutableMapOf<UUID, UserStoryArcSort>()
+
+    /** Reading the sort fails, while the list still reads. */
+    var sortFailure: RuntimeException? = null
+
+    override suspend fun sort(userId: UUID): UserStoryArcSort? {
+        (failure ?: sortFailure)?.let { throw it }
+        return sorts[userId]
+    }
+
+    override suspend fun saveSort(
+        userId: UUID,
+        sort: UserStoryArcSort,
+    ) {
+        failure?.let { throw it }
+        sorts[userId] = sort
+    }
 
     override suspend fun relink(
         arcId: UUID,

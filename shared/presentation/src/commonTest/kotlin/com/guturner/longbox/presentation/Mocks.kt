@@ -42,6 +42,7 @@ import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -510,6 +511,14 @@ class MockUserStoryArcRepository : UserStoryArcRepository {
     /** Holds attaching in flight. */
     var attachGate: CompletableDeferred<Unit>? = null
 
+    val sort = MutableStateFlow(UserStoryArcSort.DEFAULT)
+
+    override fun observeSort(): Flow<UserStoryArcSort> = sort
+    override suspend fun saveSort(sort: UserStoryArcSort): Result<Unit> {
+        error?.let { return Result.Failure(it) }
+        this.sort.value = sort
+        return Result.Success(Unit)
+    }
     override fun observeArcs(): Flow<List<UserStoryArc>> = arcs
     override suspend fun refreshArcs(): Result<Unit> {
         refreshCount++
