@@ -146,6 +146,49 @@ internal fun ComicBookCollectionMenu(
     }
 }
 
+/** The library's floating buttons, 10% under Material's 96dp large FAB so they cover less of the grid (FIX-96). */
+internal val CollectionFabSize = 86.dp
+
+/** The icons shrink with their buttons, from 48dp (FIX-96). */
+internal val CollectionFabIconSize = 43.dp
+
+/**
+ * The library's floating buttons, stacked on the right: a new divider in front of the page showing, in the
+ * rainbow's Digital Blue (FEAT-47), above Scan (FIX-96), so the thumb rests on Scan. A null callback leaves
+ * its button out.
+ */
+@Composable
+internal fun ComicBookCollectionFabs(
+    onAddDivider: (() -> Unit)?,
+    onScan: (() -> Unit)?,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
+        if (onAddDivider != null) {
+            LargeFloatingActionButton(
+                onClick = onAddDivider,
+                modifier = Modifier.size(CollectionFabSize),
+                containerColor = LongboxRainbow[DIGITAL_BLUE],
+                contentColor = Color.White,
+            ) {
+                Icon(
+                    painterResource(Res.drawable.ic_comic_book_divider),
+                    contentDescription = "Add divider",
+                    modifier = Modifier.size(CollectionFabIconSize),
+                )
+            }
+        }
+        // The barcode, large, in the same purple button that said "Scan" (FEAT-35).
+        if (onScan != null) {
+            LargeFloatingActionButton(onClick = onScan, modifier = Modifier.size(CollectionFabSize)) {
+                Icon(BarcodeIcon, contentDescription = "Scan", modifier = Modifier.size(CollectionFabIconSize))
+            }
+        }
+    }
+}
+
 private enum class FacetKind(val label: String) {
     SERIES("Title"),
     WRITER("Writer"),
@@ -320,24 +363,10 @@ internal fun ComicBookCollectionScreen(
                     )
                 }
 
-                // A new divider in front of the page showing, to the left of Scan, in the rainbow's Digital Blue (FEAT-47).
-                dividerBox != null || onScan != null -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (dividerBox != null) {
-                        LargeFloatingActionButton(
-                            onClick = { dividerDialog = DividerDialog.Add(if (state.boxItems.isEmpty()) 0 else boxPosition) },
-                            containerColor = LongboxRainbow[DIGITAL_BLUE],
-                            contentColor = Color.White,
-                        ) {
-                            Icon(painterResource(Res.drawable.ic_comic_book_divider), contentDescription = "Add divider", modifier = Modifier.size(48.dp))
-                        }
-                    }
-                    // The barcode, large, in the same purple button that said "Scan" (FEAT-35).
-                    if (onScan != null) {
-                        LargeFloatingActionButton(onClick = onScan) {
-                            Icon(BarcodeIcon, contentDescription = "Scan", modifier = Modifier.size(48.dp))
-                        }
-                    }
-                }
+                dividerBox != null || onScan != null -> ComicBookCollectionFabs(
+                    onAddDivider = dividerBox?.let { { dividerDialog = DividerDialog.Add(if (state.boxItems.isEmpty()) 0 else boxPosition) } },
+                    onScan = onScan,
+                )
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
