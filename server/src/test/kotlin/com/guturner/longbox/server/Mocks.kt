@@ -18,6 +18,7 @@ import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.PublisherId
@@ -39,6 +40,7 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
+import com.guturner.longbox.server.collecting.persistence.BarcodeLink
 import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
 import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
 import com.guturner.longbox.server.collecting.persistence.QueuedScan
@@ -82,6 +84,7 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         val entryId: UUID,
         val issueId: Long,
         val ownedCoverName: String?,
+        val linkedByHand: Boolean = false,
     )
     data class NotFound(
         val entryId: UUID,
@@ -111,6 +114,10 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
     var failingPolls = 0
     val resolved = mutableListOf<Resolved>()
     val notFound = mutableListOf<NotFound>()
+
+    /** Barcode links by (user, code), as the account made them by hand (FIX-93). */
+    val barcodeLinks = mutableMapOf<Pair<UUID, String>, BarcodeLink>()
+
     val rescheduled = mutableListOf<Rescheduled>()
 
     /** Force an entry into LOOKUP_FAILED state so rescan behaviour can be tested. */
@@ -182,8 +189,55 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         entryId: UUID,
         issueId: Long,
         ownedCoverName: String?,
+        linkedByHand: Boolean,
     ) {
-        resolved += Resolved(entryId, issueId, ownedCoverName)
+        resolved += Resolved(entryId, issueId, ownedCoverName, linkedByHand)
+    }
+
+    override suspend fun barcodeLink(
+        userId: UUID,
+        code: String,
+    ): BarcodeLink? = barcodeLinks[userId to code]
+
+    /** Links the entry's code and files the user's unmatched or hand-linked copies with it, as the real store does. */
+    override suspend fun linkByHand(
+        userId: UUID,
+        entryId: UUID,
+        issueId: Long,
+        ownedCoverName: String?,
+    ): List<UUID>? {
+        if (owners[entryId] != userId) return null
+        val code = rows.getValue(entryId).scannedBarcode
+        barcodeLinks[userId to code] = BarcodeLink(issueId, ownedCoverName)
+        val filed = rows.filter { (id, row) -> owners[id] == userId && row.scannedBarcode == code && (row.comicBook == null || row.isLinkedByHand) }.keys
+        filed.forEach { id ->
+            resolved += Resolved(id, issueId, ownedCoverName, linkedByHand = true)
+            rows[id] = rows.getValue(id).copy(
+                state = ComicBookCollectionEntryLifecycleState.IN_STACK,
+                ownedCoverName = ownedCoverName,
+                isLinkedByHand = true,
+            )
+        }
+        return filed.toList()
+    }
+
+    override suspend fun unlinkByHand(
+        userId: UUID,
+        entryId: UUID,
+    ): List<UUID>? {
+        if (owners[entryId] != userId) return null
+        val code = rows.getValue(entryId).scannedBarcode
+        barcodeLinks.remove(userId to code)
+        val requeued = rows.filter { (id, row) -> owners[id] == userId && row.scannedBarcode == code && row.isLinkedByHand }.keys
+        requeued.forEach { id ->
+            rows[id] = rows.getValue(id).copy(
+                state = ComicBookCollectionEntryLifecycleState.PENDING,
+                comicBook = null,
+                ownedCoverName = null,
+                isLinkedByHand = false,
+            )
+        }
+        return requeued.toList()
     }
     override suspend fun markNotFound(
         entryId: UUID,
@@ -628,6 +682,18 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
         return error?.let { Result.Failure(it) } ?: Result.Success(
             series.filter { it.displayName.contains(query, ignoreCase = true) && (publisherId == null || it.publisher.id == publisherId) },
         )
+    }
+
+    /** Issues to link a scan to by hand, by (series, number) (FIX-93). */
+    val issues = mutableMapOf<Pair<ComicBookSeriesId, String>, List<ComicBook>>()
+    val issueQueries = mutableListOf<Pair<ComicBookSeriesId, String>>()
+
+    override suspend fun searchIssues(
+        seriesId: ComicBookSeriesId,
+        issueNumber: String,
+    ): Result<List<ComicBook>> {
+        issueQueries += seriesId to issueNumber
+        return error?.let { Result.Failure(it) } ?: Result.Success(issues[seriesId to issueNumber].orEmpty())
     }
 
     override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> {

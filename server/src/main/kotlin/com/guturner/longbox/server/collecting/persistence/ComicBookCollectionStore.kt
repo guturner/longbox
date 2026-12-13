@@ -22,9 +22,17 @@ import java.util.UUID
 
 data class QueuedScan(
     val entryId: UUID,
+    /** Whose scan it is, so the account's own barcode links are used first (FIX-93). */
+    val userId: UUID,
     val code: String,
     val attempts: Int,
     val state: ComicBookCollectionEntryLifecycleState,
+)
+
+/** An account's own link from a barcode to a catalog issue (FIX-93). */
+data class BarcodeLink(
+    val issueId: Long,
+    val ownedCoverName: String?,
 )
 
 interface ComicBookCollectionStore {
@@ -64,7 +72,36 @@ interface ComicBookCollectionStore {
         entryId: UUID,
         issueId: Long,
         ownedCoverName: String?,
+        linkedByHand: Boolean = false,
     )
+
+    /** The account's own link for [code], if it made one (FIX-93). */
+    suspend fun barcodeLink(
+        userId: UUID,
+        code: String,
+    ): BarcodeLink?
+
+    /**
+     * Links the barcode of [entryId] to [issueId] for its owner, and files that entry and every other copy of theirs
+     * with the barcode that the catalog hasn't matched, or that was linked by hand before (FIX-93). Their barcodes
+     * stay as scanned. Returns the copies filed, or null when [entryId] isn't the user's.
+     */
+    suspend fun linkByHand(
+        userId: UUID,
+        entryId: UUID,
+        issueId: Long,
+        ownedCoverName: String?,
+    ): List<UUID>?
+
+    /**
+     * Removes the link for [entryId]'s barcode: the copies filed by it go back to being looked up in the catalog,
+     * which may have been fixed meanwhile (FIX-93). Returns those copies, or null when [entryId] isn't the user's.
+     */
+    suspend fun unlinkByHand(
+        userId: UUID,
+        entryId: UUID,
+    ): List<UUID>?
+
     suspend fun markNotFound(
         entryId: UUID,
         retryAt: Instant,
@@ -89,7 +126,7 @@ class JdbcCollectionStore(
         val arcs = attachedStoryArcs(userId)
         prepare(
             """
-            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count,
+            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
                    e.container_id, c.name as container_name, i.payload::text as payload
             from collection_entry e
             left join catalog_issue i on i.id = e.issue_id
@@ -138,7 +175,7 @@ class JdbcCollectionStore(
     ): ComicBookCollectionEntry? = db.transaction {
         prepare(
             """
-            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count,
+            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
                    e.container_id, c.name as container_name, i.payload::text as payload
             from collection_entry e
             left join catalog_issue i on i.id = e.issue_id
@@ -238,7 +275,7 @@ class JdbcCollectionStore(
     ): QueuedScan? = db.transaction {
         prepare(
             """
-            select id, scanned_code, attempts, status from collection_entry
+            select id, user_id, scanned_code, attempts, status from collection_entry
             where next_attempt_at <= ?
               and (status = 'PENDING' or (status = 'LOOKUP_FAILED' and attempts < ?))
             order by next_attempt_at
@@ -250,6 +287,7 @@ class JdbcCollectionStore(
         ).querySingle { rs ->
             QueuedScan(
                 entryId = rs.getObject("id", UUID::class.java),
+                userId = rs.getObject("user_id", UUID::class.java),
                 code = rs.getString("scanned_code"),
                 attempts = rs.getInt("attempts"),
                 state = ComicBookCollectionEntryLifecycleState.valueOf(rs.getString("status")),
@@ -264,24 +302,89 @@ class JdbcCollectionStore(
         entryId: UUID,
         issueId: Long,
         ownedCoverName: String?,
+        linkedByHand: Boolean,
     ) = db.transaction {
         // Filed by where it already sits: scanning straight into a box assigns the box before the lookup.
         prepare(
             """
             update collection_entry e
-            set status = case
-                    when exists (select 1 from container c where c.id = e.container_id and c.kind <> 'STACK') then 'IN_BOX'
-                    else 'IN_STACK'
-                end,
-                issue_id = ?, owned_cover_name = ?, attempts = attempts + 1
+            set status = $FILED_STATUS,
+                issue_id = ?, owned_cover_name = ?, linked_by_hand = ?, attempts = attempts + 1
             where e.id = ?
             """.trimIndent(),
             issueId,
             ownedCoverName,
+            linkedByHand,
             entryId,
         ).update()
         Unit
     }
+
+    override suspend fun barcodeLink(
+        userId: UUID,
+        code: String,
+    ): BarcodeLink? = db.transaction {
+        prepare("select issue_id, owned_cover_name from barcode_link where user_id = ? and code = ?", userId, code)
+            .querySingle { rs -> BarcodeLink(rs.getLong("issue_id"), rs.getString("owned_cover_name")) }
+    }
+
+    override suspend fun linkByHand(
+        userId: UUID,
+        entryId: UUID,
+        issueId: Long,
+        ownedCoverName: String?,
+    ): List<UUID>? = db.transaction {
+        val code = scannedCode(userId, entryId) ?: return@transaction null
+        prepare(
+            """
+            insert into barcode_link (user_id, code, issue_id, owned_cover_name) values (?, ?, ?, ?)
+            on conflict (user_id, code) do update
+                set issue_id = excluded.issue_id, owned_cover_name = excluded.owned_cover_name, created_at = now()
+            """.trimIndent(),
+            userId,
+            code,
+            issueId,
+            ownedCoverName,
+        ).update()
+        // Copies the catalog matched itself are left alone: only unmatched ones, and earlier links, follow this one.
+        prepare(
+            """
+            update collection_entry e
+            set status = $FILED_STATUS, issue_id = ?, owned_cover_name = ?, linked_by_hand = true
+            where e.user_id = ? and e.scanned_code = ? and (e.issue_id is null or e.linked_by_hand)
+            returning e.id
+            """.trimIndent(),
+            issueId,
+            ownedCoverName,
+            userId,
+            code,
+        ).queryList { it.getObject("id", UUID::class.java) }
+    }
+
+    override suspend fun unlinkByHand(
+        userId: UUID,
+        entryId: UUID,
+    ): List<UUID>? = db.transaction {
+        val code = scannedCode(userId, entryId) ?: return@transaction null
+        prepare("delete from barcode_link where user_id = ? and code = ?", userId, code).update()
+        prepare(
+            """
+            update collection_entry
+            set status = 'PENDING', issue_id = null, owned_cover_name = null, linked_by_hand = false,
+                attempts = 0, next_attempt_at = now()
+            where user_id = ? and scanned_code = ? and linked_by_hand
+            returning id
+            """.trimIndent(),
+            userId,
+            code,
+        ).queryList { it.getObject("id", UUID::class.java) }
+    }
+
+    private fun Connection.scannedCode(
+        userId: UUID,
+        entryId: UUID,
+    ): String? = prepare("select scanned_code from collection_entry where id = ? and user_id = ?", entryId, userId)
+        .querySingle { it.getString("scanned_code") }
 
     override suspend fun markNotFound(
         entryId: UUID,
@@ -309,3 +412,7 @@ class JdbcCollectionStore(
         Unit
     }
 }
+
+/** A copy filed once its comic is known: in its box if it's in one, else on a stack. */
+private const val FILED_STATUS =
+    "case when exists (select 1 from container c where c.id = e.container_id and c.kind <> 'STACK') then 'IN_BOX' else 'IN_STACK' end"

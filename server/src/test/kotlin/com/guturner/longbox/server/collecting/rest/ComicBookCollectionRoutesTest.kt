@@ -3,6 +3,7 @@ package com.guturner.longbox.server.collecting.rest
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookDto
+import com.guturner.longbox.contract.collecting.dtos.LinkEntryRequest
 import com.guturner.longbox.contract.collecting.dtos.ReleasesResponse
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
@@ -10,6 +11,7 @@ import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
 import com.guturner.longbox.contract.scanning.dtos.ScanRequest
 import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
 import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
+import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
@@ -43,6 +45,7 @@ import io.ktor.client.call.body
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -50,6 +53,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -62,7 +66,7 @@ class ComicBookCollectionRoutesTest {
     private val catalog = MockComicBookCatalogRepository()
     private val events = RecordingEventPublisher()
     private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(MockComicBookBarcodeRepository()), events)
-    private val collection = ComicBookCollectionService(store, consumer, events)
+    private val collection = ComicBookCollectionService(store, consumer, events, catalog = catalog)
     private val comicVine = MockIssueDetailsRepository(IntegrationId.COMICVINE)
     private val metron = MockIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true)
     private val enrich = EnrichComicBooksUseCase(listOf(comicVine, metron), listOf(comicVine, metron))
@@ -185,6 +189,67 @@ class ComicBookCollectionRoutesTest {
         // Then
         assertEquals(HttpStatusCode.NoContent, first.status)
         assertEquals(HttpStatusCode.NotFound, second.status)
+    }
+
+    /** Scans a comic and has the catalog fail to match it, as a typo in Metron's barcode would (FIX-93). */
+    private suspend fun HttpClient.failedScan(): ComicBookCollectionEntryDto {
+        val entry = scan().body<ComicBookCollectionEntryDto>()
+        val id = UUID.fromString(entry.id)
+        store.rows[id] = store.rows.getValue(id).copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED)
+        return entry
+    }
+
+    @Test
+    fun testLinkAFailedScanByHand() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+        catalog.comicBooks += Fixtures.comicBook(42)
+        val entry = client.failedScan()
+
+        // When
+        val response = client.put("$API_V1/collection/${entry.id}/link") { jsonBody(LinkEntryRequest(comicId = 42)) }
+
+        // Then: marked as linked by hand, with the barcode as scanned
+        assertEquals(HttpStatusCode.OK, response.status)
+        val linked = response.body<ComicBookCollectionEntryDto>()
+        assertTrue(linked.linkedByHand)
+        assertEquals(entry.scannedBarcode, linked.scannedBarcode)
+    }
+
+    @Test
+    fun testUnlinkAScanLinkedByHand() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+        catalog.comicBooks += Fixtures.comicBook(42)
+        val entry = client.failedScan()
+        client.put("$API_V1/collection/${entry.id}/link") { jsonBody(LinkEntryRequest(comicId = 42)) }
+
+        // When
+        val response = client.delete("$API_V1/collection/${entry.id}/link")
+
+        // Then
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertFalse(response.body<ComicBookCollectionEntryDto>().linkedByHand)
+    }
+
+    @Test
+    fun testCannotLinkAnotherUsersComic() = testApplication {
+        // Given
+        api()
+        catalog.comicBooks += Fixtures.comicBook(42)
+        val friendsEntry = signedIn(FRIEND_GOOGLE_TOKEN).failedScan()
+        val owner = signedIn()
+
+        // When
+        val linked = owner.put("$API_V1/collection/${friendsEntry.id}/link") { jsonBody(LinkEntryRequest(comicId = 42)) }
+        val unlinked = owner.delete("$API_V1/collection/${friendsEntry.id}/link")
+
+        // Then
+        assertEquals(HttpStatusCode.NotFound, linked.status)
+        assertEquals(HttpStatusCode.NotFound, unlinked.status)
+        assertTrue(store.barcodeLinks.isEmpty())
     }
 
     @Test

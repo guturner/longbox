@@ -63,6 +63,14 @@ class ScanComicBookConsumer(
             return
         }
 
+        // A barcode the account linked by hand is filed that way, ahead of the catalog that couldn't match it (FIX-93).
+        store.barcodeLink(scan.userId, barcode.fullBarcode)?.let { link ->
+            store.markResolved(scan.entryId, link.issueId, link.ownedCoverName, linkedByHand = true)
+            events.publish(ComicBookCollectionEntryEvent.LookupSucceeded(scan.entryId, now(), link.issueId, link.ownedCoverName))
+            containerContents?.entryChanged(scan.entryId)
+            return
+        }
+
         when (val result = resolveBarcodeUseCase(barcode)) {
             is Result.Success -> {
                 val resolved = result.value

@@ -108,6 +108,7 @@ fun Application.module(config: AppConfig) {
         containerContents = ContainerContentsListeners(listOf(autoNamer, DividerFitter(containerStore))),
         enrichComicBooks = integrations.enrichComicBooks,
         userStoryArcs = storyArcService,
+        catalog = catalog,
     )
     val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list, arcAliases = arcAliases)
     val pullListService = PullListService(JdbcPullListStore(db))

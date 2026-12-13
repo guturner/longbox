@@ -64,6 +64,12 @@ class MetronClient(
         maxPages = 5,
     )
 
+    /** The issues of series [seriesId] numbered [number], matched ignoring case: usually one (FIX-93). */
+    suspend fun issuesInSeries(
+        seriesId: Long,
+        number: String,
+    ): Result<List<MetronIssueListItem>> = getList("issue/", mapOf("series_id" to seriesId.toString(), "number" to number), maxPages = 1)
+
     /** Publishers whose name contains [name]; the first page is plenty for a type-ahead. */
     suspend fun publishers(name: String): Result<List<MetronGeneric>> = getList("publisher/", mapOf("name" to name), maxPages = 1)
 

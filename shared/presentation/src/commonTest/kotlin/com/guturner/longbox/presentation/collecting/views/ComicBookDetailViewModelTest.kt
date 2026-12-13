@@ -14,6 +14,7 @@ import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.PullListTracking
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.MockComicBookCatalogRepository
+import com.guturner.longbox.presentation.MockComicBookCollectionLinkRepository
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.MockPullListRepository
 import com.guturner.longbox.presentation.common.Loadable
@@ -347,5 +348,59 @@ class ComicBookDetailViewModelTest {
 
         // Then
         assertEquals(emptyMap(), vm.storyArcs.value)
+    }
+
+    @Test
+    fun testUnlinkSendsTheCopyBackToTheCatalog() = runTest {
+        // Given: a copy linked to this comic by hand (FIX-93)
+        val links = MockComicBookCollectionLinkRepository()
+        val copy = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e1"), comicBook = dcComicBook).copy(isLinkedByHand = true)
+        val vm = ComicBookDetailViewModel(
+            comicBookId = dcComicBook.id,
+            lookupComicBookInCatalogUseCase = LookupComicBookInCatalogUseCase(catalogRepository),
+            comicBookCollectionRepository = comicBookCollectionRepository,
+            linkRepository = links,
+        )
+
+        // When
+        vm.unlink(copy)
+
+        // Then
+        assertEquals(listOf(copy.id), links.unlinked)
+        assertEquals(null, vm.message.value)
+    }
+
+    @Test
+    fun testAFailedUnlinkIsShownUntilSeen() = runTest {
+        // Given
+        val links = MockComicBookCollectionLinkRepository().apply { error = ApplicationError.Offline }
+        val copy = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e1"), comicBook = dcComicBook).copy(isLinkedByHand = true)
+        val vm = ComicBookDetailViewModel(
+            comicBookId = dcComicBook.id,
+            lookupComicBookInCatalogUseCase = LookupComicBookInCatalogUseCase(catalogRepository),
+            comicBookCollectionRepository = comicBookCollectionRepository,
+            linkRepository = links,
+        )
+
+        // When
+        vm.unlink(copy)
+        val shown = vm.message.value
+        vm.messageShown()
+
+        // Then
+        assertEquals(ApplicationError.Offline.toUiMessage(), shown)
+        assertEquals(null, vm.message.value)
+    }
+
+    @Test
+    fun testWithoutLinksUnlinkDoesNothing() = runTest {
+        // Given
+        val vm = viewModel()
+
+        // When
+        vm.unlink(Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e1"), comicBook = dcComicBook))
+
+        // Then
+        assertEquals(null, vm.message.value)
     }
 }

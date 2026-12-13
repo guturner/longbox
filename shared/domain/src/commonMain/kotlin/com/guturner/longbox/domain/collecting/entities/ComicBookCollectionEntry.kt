@@ -25,4 +25,12 @@ data class ComicBookCollectionEntry(
     val containerName: String? = null,
     /** Arcs from the user's list attached to this copy by hand, by name (FEAT-33). */
     val userStoryArcs: List<UserStoryArcRef> = emptyList(),
-)
+    /**
+     * The catalog didn't recognise [scannedBarcode], so its comic was chosen by hand (FIX-93): the catalog's data
+     * for this issue has a problem, usually a mistyped or missing barcode. [scannedBarcode] stays what was scanned.
+     */
+    val isLinkedByHand: Boolean = false,
+) {
+    /** The catalog's own barcode for the comic, when it differs from the one scanned (FIX-93). */
+    val catalogBarcode: String? get() = comicBook?.upc?.takeIf { it != scannedBarcode }
+}

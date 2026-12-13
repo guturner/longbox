@@ -12,6 +12,7 @@ import com.guturner.longbox.server.MockComicBookCollectionStore
 import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
+import com.guturner.longbox.server.collecting.persistence.BarcodeLink
 import com.guturner.longbox.server.collecting.persistence.QueuedScan
 import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
 import kotlinx.coroutines.test.TestScope
@@ -29,6 +30,7 @@ class ScanComicBookConsumerTest {
 
     private val fixedNow = Instant.parse("2026-12-04T12:00:00Z")
     private val entryId = UUID.randomUUID()
+    private val owner = UUID.randomUUID()
 
     private val store = MockComicBookCollectionStore()
     private val lookup = MockComicBookBarcodeRepository()
@@ -39,7 +41,7 @@ class ScanComicBookConsumerTest {
         code: String = "75960609558200111",
         attempts: Int = 0,
         id: UUID = entryId,
-    ) = QueuedScan(id, code, attempts = attempts, state = ComicBookCollectionEntryLifecycleState.PENDING)
+    ) = QueuedScan(id, owner, code, attempts = attempts, state = ComicBookCollectionEntryLifecycleState.PENDING)
 
     /** Starts the real polling loop in the test's background scope and runs it until it idles. */
     private fun TestScope.startConsumer() {
@@ -63,6 +65,35 @@ class ScanComicBookConsumerTest {
         assertEquals(42L, event.comicId)
         assertEquals(null, event.ownedCoverName)
         assertEquals(fixedNow, event.occurredAt)
+    }
+
+    @Test
+    fun testBarcodeLinkedByHandIsFiledWithoutAskingTheCatalog() = runTest {
+        // Given: the account linked this barcode by hand after Metron couldn't match it (FIX-93)
+        store.barcodeLinks[owner to "75960609558200111"] = BarcodeLink(42, "Cover B")
+
+        // When
+        consumer.process(pendingScan())
+
+        // Then
+        assertEquals(emptyList(), lookup.requested)
+        assertEquals(listOf(MockComicBookCollectionStore.Resolved(entryId, 42, "Cover B", linkedByHand = true)), store.resolved)
+        val event = assertIs<ComicBookCollectionEntryEvent.LookupSucceeded>(events.recorded.single())
+        assertEquals(42L, event.comicId)
+        assertEquals("Cover B", event.ownedCoverName)
+    }
+
+    @Test
+    fun testBarcodeLinkedByAnotherAccountStillGoesToTheCatalog() = runTest {
+        // Given
+        store.barcodeLinks[UUID.randomUUID() to "75960609558200111"] = BarcodeLink(99, null)
+        lookup.responses["75960609558200111"] = Result.Success(Fixtures.comicBook(42))
+
+        // When
+        consumer.process(pendingScan())
+
+        // Then
+        assertEquals(listOf(MockComicBookCollectionStore.Resolved(entryId, 42, null)), store.resolved)
     }
 
     @Test

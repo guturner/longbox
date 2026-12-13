@@ -173,6 +173,7 @@ class ComicBookCollectionEntryMapperTest {
         assertEquals(1, entry.copyCount)
         assertNull(entry.containerId)
         assertNull(entry.containerName)
+        assertFalse(entry.isLinkedByHand, "older servers don't send linkedByHand")
     }
 
     @Test
@@ -226,6 +227,7 @@ class ComicBookCollectionEntryMapperTest {
             copyCount = 2,
             containerId = ContainerId("200"),
             containerName = "Stack 1",
+            isLinkedByHand = true,
             userStoryArcs = listOf(
                 UserStoryArcRef(UserStoryArcId("a1"), "Knightfall", UserStoryArcColor.RED, StoryArcId(42)),
                 UserStoryArcRef(UserStoryArcId("a2"), "Reading order"),

@@ -3,8 +3,10 @@ package com.guturner.longbox.data.collecting.repositories
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.entities.SessionTransport
+import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
@@ -46,9 +48,18 @@ class LongboxApiComicBookCatalogSearchRepositoryTest {
         failure?.let { return respond("", it) }
         return when (request.url.encodedPath) {
             "$API_V1/catalog/publishers" -> ok("""{"publishers":[{"id":7,"name":"Image"}]}""")
+
             "$API_V1/catalog/arcs" -> ok("""{"arcs":[{"id":42,"name":"Knightfall"}]}""")
+
             "$API_V1/catalog/series" -> ok("""{"series":[{"id":500,"displayName":"Saga (2012)","publisher":{"id":7,"name":"Image"},"yearBegan":2012}]}""")
+
+            "$API_V1/catalog/issues" -> ok(
+                """{"issues":[{"id":140000,"publisher":{"id":2,"name":"DC Comics"},"series":{"id":500,"name":"Batman","sortName":"Batman",""" +
+                    """"volume":1,"yearBegan":2024},"number":"1","coverA":{"name":"Cover A"}}]}""",
+            )
+
             "$API_V1/releases" -> ok("""{"from":"2024-10-02","to":"2024-10-08","comics":[]}""")
+
             else -> respond("", HttpStatusCode.NotFound)
         }
     }
@@ -95,6 +106,17 @@ class LongboxApiComicBookCatalogSearchRepositoryTest {
         // Then
         assertEquals("7", requests.single().url.parameters["publisherId"])
         assertEquals("", requests.single().url.parameters["q"])
+    }
+
+    @Test
+    fun testSearchIssuesSendsTheSeriesAndNumber() = runTest {
+        // When
+        val result = search.searchIssues(ComicBookSeriesId(500), " 1 ")
+
+        // Then
+        assertEquals(listOf(ComicBookId(140_000)), assertIs<Result.Success<List<ComicBook>>>(result).value.map { it.id })
+        assertEquals("500", requests.single().url.parameters["seriesId"])
+        assertEquals("1", requests.single().url.parameters["number"])
     }
 
     @Test

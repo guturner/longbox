@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.collecting.rest
 
 import com.guturner.longbox.contract.collecting.dtos.ComicBookSeriesSummaryDto
+import com.guturner.longbox.contract.collecting.dtos.IssueSearchResponse
 import com.guturner.longbox.contract.collecting.dtos.PublisherSearchResponse
 import com.guturner.longbox.contract.collecting.dtos.SeriesSearchResponse
 import com.guturner.longbox.contract.collecting.dtos.StoryArcSearchResponse
@@ -16,6 +17,7 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
+import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockComicBookCatalogSearchRepository
 import com.guturner.longbox.server.StoryArcCatalogOf
 import com.guturner.longbox.server.TestSessions
@@ -41,6 +43,7 @@ class CatalogSearchRoutesTest {
         series += ComicBookSeriesSummary(ComicBookSeriesId(500), "Saga (2012)", image, yearBegan = 2012, issueCount = 72)
         series += ComicBookSeriesSummary(ComicBookSeriesId(600), "Savage Avengers (2019)", marvel)
         storyArcs += StoryArcRef(StoryArcId(42), "Knightfall")
+        issues[ComicBookSeriesId(500) to "1"] = listOf(Fixtures.comicBook(140_000))
     }
 
     private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) {
@@ -99,6 +102,38 @@ class CatalogSearchRoutesTest {
         // Then
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertTrue(search.storyArcQueries.isEmpty())
+    }
+
+    @Test
+    fun testSearchIssuesInASeries() = testApplication {
+        // Given
+        api()
+
+        // When
+        val response = signedIn().get("$API_V1/catalog/issues?seriesId=500&number=%201%20")
+
+        // Then
+        assertEquals(listOf(140_000L), response.body<IssueSearchResponse>().issues.map { it.id })
+        assertEquals(listOf(ComicBookSeriesId(500) to "1"), search.issueQueries)
+    }
+
+    @Test
+    fun testBadIssueSearchesNeverReachTheCatalog() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When
+        val noSeries = client.get("$API_V1/catalog/issues?number=1")
+        val badSeries = client.get("$API_V1/catalog/issues?seriesId=saga&number=1")
+        val longNumber = client.get("$API_V1/catalog/issues?seriesId=500&number=${"9".repeat(26)}")
+
+        // Then
+        assertEquals(
+            listOf(HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest),
+            listOf(noSeries.status, badSeries.status, longNumber.status),
+        )
+        assertTrue(search.issueQueries.isEmpty())
     }
 
     @Test

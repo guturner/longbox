@@ -43,29 +43,35 @@ class ResolveBarcodeUseCase(private val comicBookBarcodeRepository: ComicBookBar
 
     private fun ComicBook.isIssue(number: Int?): Boolean = number != null && issueNumber.raw.trim().toIntOrNull() == number
 
-    private fun resolved(
-        comicBook: ComicBook,
-        barcode: ComicBookBarcode,
-    ): ResolvedBarcodeScan {
-        val cover = if (barcode.isCoverA) {
-            null
-        } else {
-            val listed = setOf(barcode.fullBarcode, barcode.asFirstPrinting().fullBarcode)
-            val byUpc = comicBook.variantCovers.firstOrNull { it.upc in listed }
-            // Fall back to catalog order: variant digit 2 is usually the first listed variant.
-            val byPosition = barcode.coverVariant?.let { comicBook.variantCovers.getOrNull(it - 2) }
-            (byUpc ?: byPosition)?.name ?: "Variant ${barcode.coverVariant}"
+    companion object {
+        /**
+         * [barcode] as a copy of [comicBook], naming the cover and printing it identifies. Public so a scan linked to its
+         * comic by hand names its cover the same way (FIX-93).
+         */
+        fun resolved(
+            comicBook: ComicBook,
+            barcode: ComicBookBarcode,
+        ): ResolvedBarcodeScan {
+            val cover = if (barcode.isCoverA) {
+                null
+            } else {
+                val listed = setOf(barcode.fullBarcode, barcode.asFirstPrinting().fullBarcode)
+                val byUpc = comicBook.variantCovers.firstOrNull { it.upc in listed }
+                // Fall back to catalog order: variant digit 2 is usually the first listed variant.
+                val byPosition = barcode.coverVariant?.let { comicBook.variantCovers.getOrNull(it - 2) }
+                (byUpc ?: byPosition)?.name ?: "Variant ${barcode.coverVariant}"
+            }
+            val printing = barcode.printing?.takeIf { !barcode.isFirstPrinting }?.let { "${ordinal(it)} Printing" }
+            val owned = listOfNotNull(cover, printing).joinToString(", ").ifEmpty { null }
+            return ResolvedBarcodeScan(comicBook, ownedCoverName = owned)
         }
-        val printing = barcode.printing?.takeIf { !barcode.isFirstPrinting }?.let { "${ordinal(it)} Printing" }
-        val owned = listOfNotNull(cover, printing).joinToString(", ").ifEmpty { null }
-        return ResolvedBarcodeScan(comicBook, ownedCoverName = owned)
-    }
 
-    /** 2nd, 3rd, 4th…: printings stay in single digits, since the add-on has one digit for them. */
-    private fun ordinal(n: Int): String = n.toString() + when (n) {
-        1 -> "st"
-        2 -> "nd"
-        3 -> "rd"
-        else -> "th"
+        /** 2nd, 3rd, 4th…: printings stay in single digits, since the add-on has one digit for them. */
+        private fun ordinal(n: Int): String = n.toString() + when (n) {
+            1 -> "st"
+            2 -> "nd"
+            3 -> "rd"
+            else -> "th"
+        }
     }
 }

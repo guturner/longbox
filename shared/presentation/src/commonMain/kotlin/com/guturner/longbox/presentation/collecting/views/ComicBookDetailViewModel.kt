@@ -5,16 +5,20 @@ import androidx.lifecycle.viewModelScope
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.StoryArc
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.PullListTracking
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.presentation.common.Loadable
+import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toLoadable
+import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +38,8 @@ class ComicBookDetailViewModel(
     private val pullListRepository: PullListRepository? = null,
     /** Looks an arc up when it's expanded on the page (FEAT-45); null shows names only. */
     private val lookupStoryArcInCatalogUseCase: LookupStoryArcInCatalogUseCase? = null,
+    /** Undoes a link made by hand (FIX-93); null hides Unlink. */
+    private val linkRepository: ComicBookCollectionLinkRepository? = null,
 ) : ViewModel() {
 
     private val comicBookState = MutableStateFlow<Loadable<ComicBook>>(Loadable.Loading)
@@ -55,8 +61,29 @@ class ComicBookDetailViewModel(
     /** The arcs expanded on the page so far, as they load. */
     val storyArcs: StateFlow<Map<StoryArcId, Loadable<StoryArc>>> = storyArcsState.asStateFlow()
 
+    private val messageState = MutableStateFlow<UiMessage?>(null)
+
+    /** Why the last Unlink failed, until it's shown (FIX-93). */
+    val message: StateFlow<UiMessage?> = messageState.asStateFlow()
+
     init {
         load()
+    }
+
+    /**
+     * Undoes the link [copy] was filed by (FIX-93): its copies with that barcode go back to Metron for a lookup, which
+     * finds them once Metron's data is fixed.
+     */
+    fun unlink(copy: ComicBookCollectionEntry) {
+        val links = linkRepository ?: return
+        viewModelScope.launch {
+            val result = links.unlinkComicBookCollectionEntry(copy.id)
+            if (result is Result.Failure) messageState.value = result.error.toUiMessage()
+        }
+    }
+
+    fun messageShown() {
+        messageState.value = null
     }
 
     fun load() {

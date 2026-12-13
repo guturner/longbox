@@ -222,7 +222,7 @@ class JdbcCollectionStoreTest {
         val claimedAgain = store.claimNextDue(now, maxNotFoundRetries = 3)
 
         // Then
-        assertEquals(QueuedScan(entryId, BARCODE, 0, ComicBookCollectionEntryLifecycleState.PENDING), claimed)
+        assertEquals(QueuedScan(entryId, owner, BARCODE, 0, ComicBookCollectionEntryLifecycleState.PENDING), claimed)
         assertNull(claimedAgain, "the claim pushes the scan out so a second worker doesn't take it")
         assertEquals(now.plusSeconds(120), db.entryRow(entryId).nextAttemptAt)
     }
@@ -253,7 +253,7 @@ class JdbcCollectionStoreTest {
         val atLimit = store.claimNextDue(retryAt, maxNotFoundRetries = 2)
 
         // Then
-        assertEquals(QueuedScan(entryId, BARCODE, 1, ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED), underLimit)
+        assertEquals(QueuedScan(entryId, owner, BARCODE, 1, ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED), underLimit)
         assertNull(atLimit)
         assertEquals(2, db.entryRow(entryId).attempts)
     }
@@ -364,6 +364,158 @@ class JdbcCollectionStoreTest {
 
         // Then: 140002 is only cached, in no one's collection
         assertEquals(listOf(ComicBookId(140_000), ComicBookId(140_001)), collected.map { it.id })
+    }
+
+    @Test
+    fun testMarkResolvedLinkedByHandMarksTheEntry() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        store.markResolved(entryId, issueId = 140_000, ownedCoverName = null, linkedByHand = true)
+
+        // Then
+        assertTrue(store.find(owner, entryId)!!.isLinkedByHand)
+    }
+
+    @Test
+    fun testLinkByHandFilesTheFailedScanAndKeepsItsBarcode() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        store.markNotFound(entryId, retryAt = later)
+
+        // When
+        val filed = store.linkByHand(owner, entryId, issueId = 140_000, ownedCoverName = "Cover B")
+
+        // Then
+        assertEquals(listOf(entryId), filed)
+        val entry = store.find(owner, entryId)!!
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, entry.state)
+        assertEquals(ComicBookId(140_000), entry.comicBook?.id)
+        assertEquals(BARCODE, entry.scannedBarcode, "the barcode stays as scanned")
+        assertEquals("Cover B", entry.ownedCoverName)
+        assertTrue(entry.isLinkedByHand)
+        assertEquals(BarcodeLink(140_000, "Cover B"), store.barcodeLink(owner, BARCODE))
+    }
+
+    @Test
+    fun testLinkByHandIsPerAccount() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val (mine, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        val (theirs, _) = store.insertPending(stranger, BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        store.linkByHand(owner, mine, issueId = 140_000, ownedCoverName = null)
+
+        // Then
+        assertNull(store.barcodeLink(stranger, BARCODE))
+        assertNull(store.find(stranger, theirs)!!.comicBook)
+        assertFalse(store.find(stranger, theirs)!!.isLinkedByHand)
+    }
+
+    @Test
+    fun testLinkByHandAnotherUsersEntryReturnsNull() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        val filed = store.linkByHand(stranger, entryId, issueId = 140_000, ownedCoverName = null)
+
+        // Then
+        assertNull(filed)
+        assertNull(store.barcodeLink(stranger, BARCODE))
+        assertNull(store.barcodeLink(owner, BARCODE))
+    }
+
+    @Test
+    fun testLinkByHandLeavesCopiesTheCatalogMatchedAlone() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_001))
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        store.markResolved(entryId, issueId = 140_000, ownedCoverName = null)
+
+        // When
+        val filed = store.linkByHand(owner, entryId, issueId = 140_001, ownedCoverName = null)
+
+        // Then
+        assertEquals(emptyList(), filed)
+        val entry = store.find(owner, entryId)!!
+        assertEquals(ComicBookId(140_000), entry.comicBook?.id)
+        assertFalse(entry.isLinkedByHand)
+    }
+
+    @Test
+    fun testLinkByHandAgainMovesTheLink() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_001))
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        store.linkByHand(owner, entryId, issueId = 140_000, ownedCoverName = null)
+
+        // When
+        val filed = store.linkByHand(owner, entryId, issueId = 140_001, ownedCoverName = "Cover C")
+
+        // Then
+        assertEquals(listOf(entryId), filed)
+        assertEquals(ComicBookId(140_001), store.find(owner, entryId)!!.comicBook?.id)
+        assertEquals(BarcodeLink(140_001, "Cover C"), store.barcodeLink(owner, BARCODE))
+    }
+
+    @Test
+    fun testUnlinkByHandSendsTheScanBackToTheCatalog() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        store.markNotFound(entryId, retryAt = later.plusSeconds(3_600))
+        store.linkByHand(owner, entryId, issueId = 140_000, ownedCoverName = "Cover B")
+
+        // When
+        val unlinked = store.unlinkByHand(owner, entryId)
+
+        // Then
+        assertEquals(listOf(entryId), unlinked)
+        assertNull(store.barcodeLink(owner, BARCODE))
+        val entry = store.find(owner, entryId)!!
+        assertEquals(ComicBookCollectionEntryLifecycleState.PENDING, entry.state)
+        assertNull(entry.comicBook)
+        assertNull(entry.ownedCoverName)
+        assertFalse(entry.isLinkedByHand)
+        val row = db.entryRow(entryId)
+        assertEquals(0, row.attempts)
+        assertTrue(row.nextAttemptAt.isBefore(later), "due again straight away")
+    }
+
+    @Test
+    fun testUnlinkByHandAnotherUsersEntryReturnsNull() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        store.linkByHand(owner, entryId, issueId = 140_000, ownedCoverName = null)
+
+        // When
+        val unlinked = store.unlinkByHand(stranger, entryId)
+
+        // Then
+        assertNull(unlinked)
+        assertNotNull(store.barcodeLink(owner, BARCODE))
+        assertTrue(store.find(owner, entryId)!!.isLinkedByHand)
+    }
+
+    @Test
+    fun testClaimNextDueCarriesTheScansOwner() = runTest {
+        // Given
+        store.insertPending(stranger, BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        val claimed = store.claimNextDue(later, maxNotFoundRetries = 3)
+
+        // Then
+        assertEquals(stranger, claimed?.userId)
     }
 
     private companion object {

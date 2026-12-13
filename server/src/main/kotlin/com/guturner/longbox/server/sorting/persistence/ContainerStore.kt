@@ -573,7 +573,7 @@ class JdbcContainerStore(
 
         return prepare(
             """
-            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count,
+            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
                    e.container_id, c.name as container_name, i.payload::text as payload
             from collection_entry e
             left join catalog_issue i on i.id = e.issue_id
@@ -607,7 +607,7 @@ class JdbcContainerStore(
 
         prepare(
             """
-            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count,
+            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
                    e.container_id, null as container_name, i.payload::text as payload
             from collection_entry e
             left join catalog_issue i on i.id = e.issue_id

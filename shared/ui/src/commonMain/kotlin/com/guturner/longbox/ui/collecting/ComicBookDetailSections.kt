@@ -45,6 +45,7 @@ import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
 import com.guturner.longbox.presentation.common.Loadable
+import com.guturner.longbox.ui.components.LinkedByHandBadge
 import com.guturner.longbox.ui.tagging.ArcDot
 
 // The comic detail page's parts (FEAT-45), kept apart from the screen so each can be shown and tested alone.
@@ -229,13 +230,17 @@ private fun ArcRow(
     }
 }
 
-/** The copies the user owns, each with Move and Remove when [managesCopies]. */
+/**
+ * The copies the user owns, each with Move and Remove when [managesCopies]. A copy linked by hand says so, with the
+ * barcode scanned beside Metron's, and can be unlinked (FIX-93).
+ */
 @Composable
 internal fun YourCollectionSection(
     copies: List<ComicBookCollectionEntry>,
     managesCopies: Boolean,
     onMove: (ComicBookCollectionEntryId) -> Unit,
     onRemove: (ComicBookCollectionEntryId) -> Unit,
+    onUnlink: ((ComicBookCollectionEntry) -> Unit)? = null,
 ) {
     CollapsibleSection(title = "Your Collection") {
         copies.forEach { copy ->
@@ -251,9 +256,38 @@ internal fun YourCollectionSection(
                     }
                 }
             }
+            if (copy.isLinkedByHand) LinkedByHandNotice(copy, onUnlink)
         }
     }
 }
+
+/** Why a copy carries the linked-by-hand badge: Metron's data for the issue has a problem (FIX-93). */
+@Composable
+private fun LinkedByHandNotice(
+    copy: ComicBookCollectionEntry,
+    onUnlink: ((ComicBookCollectionEntry) -> Unit)?,
+) {
+    Row(
+        Modifier.fillMaxWidth().testTag(DETAIL_LINKED_BY_HAND_TAG),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        LinkedByHandBadge()
+        Column(Modifier.weight(1f)) {
+            Text("Linked by hand", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+            Text(
+                "Metron didn't recognise this copy's barcode, so you chose the issue. Its data needs fixing on Metron.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text("Scanned: ${copy.scannedBarcode}", style = MaterialTheme.typography.labelSmall)
+            Text("Metron lists: ${copy.comicBook?.upc ?: "no barcode"}", style = MaterialTheme.typography.labelSmall)
+            onUnlink?.let { unlink -> TextButton(onClick = { unlink(copy) }) { Text("Unlink") } }
+        }
+    }
+}
+
+/** Test tag on the linked-by-hand notice under a copy. */
+internal const val DETAIL_LINKED_BY_HAND_TAG = "detail-linked-by-hand"
 
 /** Switches for following this issue's series, or just this issue, on the pull list. */
 @Composable

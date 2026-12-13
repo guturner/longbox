@@ -259,6 +259,34 @@ class ComicBookDetailSectionsTest {
     }
 
     @Test
+    fun testACopyLinkedByHandSaysSoAndCanBeUnlinked() = runComposeUiTest {
+        // Given: Metron lists another barcode for the issue (FIX-93)
+        val linked = copy("c1").copy(isLinkedByHand = true, comicBook = comic.copy(upc = "76194139215800111"), scannedBarcode = "76194139215800211")
+        setContent {
+            YourCollectionSection(listOf(linked), managesCopies = true, onMove = {}, onRemove = {}, onUnlink = { calls += "unlink ${it.id.value}" })
+        }
+
+        // When
+        onNodeWithText("Unlink").performClick()
+
+        // Then
+        onNodeWithTag(DETAIL_LINKED_BY_HAND_TAG).assertExists()
+        onNodeWithText("Linked by hand").assertExists()
+        onNodeWithText("Scanned: 76194139215800211").assertExists()
+        onNodeWithText("Metron lists: 76194139215800111").assertExists()
+        assertEquals(listOf("unlink c1"), calls)
+    }
+
+    @Test
+    fun testACopyMatchedByMetronHasNoNotice() = runComposeUiTest {
+        // When
+        setContent { YourCollectionSection(listOf(copy("c1")), managesCopies = true, onMove = {}, onRemove = {}) }
+
+        // Then
+        onNodeWithTag(DETAIL_LINKED_BY_HAND_TAG).assertDoesNotExist()
+    }
+
+    @Test
     fun testBrowsedCopiesCantBeMoved() = runComposeUiTest {
         // When
         setContent { YourCollectionSection(listOf(copy("c1")), managesCopies = false, onMove = {}, onRemove = {}) }
