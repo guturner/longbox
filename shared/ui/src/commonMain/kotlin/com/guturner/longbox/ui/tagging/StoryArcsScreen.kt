@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,6 +68,7 @@ internal fun StoryArcsScreen(
     val builderState by builderViewModel.state.collectAsStateWithLifecycle()
     var building by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<UserStoryArc?>(null) }
+    var sorting by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.message) {
@@ -79,7 +81,16 @@ internal fun StoryArcsScreen(
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(title = { Text("Story arcs") }, navigationIcon = { BackAndHomeButtons(onBack, onGoHome) })
+                TopAppBar(
+                    title = { Text("Story arcs") },
+                    navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
+                    actions = {
+                        // The order is the account's, saved for every device (FIX-98).
+                        IconButton(onClick = { sorting = true }) {
+                            Icon(Icons.Filled.Sort, contentDescription = "Sort")
+                        }
+                    },
+                )
                 RainbowStripe()
                 if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -121,6 +132,17 @@ internal fun StoryArcsScreen(
     }
 
     if (building) StoryArcBuilderDialog(builderState, builderViewModel) { building = false }
+
+    if (sorting) {
+        StoryArcSortDialog(
+            current = state.sort,
+            onApply = { sort ->
+                viewModel.sortBy(sort)
+                sorting = false
+            },
+            onDismiss = { sorting = false },
+        )
+    }
 
     removing?.let { arc ->
         AlertDialog(

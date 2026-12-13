@@ -4,6 +4,7 @@ import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.tagging.dtos.AttachUserStoryArcRequest
 import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcListResponse
+import com.guturner.longbox.contract.tagging.dtos.UserStoryArcSortDto
 import com.guturner.longbox.contract.tagging.mappers.UserStoryArcMapper
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.server.common.API_RATE_LIMIT
@@ -31,7 +32,21 @@ fun Route.userStoryArcRoutes(arcs: UserStoryArcService) {
         rateLimit(API_RATE_LIMIT) {
             route("$API_V1/story-arcs") {
                 get {
-                    call.respondOutcome(arcs.list(call.userId())) { list -> UserStoryArcListResponse(list.map(UserStoryArcMapper::asUserStoryArcDto)) }
+                    val userId = call.userId()
+                    val listed = when (val list = arcs.list(userId)) {
+                        is Result.Success -> list.value
+                        is Result.Failure -> return@get call.respondError(list.error)
+                    }
+                    // With the order the user chose (FIX-98), so a device has both from one request.
+                    call.respondOutcome(arcs.sort(userId)) { sort ->
+                        UserStoryArcListResponse(listed.map(UserStoryArcMapper::asUserStoryArcDto), sort?.let(UserStoryArcMapper::asUserStoryArcSortDto))
+                    }
+                }
+
+                // FIX-98. Ktor matches the literal "sort" ahead of "{id}" below.
+                put("sort") {
+                    val request = call.receive<UserStoryArcSortDto>()
+                    call.respondOutcome(arcs.saveSort(call.userId(), request), UserStoryArcMapper::asUserStoryArcSortDto)
                 }
 
                 post {

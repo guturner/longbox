@@ -31,6 +31,7 @@ import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
@@ -267,5 +268,9 @@ class ComicBookCollectionSelectionTest {
             id: UserStoryArcId,
             entryId: ComicBookCollectionEntryId,
         ): Result<Unit> = error("Not used")
+
+        override fun observeSort(): Flow<UserStoryArcSort> = MutableStateFlow(UserStoryArcSort.DEFAULT)
+
+        override suspend fun saveSort(sort: UserStoryArcSort): Result<Unit> = error("Not used")
     }
 }

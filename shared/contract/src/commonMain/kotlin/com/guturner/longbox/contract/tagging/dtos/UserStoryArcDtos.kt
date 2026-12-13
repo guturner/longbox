@@ -28,9 +28,22 @@ data class UserStoryArcRefDto(
     val catalogSource: String? = null,
 )
 
-/** `GET /api/v1/story-arcs`: the account's list, by name. */
+/**
+ * `GET /api/v1/story-arcs`: the account's list, by name, and the order the user chose to see it in (FIX-98).
+ * [sort] is missing from a server older than that, or until the user picks one.
+ */
 @Serializable
-data class UserStoryArcListResponse(val arcs: List<UserStoryArcDto>)
+data class UserStoryArcListResponse(
+    val arcs: List<UserStoryArcDto>,
+    val sort: UserStoryArcSortDto? = null,
+)
+
+/** `PUT /api/v1/story-arcs/sort`: how the arcs list is ordered (FIX-98). [field] is a UserStoryArcSortField name. */
+@Serializable
+data class UserStoryArcSortDto(
+    val field: String,
+    val ascending: Boolean = true,
+)
 
 /** `POST /api/v1/story-arcs` adds an arc; `PUT /api/v1/story-arcs/{id}` saves changes to one. */
 @Serializable

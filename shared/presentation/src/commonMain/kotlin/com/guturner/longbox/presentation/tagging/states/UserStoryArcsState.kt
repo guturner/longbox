@@ -6,6 +6,7 @@ import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.sorting.entities.storyArcKeys
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.presentation.common.UiMessage
 
 /** An arc on the list, with how many of the user's comics are in it (Metron's and attached by hand). */
@@ -34,6 +35,8 @@ data class UserStoryArcsState(
     val message: UiMessage? = null,
     /** Arcs being attached or detached right now, shown as busy in the sheet. */
     val busyArcIds: Set<UserStoryArcId> = emptySet(),
+    /** The order [rows] are in, as the user chose it for every device (FIX-98). */
+    val sort: UserStoryArcSort = UserStoryArcSort.DEFAULT,
     /** The arcs attached by hand to each comic that has any. */
     val attachedArcIds: Map<ComicBookCollectionEntryId, Set<UserStoryArcId>> = emptyMap(),
 ) {

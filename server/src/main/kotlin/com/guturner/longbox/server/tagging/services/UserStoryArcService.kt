@@ -1,11 +1,13 @@
 package com.guturner.longbox.server.tagging.services
 
 import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
+import com.guturner.longbox.contract.tagging.dtos.UserStoryArcSortDto
 import com.guturner.longbox.contract.tagging.mappers.UserStoryArcMapper
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.server.tagging.persistence.SaveArcResult
 import com.guturner.longbox.server.tagging.persistence.UserStoryArcStore
 import kotlinx.coroutines.CancellationException
@@ -20,6 +22,20 @@ class UserStoryArcService(
     private val log = LoggerFactory.getLogger(UserStoryArcService::class.java)
 
     suspend fun list(userId: UUID): Result<List<UserStoryArc>> = attempt("list") { Result.Success(store.list(userId)) }
+
+    /** The order the user chose for their list (FIX-98); null until they've chosen one, for the device's default. */
+    suspend fun sort(userId: UUID): Result<UserStoryArcSort?> = attempt("sort") { Result.Success(store.sort(userId)) }
+
+    suspend fun saveSort(
+        userId: UUID,
+        request: UserStoryArcSortDto,
+    ): Result<UserStoryArcSort> {
+        val sort = UserStoryArcMapper.asUserStoryArcSort(request) ?: return invalid("Arcs can be sorted by name or alias.")
+        return attempt("save sort") {
+            store.saveSort(userId, sort)
+            Result.Success(sort)
+        }
+    }
 
     suspend fun create(
         userId: UUID,

@@ -4,9 +4,11 @@ import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
+import com.guturner.longbox.domain.tagging.constants.UserStoryArcSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
 import com.guturner.longbox.server.common.Database
@@ -20,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** [JdbcUserStoryArcStore] against a real, migrated Postgres. Skipped when Docker isn't running. */
@@ -400,5 +403,33 @@ class JdbcUserStoryArcStoreTest {
         // Then
         assertFalse(store.delete(owner, mine.uuid))
         assertEquals(1, store.addCatalogArcs(owner, listOf(StoryArcRef(StoryArcId(42), "Knightfall"))))
+    }
+
+    @Test
+    fun testASortIsSavedPerAccountAndReplaced() = runTest {
+        // Given
+        val byName = UserStoryArcSort(UserStoryArcSortField.NAME, ascending = false)
+        val byAlias = UserStoryArcSort(UserStoryArcSortField.ALIAS, ascending = true)
+
+        // When
+        val before = store.sort(owner)
+        store.saveSort(owner, byName)
+        val afterFirst = store.sort(owner)
+        store.saveSort(owner, byAlias)
+
+        // Then: none until chosen; the latest wins; nobody else's changes
+        assertNull(before)
+        assertEquals(byName, afterFirst)
+        assertEquals(byAlias, store.sort(owner))
+        assertNull(store.sort(stranger))
+    }
+
+    @Test
+    fun testTheMigrationAllowsEverySortField() = runTest {
+        // Then
+        UserStoryArcSortField.entries.forEach { field ->
+            store.saveSort(owner, UserStoryArcSort(field))
+            assertEquals(UserStoryArcSort(field), store.sort(owner))
+        }
     }
 }

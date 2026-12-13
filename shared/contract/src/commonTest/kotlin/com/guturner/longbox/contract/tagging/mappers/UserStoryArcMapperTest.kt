@@ -2,14 +2,19 @@ package com.guturner.longbox.contract.tagging.mappers
 
 import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcDto
+import com.guturner.longbox.contract.tagging.dtos.UserStoryArcListResponse
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcRefDto
+import com.guturner.longbox.contract.tagging.dtos.UserStoryArcSortDto
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
+import com.guturner.longbox.domain.tagging.constants.UserStoryArcSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -114,5 +119,33 @@ class UserStoryArcMapperTest {
     @Test
     fun testAnUnreadableSourceIsMetron() {
         assertEquals(StoryArcId(42), UserStoryArcMapper.asUserStoryArc(UserStoryArcDto("a1", "Knightfall", catalogId = 42, catalogSource = "??")).catalogId)
+    }
+
+    @Test
+    fun testASortRoundTrip() {
+        // Given
+        val sort = UserStoryArcSort(UserStoryArcSortField.NAME, ascending = false)
+
+        // When
+        val dto = UserStoryArcMapper.asUserStoryArcSortDto(sort)
+
+        // Then
+        assertEquals(UserStoryArcSortDto("NAME", ascending = false), dto)
+        assertEquals(sort, UserStoryArcMapper.asUserStoryArcSort(dto))
+    }
+
+    @Test
+    fun testASortFieldThisVersionDoesntKnowIsNull() {
+        // Then
+        assertNull(UserStoryArcMapper.asUserStoryArcSort(UserStoryArcSortDto("PUBLISHER")))
+    }
+
+    @Test
+    fun testAListFromAServerWithoutSortsHasNone() {
+        // When: FIX-98's servers add the sort; older ones and older caches don't have it
+        val list = Json.decodeFromString(UserStoryArcListResponse.serializer(), """{"arcs":[]}""")
+
+        // Then
+        assertNull(list.sort)
     }
 }

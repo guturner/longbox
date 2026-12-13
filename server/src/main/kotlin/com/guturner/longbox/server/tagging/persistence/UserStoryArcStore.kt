@@ -5,8 +5,10 @@ import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
+import com.guturner.longbox.domain.tagging.constants.UserStoryArcSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.prepare
 import com.guturner.longbox.server.common.queryList
@@ -71,6 +73,15 @@ interface UserStoryArcStore {
         arcId: UUID,
         catalogId: StoryArcId,
     ): Boolean
+
+    /** The order the user chose for their list (FIX-98); null until they've chosen one. */
+    suspend fun sort(userId: UUID): UserStoryArcSort?
+
+    /** Keeps the order the user chose for their list, in place of any before it. */
+    suspend fun saveSort(
+        userId: UUID,
+        sort: UserStoryArcSort,
+    )
 }
 
 /** A catalog arc on someone's list, for moving saved arcs between catalogs (FEAT-45). */
@@ -92,6 +103,29 @@ sealed interface SaveArcResult {
 }
 
 class JdbcUserStoryArcStore(private val db: Database) : UserStoryArcStore {
+
+    override suspend fun sort(userId: UUID): UserStoryArcSort? = db.transaction {
+        prepare("select field, ascending from story_arc_sort where user_id = ?", userId).querySingle { rs ->
+            // A field this version doesn't know (written by a newer one) reads as no choice.
+            UserStoryArcSortField.entries.firstOrNull { it.name == rs.getString("field") }?.let { UserStoryArcSort(it, rs.getBoolean("ascending")) }
+        }
+    }
+
+    override suspend fun saveSort(
+        userId: UUID,
+        sort: UserStoryArcSort,
+    ) = db.transaction {
+        prepare(
+            """
+            insert into story_arc_sort (user_id, field, ascending) values (?, ?, ?)
+            on conflict (user_id) do update set field = excluded.field, ascending = excluded.ascending, updated_at = now()
+            """.trimIndent(),
+            userId,
+            sort.field.name,
+            sort.ascending,
+        ).update()
+        Unit
+    }
 
     override suspend fun list(userId: UUID): List<UserStoryArc> = db.transaction {
         prepare(
