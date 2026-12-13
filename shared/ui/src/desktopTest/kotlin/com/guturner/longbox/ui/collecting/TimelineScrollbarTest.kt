@@ -16,25 +16,31 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.presentation.sorting.timeline.CollectionTimeline
+import com.guturner.longbox.ui.LongboxRainbow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 @OptIn(ExperimentalTestApi::class)
 class TimelineScrollbarTest {
 
-    /** A–C titles, 40 comics each: three letters to jump between. */
-    private val letters = CollectionTimeline(ComicBookCollectionSortField.TITLE, List(120) { listOf("A", "B", "C")[it / 40] })
+    /** Batman, Dark Knight and Two-Face, 40 comics each: B, D and T segments. */
+    private val titles = CollectionTimeline(ComicBookCollectionSortField.TITLE, List(120) { listOf("B", "D", "T")[it / 40] })
 
-    /** Issues #5 to #297. */
+    /** Issues #5 to #297, one comic each. */
     private val issues = CollectionTimeline(ComicBookCollectionSortField.ISSUE_NUMBER, List(120) { (5 + it * 2).toString() } + "297")
+
+    /** Every segment start the bar has reported, in order. */
+    private val reported = mutableListOf<SegmentStart?>()
 
     @Test
     fun testThumbFollowsTheFirstVisibleComic() {
@@ -46,52 +52,112 @@ class TimelineScrollbarTest {
     }
 
     @Test
-    fun testLettersSplitTheTrackEvenlyAndLandOnTheirFirstComic() {
-        assertEquals(0, timelineTarget(0f, 120, letters))
-        assertEquals(40, timelineTarget(0.4f, 120, letters))
-        assertEquals(80, timelineTarget(0.9f, 120, letters))
-        assertEquals(80, timelineTarget(1f, 120, letters))
-        assertEquals(0, timelineTarget(-1f, 120, letters))
+    fun testTheTrackMapsStraightOntoTheComics() {
+        assertEquals(0, timelineTarget(0f, 121))
+        assertEquals(60, timelineTarget(0.5f, 121))
+        assertEquals(120, timelineTarget(1f, 121))
+        assertEquals(0, timelineTarget(-1f, 121))
+        assertEquals(120, timelineTarget(2f, 121))
+        assertEquals(0, timelineTarget(0.5f, 0))
     }
 
     @Test
-    fun testARangeOrNoTimelineMapsStraightOntoTheComics() {
-        assertEquals(0, timelineTarget(0f, 121, issues))
-        assertEquals(60, timelineTarget(0.5f, 121, issues))
-        assertEquals(120, timelineTarget(1f, 121, issues))
-        assertEquals(50, timelineTarget(0.5f, 101, null))
-        assertEquals(0, timelineTarget(0.5f, 0, null))
+    fun testEachSegmentIsAsTallAsItsShareOfTheComics() {
+        assertEquals(0f to 1f / 3, segmentSpan(titles.sections[0].index, titles.endOf(0), 120))
+        assertEquals(1f / 3 to 2f / 3, segmentSpan(titles.sections[1].index, titles.endOf(1), 120))
+        assertEquals(2f / 3 to 1f, segmentSpan(titles.sections[2].index, titles.endOf(2), 120))
+        assertEquals(0f to 0f, segmentSpan(0, 0, 0))
     }
 
-    private fun ComposeUiTest.showGrid(timeline: CollectionTimeline?): LazyGridState {
+    @Test
+    fun testTheSegmentLabelSitsByItsSegmentButStaysOnTheTrack() {
+        assertEquals(84.dp, segmentLabelTop(200.dp, 0.5f))
+        assertEquals(0.dp, segmentLabelTop(200.dp, 0f))
+        assertEquals(168.dp, segmentLabelTop(200.dp, 1f))
+        assertEquals(0.dp, segmentLabelTop(20.dp, 0.5f))
+    }
+
+    @Test
+    fun testSegmentsRunThroughTheRainbowAndRoundAgain() {
+        assertEquals(LongboxRainbow[0], timelineSegmentColor(0))
+        assertEquals(LongboxRainbow[2], timelineSegmentColor(2))
+        assertEquals(LongboxRainbow[0], timelineSegmentColor(LongboxRainbow.size))
+    }
+
+    private fun ComposeUiTest.showGrid(timeline: CollectionTimeline?): () -> LazyGridState {
         lateinit var state: LazyGridState
         mainClock.autoAdvance = false
+        val count = timeline?.labels?.size ?: 120
         setContent {
             state = rememberLazyGridState()
             Box(Modifier.size(width = 400.dp, height = 600.dp)) {
                 LazyVerticalGrid(GridCells.Fixed(2), state = state, modifier = Modifier.fillMaxSize().testTag("grid")) {
-                    items(timeline?.labels?.size ?: 120) { Text("Comic $it", Modifier.height(100.dp)) }
+                    items(count) { Text("Comic $it", Modifier.height(100.dp)) }
                 }
-                TimelineScrollbar(state, timeline?.labels?.size ?: 120, timeline, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+                TimelineScrollbar(
+                    gridState = state,
+                    itemCount = count,
+                    timeline = timeline,
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                    onSegmentStartChange = { reported += it },
+                )
             }
         }
-        return state
+        return { state }
     }
 
     @Test
     fun testHiddenUntilTheGridScrolls() = runComposeUiTest {
         // Given
-        showGrid(letters)
+        showGrid(titles)
         mainClock.advanceTimeBy(100)
 
         // Then
         onNodeWithTag(TIMELINE_SCROLLBAR_TAG).assertDoesNotExist()
+        assertNull(reported.lastOrNull())
     }
 
     @Test
-    fun testShowsTheLettersWhileScrollingThenFades() = runComposeUiTest {
+    fun testShowsTheSegmentItsInAndItsFirstComicThenFades() = runComposeUiTest {
         // Given
-        showGrid(letters)
+        val state = showGrid(titles)
+
+        // When
+        onNodeWithTag("grid").performTouchInput { swipeUp() }
+        mainClock.advanceTimeBy(500)
+
+        // Then: the segment the grid is in, by its letter, with its first comic in its color
+        val first = state().firstVisibleItemIndex
+        val ordinal = assertNotNull(titles.sectionAt(first))
+        onNodeWithTag(TIMELINE_SCROLLBAR_TAG).assertIsDisplayed()
+        onNodeWithTag(TIMELINE_SEGMENT_LABEL_TAG).assertIsDisplayed().assertTextEquals(titles.labelAt(first)!!)
+        assertEquals(SegmentStart(titles.sections[ordinal].index, timelineSegmentColor(ordinal)), reported.last())
+
+        // When: well after the grid stops
+        mainClock.advanceTimeBy(TIMELINE_FADE_DELAY_MS + 3_000)
+
+        // Then
+        onNodeWithTag(TIMELINE_SCROLLBAR_TAG).assertDoesNotExist()
+        assertNull(reported.last())
+    }
+
+    @Test
+    fun testARangeShowsTheValueItsAt() = runComposeUiTest {
+        // Given
+        val state = showGrid(issues)
+
+        // When
+        onNodeWithTag("grid").performTouchInput { swipeUp() }
+        mainClock.advanceTimeBy(500)
+
+        // Then
+        onNodeWithTag(TIMELINE_SEGMENT_LABEL_TAG).assertTextEquals(issues.labelAt(state().firstVisibleItemIndex)!!)
+    }
+
+    @Test
+    fun testNoSegmentLabelWithoutATimeline() = runComposeUiTest {
+        // Given
+        showGrid(null)
 
         // When
         onNodeWithTag("grid").performTouchInput { swipeUp() }
@@ -99,27 +165,7 @@ class TimelineScrollbarTest {
 
         // Then
         onNodeWithTag(TIMELINE_SCROLLBAR_TAG).assertIsDisplayed()
-        onNodeWithText("A").assertIsDisplayed()
-        onNodeWithText("C").assertIsDisplayed()
-
-        // When: well after the grid stops
-        mainClock.advanceTimeBy(TIMELINE_FADE_DELAY_MS + 3_000)
-
-        // Then
-        onNodeWithTag(TIMELINE_SCROLLBAR_TAG).assertDoesNotExist()
-    }
-
-    @Test
-    fun testShowsTheRangesEndsWhileScrolling() = runComposeUiTest {
-        // Given
-        showGrid(issues)
-
-        // When
-        onNodeWithTag("grid").performTouchInput { swipeUp() }
-        mainClock.advanceTimeBy(500)
-
-        // Then
-        onNodeWithText("5").assertIsDisplayed()
-        onNodeWithText("297").assertIsDisplayed()
+        onNodeWithTag(TIMELINE_SEGMENT_LABEL_TAG).assertDoesNotExist()
+        assertNull(reported.lastOrNull())
     }
 }

@@ -49,6 +49,18 @@ data class CollectionTimeline(
     /** What the comic at [index] is filed under; null past the end or for a comic without a value. */
     fun labelAt(index: Int): String? = labels.getOrNull(index)
 
+    /**
+     * Which of the [sections] the comic at [index] is in (its position in the list), as the scroll bar's segment; null
+     * for a comic without a value or past the end.
+     */
+    fun sectionAt(index: Int): Int? {
+        val label = labelAt(index) ?: return null
+        return sections.indexOfFirst { it.label == label }.takeIf { it >= 0 }
+    }
+
+    /** Where section [ordinal] ends (exclusive): the next section's first comic, or after the last labelled comic. */
+    fun endOf(ordinal: Int): Int = sections.getOrNull(ordinal + 1)?.index ?: (labels.indexOfLast { it != null } + 1)
+
     companion object {
         /**
          * The timeline of [entries], in the order they show, by the first level of [sort]; null when nothing is

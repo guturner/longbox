@@ -79,6 +79,17 @@ class CollectionTimelineTest {
     }
 
     @Test
+    fun testEachComicIsInItsLettersSegment() {
+        // Given: Batman, Batgirl, Dark Knight, Two-Face, then an unresolved scan
+        val timeline = CollectionTimeline(ComicBookCollectionSortField.TITLE, listOf("B", "B", "D", "T", "T", null))
+
+        // Then
+        assertEquals(listOf(0, 0, 1, 2, 2, null), (0..5).map(timeline::sectionAt))
+        assertNull(timeline.sectionAt(99))
+        assertEquals(listOf(2, 3, 5), (0..2).map(timeline::endOf))
+    }
+
+    @Test
     fun testOnlyTheTopLevelCounts() {
         // Given: sorted by title, then issue
         val sort = ComicBookCollectionSortSpec(
