@@ -166,7 +166,7 @@ class ContainerAutoNamerTest {
         val byAlias = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.EVENT_ALIAS)))
         val sorted = store.containers.getValue(box.uuid).copy(entrySort = byAlias)
         val aliases = StoryArcAliases.of(listOf(UserStoryArc(UserStoryArcId("ap"), "Absolute Power", catalogId = absolutePower.id, alias = "Zeta")))
-        val withAliases = ContainerAutoNamer(store, { store.entries.values.toList() }) { aliases }
+        val withAliases = ContainerAutoNamer(store, { aliases }) { store.entries.values.toList() }
 
         // When / Then
         assertEquals("SUISQ-BATMA", withAliases.nameFor(userId, sorted))

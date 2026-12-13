@@ -94,7 +94,8 @@ fun Application.module(config: AppConfig) {
     val userStoryArcStore = JdbcUserStoryArcStore(db)
     val storyArcService = UserStoryArcService(userStoryArcStore)
     // Unnamed containers take their name from the titles inside, kept up to date as comics come and go (FEAT-37).
-    val autoNamer = ContainerAutoNamer(containerStore, collectionStore::list) { userId -> StoryArcAliases.of(userStoryArcStore.list(userId)) }
+    val arcAliases: suspend (UUID) -> StoryArcAliases = { userId -> StoryArcAliases.of(userStoryArcStore.list(userId)) }
+    val autoNamer = ContainerAutoNamer(containerStore, arcAliases, collectionStore::list)
     val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus, containerContents = autoNamer)
     val collection = ComicBookCollectionService(
         collectionStore,
@@ -105,7 +106,7 @@ fun Application.module(config: AppConfig) {
         enrichComicBooks = integrations.enrichComicBooks,
         userStoryArcs = storyArcService,
     )
-    val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list)
+    val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list, arcAliases = arcAliases)
     val pullListService = PullListService(JdbcPullListStore(db))
 
     val imageClient = HttpClient(OkHttp) {

@@ -17,10 +17,10 @@ import java.util.UUID
  */
 class ContainerAutoNamer(
     private val store: ContainerStore,
-    /** The account's comics; only the container's own are looked at. */
-    private val listEntries: suspend (userId: UUID) -> List<ComicBookCollectionEntry>,
     /** The account's arc aliases, for a container sorted by them (FEAT-46). */
     private val arcAliases: suspend (userId: UUID) -> StoryArcAliases = { StoryArcAliases.NONE },
+    /** The account's comics; only the container's own are looked at. Last, so callers can pass it as a trailing lambda. */
+    private val listEntries: suspend (userId: UUID) -> List<ComicBookCollectionEntry>,
 ) : ContainerContentsListener {
     private val log = LoggerFactory.getLogger(ContainerAutoNamer::class.java)
 
