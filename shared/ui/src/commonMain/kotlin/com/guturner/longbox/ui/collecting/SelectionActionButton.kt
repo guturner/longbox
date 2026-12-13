@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,8 +55,10 @@ internal enum class SelectionAction(
 /**
  * The floating button shown while comics are selected: a split button whose main part runs the current action,
  * Move to start with, and whose arrow drops down every action in [actions]. Picking one runs it and makes it the
- * current action for the rest of this selection, so a second batch can be tagged with one tap. With a single
- * action there's no arrow.
+ * current action, so a second batch can be tagged with one tap. With a single action there's no arrow.
+ *
+ * A finished action lets go of its comics (FIX-94), and this button goes with them, so the screen keeps [picked] for
+ * the next batch rather than the button.
  */
 @Composable
 internal fun SelectionActionButton(
@@ -63,10 +66,10 @@ internal fun SelectionActionButton(
     actions: List<SelectionAction>,
     onAction: (SelectionAction) -> Unit,
     modifier: Modifier = Modifier,
+    picked: MutableState<SelectionAction> = remember { mutableStateOf(actions.first()) },
 ) {
-    var picked by remember { mutableStateOf(actions.first()) }
     // The actions on offer change with the selection (Price Check is for exactly one comic).
-    val current = picked.takeIf { it in actions } ?: actions.first()
+    val current = picked.value.takeIf { it in actions } ?: actions.first()
     var menuOpen by remember { mutableStateOf(false) }
     val container = FloatingActionButtonDefaults.containerColor
 
@@ -108,7 +111,7 @@ internal fun SelectionActionButton(
                                 },
                                 onClick = {
                                     menuOpen = false
-                                    if (action.repeatable) picked = action
+                                    if (action.repeatable) picked.value = action
                                     onAction(action)
                                 },
                             )

@@ -863,6 +863,47 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
+    fun testDeselectLetsGoOfTheComicsAnActionFinishedWith() {
+        // Given: an arc saved to E1 and E2, finishing after E3 was picked as well (FIX-94)
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
+        viewModel.toggleSelection(E3)
+
+        // When
+        viewModel.deselect(listOf(E1, E2))
+
+        // Then: E3 wasn't part of the finished action, so it stays picked
+        assertEquals(listOf(E3), viewModel.state.value.selectedEntries)
+        assertTrue(viewModel.state.value.isInSelectionMode)
+    }
+
+    @Test
+    fun testDeselectingTheWholeSelectionExitsSelectionMode() {
+        // Given
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
+
+        // When: the action ran on everything picked
+        viewModel.deselect(setOf(E2, E1))
+
+        // Then
+        assertTrue(viewModel.state.value.selectedEntries.isEmpty())
+        assertFalse(viewModel.state.value.isInSelectionMode)
+    }
+
+    @Test
+    fun testDeselectAfterTheSelectionWasDroppedChangesNothing() {
+        // Given: a new selection, made after the comics an action ran on were let go
+        viewModel.enterSelectionMode(E3)
+
+        // When: the finished action's comics aren't picked any more
+        viewModel.deselect(listOf(E1, E2))
+
+        // Then
+        assertEquals(listOf(E3), viewModel.state.value.selectedEntries)
+    }
+
+    @Test
     fun testMoveSelectedToRefreshesCollection() {
         // Given
         viewModel.enterSelectionMode(E1)
