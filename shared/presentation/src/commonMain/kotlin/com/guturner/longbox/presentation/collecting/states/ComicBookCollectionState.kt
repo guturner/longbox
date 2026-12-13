@@ -10,6 +10,7 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.sorting.states.SearchState
+import com.guturner.longbox.presentation.sorting.timeline.CollectionTimeline
 
 data class ComicBookCollectionState(
     val comicBookCollectionEntries: List<ComicBookCollectionEntry> = emptyList(),
@@ -29,6 +30,8 @@ data class ComicBookCollectionState(
     val box: Container? = null,
     /** What the box view shows front to back: the comics, with the [box]'s dividers between them (FEAT-47). */
     val boxItems: List<BoxItem> = emptyList(),
+    /** The scroll bar's timeline by the user's top sort level (FEAT-43); null when nothing is sorted. */
+    val timeline: CollectionTimeline? = null,
 ) {
     val isInSelectionMode: Boolean get() = selectedEntries.isNotEmpty()
 

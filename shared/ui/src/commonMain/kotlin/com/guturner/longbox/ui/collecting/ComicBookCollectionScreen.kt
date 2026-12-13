@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -431,46 +433,57 @@ internal fun ComicBookCollectionScreen(
                     modifier = Modifier.weight(1f),
                 )
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = coverSize.gridMinDp.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    items(state.comicBookCollectionEntries, key = { it.id.value }) { entry ->
-                        ComicBookCollectionTile(
-                            entry,
-                            onClick = {
-                                if (state.isInSelectionMode) {
-                                    viewModel.toggleSelection(entry.id)
+                // A timeline scroll bar on the right, by the top sort level, while the grid scrolls (FEAT-43).
+                val gridState = rememberLazyGridState()
+                Box(Modifier.weight(1f)) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = coverSize.gridMinDp.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(state.comicBookCollectionEntries, key = { it.id.value }) { entry ->
+                            ComicBookCollectionTile(
+                                entry,
+                                onClick = {
+                                    if (state.isInSelectionMode) {
+                                        viewModel.toggleSelection(entry.id)
+                                    } else {
+                                        entry.comicBook?.let { onOpenComic(it.id) }
+                                    }
+                                },
+                                onLongClick = {
+                                    if (state.isInSelectionMode) {
+                                        viewModel.toggleSelection(entry.id)
+                                    } else {
+                                        viewModel.enterSelectionMode(entry.id)
+                                    }
+                                },
+                                selectionIndex = state.selectedEntries.indexOf(entry.id),
+                                isSelectionMode = state.isInSelectionMode,
+                                isPendingMove = entry.id in state.pendingMoveEntries,
+                                onDismiss = if (!state.isInSelectionMode && entry.comicBook == null) {
+                                    { viewModel.remove(entry.id) }
                                 } else {
-                                    entry.comicBook?.let { onOpenComic(it.id) }
-                                }
-                            },
-                            onLongClick = {
-                                if (state.isInSelectionMode) {
-                                    viewModel.toggleSelection(entry.id)
+                                    null
+                                },
+                                onOpenDiagnostics = if (!state.isInSelectionMode && entry.comicBook == null && !entry.isQueuedOnDevice) {
+                                    { diagnosticEntry = entry }
                                 } else {
-                                    viewModel.enterSelectionMode(entry.id)
-                                }
-                            },
-                            selectionIndex = state.selectedEntries.indexOf(entry.id),
-                            isSelectionMode = state.isInSelectionMode,
-                            isPendingMove = entry.id in state.pendingMoveEntries,
-                            onDismiss = if (!state.isInSelectionMode && entry.comicBook == null) {
-                                { viewModel.remove(entry.id) }
-                            } else {
-                                null
-                            },
-                            onOpenDiagnostics = if (!state.isInSelectionMode && entry.comicBook == null && !entry.isQueuedOnDevice) {
-                                { diagnosticEntry = entry }
-                            } else {
-                                null
-                            },
-                            arcs = arcsState?.arcsOn(entry).orEmpty(),
-                        )
+                                    null
+                                },
+                                arcs = arcsState?.arcsOn(entry).orEmpty(),
+                            )
+                        }
                     }
+                    TimelineScrollbar(
+                        gridState = gridState,
+                        itemCount = state.comicBookCollectionEntries.size,
+                        timeline = state.timeline,
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                    )
                 }
             }
             if (state.isInSelectionMode) {

@@ -529,6 +529,32 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
+    fun testTimelineFollowsTheUsersTopSortLevel() {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook),
+        )
+
+        // Then: nothing sorted, so the scroll bar has no timeline (FEAT-43)
+        assertNull(viewModel.state.value.timeline)
+
+        // When
+        viewModel.applyUserSort(ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false))))
+
+        // Then: one label per comic, in the order they show
+        val timeline = viewModel.state.value.timeline
+        assertEquals(ComicBookCollectionSortField.TITLE, timeline?.field)
+        assertEquals(listOf("S", "S"), timeline?.labels)
+
+        // When
+        viewModel.applyUserSort(null)
+
+        // Then
+        assertNull(viewModel.state.value.timeline)
+    }
+
+    @Test
     fun testRemoveRemovesEntry() {
         // When
         viewModel.remove(E1)

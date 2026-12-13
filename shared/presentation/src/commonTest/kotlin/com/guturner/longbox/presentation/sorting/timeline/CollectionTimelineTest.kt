@@ -1,0 +1,165 @@
+package com.guturner.longbox.presentation.sorting.timeline
+
+import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
+import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
+import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
+import com.guturner.longbox.presentation.Fixtures
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class CollectionTimelineTest {
+
+    private var nextId = 0L
+
+    private fun comic(
+        sortName: String = "Batman",
+        issue: String = "1",
+        storeDate: CalendarDate? = null,
+        coverDate: CalendarDate? = null,
+        arc: String? = null,
+    ): ComicBook = Fixtures.comicBook(++nextId, Fixtures.dcComicBookPublisher).let {
+        it.copy(
+            series = it.series.copy(sortName = sortName),
+            issueNumber = ComicBookIssueNumber(issue),
+            storeDate = storeDate,
+            coverDate = coverDate,
+            storyArcs = listOfNotNull(arc?.let { name -> StoryArcRef(StoryArcId(nextId), name) }),
+        )
+    }
+
+    private fun entry(comic: ComicBook?): ComicBookCollectionEntry = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e${++nextId}"), comic)
+
+    private fun sortBy(field: ComicBookCollectionSortField) = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(field)))
+
+    @Test
+    fun testNoTimelineWithoutAUserSort() {
+        // Given
+        val entries = listOf(entry(comic()))
+
+        // Then
+        assertNull(CollectionTimeline.of(entries, sort = null))
+        assertNull(CollectionTimeline.of(entries, ComicBookCollectionSortSpec()))
+    }
+
+    @Test
+    fun testNoTimelineWithNothingToShow() {
+        assertNull(CollectionTimeline.of(emptyList(), sortBy(ComicBookCollectionSortField.TITLE)))
+    }
+
+    @Test
+    fun testTitlesReadAsLettersWithEachLettersFirstComic() {
+        // Given: in grid order, with an unresolved scan last
+        val entries = listOf(
+            entry(comic("Aquaman")),
+            entry(comic("Batman")),
+            entry(comic("batgirl")),
+            entry(comic("Detective Comics")),
+            entry(null),
+        )
+
+        // When
+        val timeline = CollectionTimeline.of(entries, sortBy(ComicBookCollectionSortField.TITLE))!!
+
+        // Then
+        assertEquals(CollectionTimeline.Style.LETTERS, timeline.style)
+        assertEquals(listOf("A", "B", "B", "D", null), timeline.labels)
+        assertEquals(
+            listOf(CollectionTimeline.Section("A", 0), CollectionTimeline.Section("B", 1), CollectionTimeline.Section("D", 3)),
+            timeline.sections,
+        )
+    }
+
+    @Test
+    fun testOnlyTheTopLevelCounts() {
+        // Given: sorted by title, then issue
+        val sort = ComicBookCollectionSortSpec(
+            listOf(
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE),
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER),
+            ),
+        )
+
+        // Then
+        assertEquals(ComicBookCollectionSortField.TITLE, CollectionTimeline.of(listOf(entry(comic())), sort)!!.field)
+    }
+
+    @Test
+    fun testIssueNumbersReadAsARangeFromFirstToLast() {
+        // Given
+        val entries = listOf(entry(comic(issue = "5")), entry(comic(issue = "12")), entry(comic(issue = "297")), entry(null))
+
+        // When
+        val timeline = CollectionTimeline.of(entries, sortBy(ComicBookCollectionSortField.ISSUE_NUMBER))!!
+
+        // Then
+        assertEquals(CollectionTimeline.Style.RANGE, timeline.style)
+        assertEquals("5", timeline.first)
+        assertEquals("297", timeline.last)
+        assertEquals("12", timeline.labelAt(1))
+        assertNull(timeline.labelAt(3))
+        assertNull(timeline.labelAt(99))
+    }
+
+    @Test
+    fun testDatesReadAsARangeOfYears() {
+        // Given
+        val entries = listOf(
+            entry(comic(storeDate = CalendarDate(1992, 6, 3), coverDate = CalendarDate(1992, 8, 1))),
+            entry(comic(storeDate = CalendarDate(2024, 1, 10), coverDate = CalendarDate(2024, 3, 1))),
+        )
+
+        // When
+        val released = CollectionTimeline.of(entries, sortBy(ComicBookCollectionSortField.RELEASE_DATE))!!
+        val covered = CollectionTimeline.of(entries, sortBy(ComicBookCollectionSortField.COVER_DATE))!!
+
+        // Then
+        assertEquals(CollectionTimeline.Style.RANGE, released.style)
+        assertEquals(listOf("1992", "2024"), released.labels)
+        assertEquals(listOf("1992", "2024"), covered.labels)
+    }
+
+    @Test
+    fun testNamesThatStartWithADigitOrSymbolFileUnderHash() {
+        assertEquals("#", CollectionTimeline.initialOf("100 Bullets"))
+        assertEquals("#", CollectionTimeline.initialOf("'Mazing Man"))
+        assertEquals("W", CollectionTimeline.initialOf("  wonder Woman"))
+        assertNull(CollectionTimeline.initialOf("   "))
+    }
+
+    @Test
+    fun testEveryNameFieldReadsAsItsInitial() {
+        // Given
+        val withArc = entry(comic(arc = "Knightfall"))
+
+        // Then
+        val aliases = StoryArcAliases.NONE
+        assertEquals("K", CollectionTimeline.labelOf(withArc, ComicBookCollectionSortField.EVENT, aliases))
+        assertEquals("K", CollectionTimeline.labelOf(withArc, ComicBookCollectionSortField.EVENT_ALIAS, aliases))
+        assertEquals("D", CollectionTimeline.labelOf(withArc, ComicBookCollectionSortField.PUBLISHER, aliases))
+        assertEquals("C", CollectionTimeline.labelOf(withArc, ComicBookCollectionSortField.COVER, aliases))
+        assertNull(CollectionTimeline.labelOf(withArc, ComicBookCollectionSortField.WRITER, aliases))
+        assertNull(CollectionTimeline.labelOf(withArc, ComicBookCollectionSortField.ARTIST, aliases))
+    }
+
+    @Test
+    fun testEverySortFieldHasAStyle() {
+        val ranges = setOf(
+            ComicBookCollectionSortField.ISSUE_NUMBER,
+            ComicBookCollectionSortField.RELEASE_DATE,
+            ComicBookCollectionSortField.COVER_DATE,
+        )
+        ComicBookCollectionSortField.entries.forEach { field ->
+            val expected = if (field in ranges) CollectionTimeline.Style.RANGE else CollectionTimeline.Style.LETTERS
+            assertEquals(expected, CollectionTimeline(field, emptyList()).style, field.name)
+        }
+    }
+}
