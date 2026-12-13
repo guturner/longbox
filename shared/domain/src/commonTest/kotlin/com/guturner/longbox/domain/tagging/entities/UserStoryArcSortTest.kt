@@ -86,4 +86,29 @@ class UserStoryArcSortTest {
         // Then
         assertEquals(listOf(earlier, later), listOf(later, earlier).sortedWith(UserStoryArcSort(UserStoryArcSortField.NAME).comparator))
     }
+
+    @Test
+    fun testPunctuationDoesntMatter() {
+        // Given: ComicVine quotes the series in its arc names
+        val nightOfTheOwls = UserStoryArc(UserStoryArcId("n"), "\"Batman\" The Night of the Owls")
+        val darkDesigns = UserStoryArc(UserStoryArcId("d"), "\"Batman\" Their Dark Designs")
+        val catwoman = UserStoryArc(UserStoryArcId("c"), "\"Catwoman\" Nine Lives")
+        val aquaman = UserStoryArc(UserStoryArcId("a"), "Aquaman: Andromeda")
+        val zeroYear = UserStoryArc(UserStoryArcId("z"), "Zero Year")
+
+        // When
+        val listed = listOf(zeroYear, catwoman, darkDesigns, aquaman, nightOfTheOwls).sortedWith(UserStoryArcSort(UserStoryArcSortField.NAME).comparator)
+
+        // Then: by their words, not with every quoted name ahead of the rest
+        assertEquals(listOf(aquaman, nightOfTheOwls, darkDesigns, catwoman, zeroYear), listed)
+    }
+
+    @Test
+    fun testTheSortKeyKeepsLettersDigitsAndSingleSpaces() {
+        // Then
+        assertEquals("batman the night of the owls", UserStoryArcSort.sortKey("\"Batman\" The Night of the Owls"))
+        assertEquals("1001 new 52", UserStoryArcSort.sortKey("1.001 - New 52"))
+        assertEquals("batmansuperman planet brainiac", UserStoryArcSort.sortKey("\"Batman/Superman\" Planet Brainiac"))
+        assertEquals("futures end", UserStoryArcSort.sortKey("Future's End"))
+    }
 }
