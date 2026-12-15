@@ -150,7 +150,7 @@ class ComicVineClient(
         private const val STORY_ARCS = "story_arcs"
         private val RESOURCES = listOf(ISSUE, STORY_ARC, STORY_ARCS)
         private val FILTER_SEPARATORS = Regex("[,:]")
-        private const val ISSUE_FIELDS = "id,name,issue_number,deck,description,story_arc_credits,site_detail_url"
+        private const val ISSUE_FIELDS = "id,name,issue_number,deck,description,story_arc_credits,character_credits,site_detail_url"
         private const val STORY_ARC_FIELDS = "id,name,deck,description,image,site_detail_url"
         private const val SEARCH_LIMIT = 20
         private const val PACE_MILLIS = 1_500L

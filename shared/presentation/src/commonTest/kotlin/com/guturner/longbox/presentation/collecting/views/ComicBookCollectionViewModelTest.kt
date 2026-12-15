@@ -1,10 +1,12 @@
 package com.guturner.longbox.presentation.collecting.views
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookDividerId
@@ -371,6 +373,31 @@ class ComicBookCollectionViewModelTest {
 
         // Then
         assertEquals(listOf(E1, E3), displayedIds())
+    }
+
+    @Test
+    fun testToggleCharacterShowsTheComicsTheyreIn() {
+        // Given (FEAT-49)
+        val batman = CharacterRef(CharacterId(1), "Batman")
+        val robin = CharacterRef(CharacterId(2), "Robin")
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook.copy(characters = listOf(batman, robin))),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook.copy(characters = emptyList())),
+            Fixtures.comicBookCollectionEntry(E3, dynamiteComicBook.copy(characters = listOf(robin))),
+        )
+
+        // When
+        viewModel.toggleCharacter(batman.id)
+
+        // Then: and the facet lists both, most used first
+        assertEquals(listOf(E1), displayedIds())
+        assertEquals(listOf("Robin", "Batman"), viewModel.state.value.facets.characters.map { it.label })
+
+        // When: toggled off again
+        viewModel.toggleCharacter(batman.id)
+
+        // Then
+        assertEquals(listOf(E1, E2, E3), displayedIds())
     }
 
     @Test

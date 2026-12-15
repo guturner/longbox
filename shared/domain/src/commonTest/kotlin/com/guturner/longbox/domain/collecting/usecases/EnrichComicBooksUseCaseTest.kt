@@ -2,11 +2,13 @@ package com.guturner.longbox.domain.collecting.usecases
 
 import com.guturner.longbox.domain.Fixtures
 import com.guturner.longbox.domain.MockIssueDetailsRepository
+import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.IssueDetailsRepository
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
@@ -25,9 +27,10 @@ class EnrichComicBooksUseCaseTest {
         override val source = IntegrationId.METRON
 
         override suspend fun cachedIssueDetails(comicBooks: Collection<ComicBook>): Map<ComicBookId, IssueDetails> =
-            comicBooks.associate { it.id to IssueDetails(it.summary, it.storyArcs) }
+            comicBooks.associate { it.id to IssueDetails(it.summary, it.storyArcs, it.characters) }
 
-        override suspend fun findIssueDetails(comicBook: ComicBook): Result<IssueDetails> = Result.Success(IssueDetails(comicBook.summary, comicBook.storyArcs))
+        override suspend fun findIssueDetails(comicBook: ComicBook): Result<IssueDetails> =
+            Result.Success(IssueDetails(comicBook.summary, comicBook.storyArcs, comicBook.characters))
     }
 
     private val metronArc = Fixtures.absolutePowerStoryArc
@@ -139,5 +142,78 @@ class EnrichComicBooksUseCaseTest {
         // When / Then
         assertEquals(listOf(second), comicVineFirst.notLookedUp(comicVine, listOf(first, second)))
         assertEquals(emptyList(), comicVineFirst.notLookedUp(metron, listOf(first, second)))
+    }
+
+    private val batman = CharacterRef(CharacterId(1), "Batman")
+    private val alfred = CharacterRef(CharacterId(2), "Alfred Pennyworth")
+    private val comicVineBatman = CharacterRef(CharacterId(1699, IntegrationId.COMICVINE), "Batman")
+
+    @Test
+    fun testCharactersComeFromTheirOwnProviders() = runTest {
+        // Given (FEAT-49): ComicVine knows the first comic's cast; the second only Metron does
+        comicVine.known[first.id] = IssueDetails(characters = listOf(comicVineBatman))
+        val enrich = EnrichComicBooksUseCase(summaries = listOf(metron), storyArcs = listOf(metron), characters = listOf(comicVine, metron))
+
+        // When
+        val enriched = enrich.cached(listOf(first, second.copy(characters = listOf(batman, alfred))))
+
+        // Then: A to Z, and the summary still Metron's
+        assertEquals(listOf(listOf(comicVineBatman), listOf(alfred, batman)), enriched.map { it.characters })
+        assertEquals("Metron's.", enriched.first().summary)
+    }
+
+    @Test
+    fun testNoCharactersProviderMeansNoCharacters() = runTest {
+        // Given: Metron knows the cast, but the job isn't switched on
+        val enrich = EnrichComicBooksUseCase(summaries = listOf(metron), storyArcs = listOf(metron))
+
+        // When
+        val enriched = enrich.cached(listOf(first.copy(characters = listOf(batman))))
+
+        // Then: an empty list, not "not looked up"
+        assertEquals(listOf(emptyList<CharacterRef>()), enriched.map { it.characters })
+    }
+
+    @Test
+    fun testFreshCharactersFallBackWhenTheFirstHasNone() = runTest {
+        // Given: ComicVine has nothing for the issue
+        comicVine.lookups[first.id] = IssueDetails(characters = emptyList())
+        val enrich = EnrichComicBooksUseCase(summaries = emptyList(), storyArcs = emptyList(), characters = listOf(comicVine, metron))
+
+        // When
+        val fresh = enrich.fresh(first.copy(characters = listOf(batman)))
+
+        // Then
+        assertEquals(listOf(batman), fresh.characters)
+    }
+
+    @Test
+    fun testProvidersIncludeCharactersProviders() {
+        // Then
+        val enrich = EnrichComicBooksUseCase(summaries = listOf(metron), storyArcs = emptyList(), characters = listOf(comicVine))
+        assertEquals(listOf(IntegrationId.METRON, IntegrationId.COMICVINE), enrich.providers.map { it.source })
+    }
+
+    @Test
+    fun testComicsLookedUpBeforeCharactersAreLookedUpAgain() = runTest {
+        // Given (FEAT-49): Metron's copy of the first comic was cached before it had characters; the second's has some
+        val enrich = EnrichComicBooksUseCase(summaries = listOf(metron), storyArcs = listOf(metron), characters = listOf(metron))
+        val cachedBefore = first.copy(characters = null)
+        val cachedAfter = second.copy(characters = emptyList())
+
+        // When
+        val owed = enrich.notLookedUp(metron, listOf(cachedBefore, cachedAfter))
+
+        // Then: only the one with no list at all; an empty list is a real "none"
+        assertEquals(listOf(cachedBefore.id), owed.map { it.id })
+    }
+
+    @Test
+    fun testAProviderNotAskedForCharactersIsNotOwedThem() = runTest {
+        // Given: Metron does summaries only, so its missing characters don't matter
+        val enrich = EnrichComicBooksUseCase(summaries = listOf(metron), storyArcs = emptyList(), characters = listOf(comicVine))
+
+        // Then
+        assertTrue(enrich.notLookedUp(metron, listOf(first.copy(characters = null))).isEmpty())
     }
 }

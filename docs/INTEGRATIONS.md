@@ -5,8 +5,8 @@ so you can switch providers with a one-line change and turn any of them off.
 
 | Provider | Jobs it can do | Key |
 |---|---|---|
-| **Metron** | `catalog`, `storyArcs`, `issueSummaries` | `METRON_USERNAME` + `metron_password` secret (required) |
-| **ComicVine** | `storyArcs`, `issueSummaries` | `comicvine_api_key` secret |
+| **Metron** | `catalog`, `storyArcs`, `issueSummaries`, `characters` | `METRON_USERNAME` + `metron_password` secret (required) |
+| **ComicVine** | `storyArcs`, `issueSummaries`, `characters` | `comicvine_api_key` secret |
 | **eBay** | `marketplace` | `EBAY_CLIENT_ID` + `ebay_client_secret` secret ([MARKETPLACE.md](MARKETPLACE.md)) |
 
 ## The file
@@ -21,6 +21,7 @@ capabilities:
   catalog:        [metron]
   storyArcs:      [comicvine, metron]
   issueSummaries: [comicvine, metron]
+  characters:     [metron]
   marketplace:    [ebay]
 ```
 
@@ -36,6 +37,21 @@ capabilities:
 
 The server reads the file named by `INTEGRATIONS_FILE`. Both Docker Compose setups mount `integrations.yml`
 from beside the compose file, at `/app/integrations.yml`. Restart the server after editing it.
+
+## Characters
+
+`characters` lists who appears in each issue, on its detail page, in the library's filter menu, and in the search bar
+(`character IS Batman`) (FEAT-49). Metron sends them with every issue, so it costs nothing extra; ComicVine sends
+them with the issue lookup it already makes for summaries and arcs.
+
+Like story arcs, a character's id belongs to its catalog, so choosing a character in the filter finds the comics
+that catalog credits them in. Pick one provider for `characters` to keep a character in one place: with
+`[comicvine, metron]`, an issue ComicVine hasn't linked shows Metron's cast, and the filter lists each catalog's
+Batman separately.
+
+Issues looked up before FEAT-49 have no characters yet. The background refresh fills them in by itself: for Metron
+at one issue every 30 seconds (about 8 hours for a 1,000-comic library), for ComicVine within
+`backgroundRequestsPerHour`. Opening a comic fills in its own straight away.
 
 ## Switching story arcs between catalogs
 

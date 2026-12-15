@@ -34,6 +34,8 @@ data class ComicVineIssue(
     /** HTML. */
     val description: String? = null,
     @SerialName("story_arc_credits") val storyArcCredits: List<ComicVineRef> = emptyList(),
+    /** Who appears in the issue (FEAT-49). */
+    @SerialName("character_credits") val characterCredits: List<ComicVineRef> = emptyList(),
     @SerialName("site_detail_url") val siteDetailUrl: String? = null,
 )
 

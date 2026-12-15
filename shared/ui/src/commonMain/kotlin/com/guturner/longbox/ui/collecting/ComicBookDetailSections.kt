@@ -17,6 +17,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -34,10 +35,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.pulling.entities.PullListTracking
@@ -53,6 +56,7 @@ import com.guturner.longbox.ui.tagging.ArcDot
 internal const val DETAIL_SUMMARY_TAG = "detail-summary"
 internal const val DETAIL_SHOW_MORE_TAG = "detail-show-more"
 internal const val DETAIL_EDIT_ARCS_TAG = "detail-edit-arcs"
+internal const val DETAIL_CHARACTERS_TAG = "detail-characters"
 internal const val DETAIL_TRACK_SERIES_TAG = "detail-track-series"
 internal const val DETAIL_TRACK_ISSUE_TAG = "detail-track-issue"
 
@@ -112,6 +116,34 @@ internal fun CollapsibleSection(
             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
         }
         if (expanded) Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+    }
+}
+
+/**
+ * Who appears in the issue (FEAT-49), folded away to start since a crossover's cast runs long. Each one opens the
+ * library showing the comics they're in. Nothing shows for an issue with no characters, or none looked up yet.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CharactersSection(
+    characters: List<CharacterRef>,
+    onShowInLibrary: (CharacterId) -> Unit,
+) {
+    if (characters.isEmpty()) return
+    CollapsibleSection(title = "Characters (${characters.size})", initiallyExpanded = false) {
+        Text(
+            "Tap one to see the comics they're in.",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            Modifier.testTag(DETAIL_CHARACTERS_TAG),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            characters.forEach { character ->
+                SuggestionChip(onClick = { onShowInLibrary(character.id) }, label = { Text(character.name) })
+            }
+        }
     }
 }
 

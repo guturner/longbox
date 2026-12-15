@@ -201,6 +201,7 @@ private enum class FacetKind(val label: String) {
     WRITER("Writer"),
     ARTIST("Artist"),
     EVENT("Event"),
+    CHARACTER("Character"),
     PUBLISHER("Publisher"),
 }
 
@@ -245,6 +246,7 @@ internal fun ComicBookCollectionScreen(
         FacetKind.WRITER to state.query.filter.writerIds.size,
         FacetKind.ARTIST to state.query.filter.artistIds.size,
         FacetKind.EVENT to state.query.filter.storyArcs.size,
+        FacetKind.CHARACTER to state.query.filter.characters.size,
         FacetKind.PUBLISHER to state.query.filter.publisherIds.size,
     )
     // The filter menu's own filters; the search bar has its own clear button.
@@ -531,6 +533,9 @@ internal fun ComicBookCollectionScreen(
             FacetKind.ARTIST -> FacetPickerDialog(kind.label, facets.artists, state.query.filter.artistIds, viewModel::toggleArtist) { openFacet = null }
 
             FacetKind.EVENT -> FacetPickerDialog(kind.label, facets.storyArcs, state.query.filter.storyArcs, viewModel::toggleStoryArc) { openFacet = null }
+
+            FacetKind.CHARACTER ->
+                FacetPickerDialog(kind.label, facets.characters, state.query.filter.characters, viewModel::toggleCharacter) { openFacet = null }
 
             FacetKind.PUBLISHER ->
                 FacetPickerDialog(kind.label, facets.publishers, state.query.filter.publisherIds, viewModel::togglePublisher) { openFacet = null }

@@ -136,11 +136,35 @@ class CachedMetronCatalog(
         return arc
     }
 
-    /** Metron's own summary and arcs come with the issue itself, so they're always known (FEAT-45). */
+    /**
+     * Metron's own summary, arcs and characters come with the issue itself, so they're always known (FEAT-45) — except
+     * characters for an issue cached before FEAT-49, which stay null until [findIssueDetails] fetches it again.
+     */
     override suspend fun cachedIssueDetails(comicBooks: Collection<ComicBook>): Map<ComicBookId, IssueDetails> =
-        comicBooks.associate { it.id to IssueDetails(it.summary, it.storyArcs) }
+        comicBooks.associate { it.id to it.issueDetails() }
 
-    override suspend fun findIssueDetails(comicBook: ComicBook): Result<IssueDetails> = Result.Success(IssueDetails(comicBook.summary, comicBook.storyArcs))
+    /**
+     * The issue's own details. One cached before FEAT-49 is fetched again for its characters, and saved, so the library
+     * has them from then on. A spent budget or a rejected login is passed on, so a background refresh stops asking;
+     * anything else keeps what's cached.
+     */
+    override suspend fun findIssueDetails(comicBook: ComicBook): Result<IssueDetails> {
+        if (comicBook.characters != null) return Result.Success(comicBook.issueDetails())
+        return when (val fresh = fetchAndStoreIssue(comicBook.id.value)) {
+            is Result.Success -> Result.Success((fresh.value ?: comicBook.copy(characters = emptyList())).issueDetails())
+
+            is Result.Failure ->
+                if (fresh.error is ApplicationError.RateLimited ||
+                    fresh.error == ApplicationError.Unauthorized
+                ) {
+                    fresh
+                } else {
+                    Result.Success(comicBook.issueDetails())
+                }
+        }
+    }
+
+    private fun ComicBook.issueDetails() = IssueDetails(summary, storyArcs, characters)
 
     /** The issue's ComicVine id from its Metron record, fetching the issue again if it was cached before FEAT-45. */
     override suspend fun findComicBookIdIn(

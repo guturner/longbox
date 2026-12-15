@@ -21,6 +21,16 @@ data class ComicBookDto(
     val credits: List<ComicBookCreatorCreditDto> = emptyList(),
     val storyArcs: List<StoryArcRefDto> = emptyList(),
     val upc: String? = null,
+    /** Who appears in the issue (FEAT-49). Missing until the `characters` provider has been asked, as for comics cached before FEAT-49. */
+    val characters: List<CharacterRefDto>? = null,
+)
+
+/** A character in an issue (FEAT-49). [source] is the catalog [id] belongs to; missing means Metron, as for arcs. */
+@Serializable
+data class CharacterRefDto(
+    val id: Long,
+    val name: String,
+    val source: String? = null,
 )
 
 @Serializable
