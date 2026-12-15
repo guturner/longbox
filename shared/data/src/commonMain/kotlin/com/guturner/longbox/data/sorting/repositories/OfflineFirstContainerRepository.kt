@@ -89,11 +89,11 @@ class OfflineFirstContainerRepository(
     private val layoutMutex = Mutex()
 
     private val loaded = scope.launch {
-        cache.value = readCache(LocalStoreKeys.CONTAINERS) ?: carryOverThreeSlotCache()
+        cache.value = carryOverNarrowerCache(current = readCache(LocalStoreKeys.CONTAINERS))
         store.read(LocalStoreKeys.LIBRARY_SORT)
             ?.let { runCatching { json.decodeFromString(LibrarySortDto.serializer(), it) }.getOrNull() }
             ?.let { librarySort.value = it }
-        pendingLayout = readPendingLayout(LocalStoreKeys.PENDING_SHELF_LAYOUT) ?: carryOverThreeSlotPendingLayout()
+        pendingLayout = carryOverNarrowerPendingLayout(current = readPendingLayout(LocalStoreKeys.PENDING_SHELF_LAYOUT))
 
         // Before layouts synced, each device kept its own under LEGACY_SLOT_MAP. Carry it over
         // once: it's saved only if nobody has arranged the account's shelves yet, so the first
@@ -101,7 +101,7 @@ class OfflineFirstContainerRepository(
         store.read(LocalStoreKeys.LEGACY_SLOT_MAP)?.let { legacy ->
             val slots = runCatching {
                 json.decodeFromString(ListSerializer(String.serializer().nullable), legacy)
-            }.getOrNull()?.let { ShelfLayout.widened(it) }
+            }.getOrNull()?.let { ShelfLayout.widened(it, from = ShelfLayout.LEGACY_SLOTS_PER_SHELF) }
             if (slots != null && pendingLayout == null) {
                 savePendingLayout(PendingShelfLayout(slots, onlyIfUnarranged = true))
                 cache.value?.let { persistCache(it.copy(containers = withLayout(it.containers, slots))) }
@@ -561,21 +561,26 @@ class OfflineFirstContainerRepository(
         runCatching { json.decodeFromString(PendingShelfLayout.serializer(), it) }.getOrNull()
     }
 
-    /** The containers cached when shelves held 3, on the same shelves now they hold 6 (FEAT-34). */
-    private suspend fun carryOverThreeSlotCache(): CachedContainers? {
-        val legacy = readCache(LocalStoreKeys.LEGACY_CONTAINERS)
-        val widened = legacy?.copy(containers = legacy.containers.map { it.copy(sortOrder = ShelfLayout.widenedSlot(it.sortOrder)) })
-        widened?.let { persistCache(it) }
-        store.delete(LocalStoreKeys.LEGACY_CONTAINERS)
+    /**
+     * [current], or else the containers cached when shelves were narrower, on the same shelves now they hold 12: 6 before
+     * FEAT-50, 3 before FEAT-34. The newest one wins, and every narrower one is deleted, read or not.
+     */
+    private suspend fun carryOverNarrowerCache(current: CachedContainers?): CachedContainers? {
+        val widened = current ?: NARROWER_CACHES.firstNotNullOfOrNull { (key, slotsPerShelf) ->
+            readCache(key)?.let { cached ->
+                cached.copy(containers = cached.containers.map { it.copy(sortOrder = ShelfLayout.widenedSlot(it.sortOrder, slotsPerShelf)) })
+            }
+        }?.also { persistCache(it) }
+        NARROWER_CACHES.forEach { (key, _) -> store.delete(key) }
         return widened
     }
 
-    /** A move saved here, but not yet on the server, when shelves held 3; widened the same way. */
-    private suspend fun carryOverThreeSlotPendingLayout(): PendingShelfLayout? {
-        val legacy = readPendingLayout(LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT)
-        val widened = legacy?.copy(slots = ShelfLayout.widened(legacy.slots))
-        widened?.let { savePendingLayout(it) }
-        store.delete(LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT)
+    /** [current], or else a move saved here, but not yet on the server, when shelves were narrower; widened the same way. */
+    private suspend fun carryOverNarrowerPendingLayout(current: PendingShelfLayout?): PendingShelfLayout? {
+        val widened = current ?: NARROWER_PENDING_LAYOUTS.firstNotNullOfOrNull { (key, slotsPerShelf) ->
+            readPendingLayout(key)?.let { it.copy(slots = ShelfLayout.widened(it.slots, slotsPerShelf)) }
+        }?.also { savePendingLayout(it) }
+        NARROWER_PENDING_LAYOUTS.forEach { (key, _) -> store.delete(key) }
         return widened
     }
 
@@ -592,5 +597,19 @@ class OfflineFirstContainerRepository(
     private suspend fun persistCache(value: CachedContainers) {
         store.write(LocalStoreKeys.CONTAINERS, json.encodeToString(CachedContainers.serializer(), value))
         cache.value = value
+    }
+
+    private companion object {
+        /** Where containers were cached when shelves were narrower, newest first, with how many fit on a shelf then. */
+        val NARROWER_CACHES = listOf(
+            LocalStoreKeys.SIX_SLOT_CONTAINERS to ShelfLayout.SIX_SLOTS_PER_SHELF,
+            LocalStoreKeys.LEGACY_CONTAINERS to ShelfLayout.LEGACY_SLOTS_PER_SHELF,
+        )
+
+        /** Where unsaved moves were kept when shelves were narrower, newest first, with how many fit on a shelf then. */
+        val NARROWER_PENDING_LAYOUTS = listOf(
+            LocalStoreKeys.SIX_SLOT_PENDING_SHELF_LAYOUT to ShelfLayout.SIX_SLOTS_PER_SHELF,
+            LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT to ShelfLayout.LEGACY_SLOTS_PER_SHELF,
+        )
     }
 }

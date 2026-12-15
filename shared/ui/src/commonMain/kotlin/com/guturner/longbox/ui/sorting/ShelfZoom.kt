@@ -95,6 +95,34 @@ enum class ShelfZoom(
             pictureSize = 32.dp,
         ),
     ),
+
+    /** Two thirds of a shelf across (FEAT-50). */
+    WIDE(
+        slotsAcross = 8,
+        detail = PillDetail(
+            vertical = true,
+            nameSize = NameSize.TINY,
+            showKind = false,
+            showFill = false,
+            showMenu = false,
+            height = 68.dp,
+            pictureSize = 28.dp,
+        ),
+    ),
+
+    /** A whole shelf across, no scrolling sideways (FEAT-50). */
+    WHOLE_SHELF(
+        slotsAcross = ShelfLayout.SLOTS_PER_SHELF,
+        detail = PillDetail(
+            vertical = true,
+            nameSize = NameSize.TINY,
+            showKind = false,
+            showFill = false,
+            showMenu = false,
+            height = 60.dp,
+            pictureSize = 24.dp,
+        ),
+    ),
     ;
 
     /** One step closer: fewer containers across, each showing more. */

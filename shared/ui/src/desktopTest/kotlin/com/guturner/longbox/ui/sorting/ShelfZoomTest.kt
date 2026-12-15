@@ -9,6 +9,7 @@ import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.ui.FillingUpOnDark
 import com.guturner.longbox.ui.FillingUpOnLight
 import com.guturner.longbox.ui.NearlyFullOnDark
@@ -16,6 +17,7 @@ import com.guturner.longbox.ui.NearlyFullOnLight
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ShelfZoomTest {
 
@@ -27,7 +29,7 @@ class ShelfZoomTest {
     @Test
     fun testZoomRangesFromTwoToSixAcross() {
         // Then
-        assertEquals(listOf(2, 3, 4, 5, 6), ShelfZoom.entries.map { it.slotsAcross })
+        assertEquals(listOf(2, 3, 4, 5, 6, 8, 12), ShelfZoom.entries.map { it.slotsAcross })
         assertEquals(3, ShelfZoom.DEFAULT.slotsAcross)
     }
 
@@ -42,16 +44,16 @@ class ShelfZoomTest {
     fun testZoomingStopsAtEitherEnd() {
         // Then
         assertEquals(ShelfZoom.DETAILED, ShelfZoom.DETAILED.zoomedIn)
-        assertEquals(ShelfZoom.OVERVIEW, ShelfZoom.OVERVIEW.zoomedOut)
+        assertEquals(ShelfZoom.WHOLE_SHELF, ShelfZoom.WHOLE_SHELF.zoomedOut)
     }
 
     @Test
     fun testZoomingInShowsMore() {
         // Then: the fill bar and kind only up close, the menu while there's room to tap it
-        assertEquals(listOf(true, true, false, false, false), ShelfZoom.entries.map { it.detail.showFill })
-        assertEquals(listOf(true, true, false, false, false), ShelfZoom.entries.map { it.detail.showKind })
-        assertEquals(listOf(true, true, true, false, false), ShelfZoom.entries.map { it.detail.showMenu })
-        assertEquals(listOf(false, false, true, true, true), ShelfZoom.entries.map { it.detail.vertical })
+        assertEquals(listOf(true, true, false, false, false, false, false), ShelfZoom.entries.map { it.detail.showFill })
+        assertEquals(listOf(true, true, false, false, false, false, false), ShelfZoom.entries.map { it.detail.showKind })
+        assertEquals(listOf(true, true, true, false, false, false, false), ShelfZoom.entries.map { it.detail.showMenu })
+        assertEquals(listOf(false, false, true, true, true, true, true), ShelfZoom.entries.map { it.detail.vertical })
     }
 
     @Test
@@ -186,19 +188,46 @@ class ShelfZoomTest {
     }
 
     @Test
+    fun testZoomedAllTheWayOutAWholeShelfFits() {
+        // Then (FEAT-50)
+        assertEquals(ShelfLayout.SLOTS_PER_SHELF, ShelfZoom.entries.last().slotsAcross)
+        assertEquals(ShelfZoom.WHOLE_SHELF, ShelfZoom.OVERVIEW.zoomedOut.zoomedOut)
+    }
+
+    @Test
+    fun testPillsGetSmallerAsMoreFitAcross() {
+        // Then: further out never makes a container taller
+        ShelfZoom.entries.zipWithNext().drop(2).forEach { (closer, further) ->
+            assertTrue(further.detail.height <= closer.detail.height, "$further is taller than $closer")
+            assertTrue(further.detail.pictureSize <= closer.detail.pictureSize, "$further has a bigger picture than $closer")
+        }
+    }
+
+    @Test
     fun testShelvesShowAsManySlotsAsFitAcross() {
         // Given
-        val shelves = listOf(listOf<Any?>("a", "b", "c", null, null, null))
+        val shelves = listOf(listOf<Any?>("a", "b", "c") + List(9) { null })
 
         // Then
         assertEquals(3, slotsShown(shelves, ShelfZoom.STANDARD))
         assertEquals(6, slotsShown(shelves, ShelfZoom.OVERVIEW))
+        assertEquals(12, slotsShown(shelves, ShelfZoom.WHOLE_SHELF))
+    }
+
+    @Test
+    fun testAContainerAtTheEndOfAShelfWidensEveryShelfToTwelve() {
+        // Given: one container in the last of 12 slots (FEAT-50)
+        val shelves = listOf(List<Any?>(11) { null } + "l", listOf<Any?>("a") + List(11) { null })
+
+        // Then: every shelf scrolls out to it, and never past the end of a shelf
+        assertEquals(12, slotsShown(shelves, ShelfZoom.STANDARD))
+        assertEquals(12, slotsShown(shelves, ShelfZoom.WIDE))
     }
 
     @Test
     fun testShelvesWidenToTheFurthestContainer() {
         // Given: a container in slot 5 of the second shelf
-        val shelves = listOf(listOf<Any?>("a", null, null, null, null, null), listOf<Any?>(null, null, null, null, "e", null))
+        val shelves = listOf(listOf<Any?>("a") + List(11) { null }, listOf<Any?>(null, null, null, null, "e") + List(7) { null })
 
         // Then: zoomed in, every shelf shows 5 slots and they scroll sideways
         assertEquals(5, slotsShown(shelves, ShelfZoom.DETAILED))

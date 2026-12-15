@@ -10,27 +10,40 @@ package com.guturner.longbox.domain.sorting.entities
  */
 object ShelfLayout {
 
-    /** How many containers fit on one shelf (FEAT-34). */
-    const val SLOTS_PER_SHELF = 6
+    /** How many containers fit on one shelf (FEAT-50). */
+    const val SLOTS_PER_SHELF = 12
 
-    /** How many fit before FEAT-34. Layouts saved then are [widened] to [SLOTS_PER_SHELF]. */
+    /** How many fit from FEAT-34 until FEAT-50. Layouts saved then are [widened] to [SLOTS_PER_SHELF]. */
+    const val SIX_SLOTS_PER_SHELF = 6
+
+    /** How many fit before FEAT-34. Layouts saved then are [widened] to [SLOTS_PER_SHELF] too. */
     const val LEGACY_SLOTS_PER_SHELF = 3
 
     /**
-     * The 1-based slot that [legacySlot], saved when shelves held [LEGACY_SLOTS_PER_SHELF], is now:
-     * the same shelf, the same place on it. 0 or less ("not placed yet") stays as it is.
+     * The 1-based slot that [slot], saved when shelves held [from], is on shelves of [to]: the same
+     * shelf, the same place on it. 0 or less ("not placed yet") stays as it is. Widening in steps
+     * (3 to 6, then 6 to 12) lands where widening straight from 3 to 12 does.
      */
-    fun widenedSlot(legacySlot: Int): Int {
-        if (legacySlot <= 0) return legacySlot
-        val index = legacySlot - 1
-        return index / LEGACY_SLOTS_PER_SHELF * SLOTS_PER_SHELF + index % LEGACY_SLOTS_PER_SHELF + 1
+    fun widenedSlot(
+        slot: Int,
+        from: Int,
+        to: Int = SLOTS_PER_SHELF,
+    ): Int {
+        require(from in 1..to) { "Shelves only ever get wider: $from to $to" }
+        if (slot <= 0) return slot
+        val index = slot - 1
+        return index / from * to + index % from + 1
     }
 
-    /** [legacyLayout], saved when shelves held [LEGACY_SLOTS_PER_SHELF], with every container on the same shelf as before. */
-    fun <T> widened(legacyLayout: List<T?>): List<T?> {
-        val layout = MutableList<T?>(widenedSlot(legacyLayout.size).coerceAtLeast(0)) { null }
-        legacyLayout.forEachIndexed { index, id -> layout[widenedSlot(index + 1) - 1] = id }
-        return layout
+    /** [layout], saved when shelves held [from], on shelves of [to], with every container on the same shelf as before. */
+    fun <T> widened(
+        layout: List<T?>,
+        from: Int,
+        to: Int = SLOTS_PER_SHELF,
+    ): List<T?> {
+        val wide = MutableList<T?>(widenedSlot(layout.size, from, to).coerceAtLeast(0)) { null }
+        layout.forEachIndexed { index, id -> wide[widenedSlot(index + 1, from, to) - 1] = id }
+        return wide
     }
 
     /** [layout] split into shelves of [SLOTS_PER_SHELF], the last one padded with empty slots. */

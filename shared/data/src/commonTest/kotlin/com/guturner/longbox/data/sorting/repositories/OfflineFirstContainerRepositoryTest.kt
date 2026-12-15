@@ -576,14 +576,14 @@ class OfflineFirstContainerRepositoryTest {
         online = false
         val repo = newRepo(store)
 
-        // Then: c is still first on shelf 2, which now starts at slot 7
-        assertEquals(listOf("a", "b", null, null, null, null, "c"), repo.slots())
+        // Then: c is still first on shelf 2, which now starts at slot 13
+        assertEquals(listOf("a", "b") + List(10) { null } + "c", repo.slots())
         assertNull(store.read(LocalStoreKeys.LEGACY_CONTAINERS))
     }
 
     @Test
     fun testAMoveNotYetSavedWhenShelvesHeldThreeIsSavedOnItsShelf() = runTest {
-        // Given: a moved to shelf 2 while offline, before shelves held 6
+        // Given: a moved to shelf 2 while offline, when shelves held 3
         val store = InMemoryKeyValueStore()
         val pending = PendingShelfLayout(listOf("b", null, null, "a"))
         store.write(LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT, json.encodeToString(PendingShelfLayout.serializer(), pending))
@@ -593,8 +593,94 @@ class OfflineFirstContainerRepositoryTest {
         repo.refreshContainers()
 
         // Then
-        assertEquals(listOf(UpdateContainerLayoutRequest(listOf("b", null, null, null, null, null, "a"), onlyIfUnarranged = false)), layoutRequests)
+        assertEquals(listOf(UpdateContainerLayoutRequest(listOf("b") + List(11) { null } + "a", onlyIfUnarranged = false)), layoutRequests)
         assertNull(store.read(LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT))
+    }
+
+    @Test
+    fun testShelvesCachedWhenTheyHeldSixKeepTheirShelves() = runTest {
+        // Given: cached when shelves held 6 (FEAT-34), so c (slot 7) was first on shelf 2 and d last on it
+        val store = InMemoryKeyValueStore()
+        val cached = listOf(
+            container("a", sortOrder = 1, createdAt = 1),
+            container("b", sortOrder = 6, createdAt = 2),
+            container("c", sortOrder = 7, createdAt = 3),
+            container("d", sortOrder = 12, createdAt = 4),
+        )
+        store.write(LocalStoreKeys.SIX_SLOT_CONTAINERS, json.encodeToString(CachedContainers.serializer(), CachedContainers(cached, 0)))
+
+        // When: the app starts, still away from home (FEAT-50)
+        online = false
+        val repo = newRepo(store)
+
+        // Then: b still ends shelf 1's first six, and shelf 2 now starts at slot 13
+        assertEquals(listOf("a", null, null, null, null, "b") + List(6) { null } + listOf("c", null, null, null, null, "d"), repo.slots())
+        assertNull(store.read(LocalStoreKeys.SIX_SLOT_CONTAINERS))
+        assertEquals(4, json.decodeFromString(CachedContainers.serializer(), store.read(LocalStoreKeys.CONTAINERS)!!).containers.size)
+    }
+
+    @Test
+    fun testAMoveNotYetSavedWhenShelvesHeldSixIsSavedOnItsShelf() = runTest {
+        // Given: a moved to the start of shelf 2 while offline, when shelves held 6
+        val store = InMemoryKeyValueStore()
+        val pending = PendingShelfLayout(listOf("b", null, null, null, null, null, "a"))
+        store.write(LocalStoreKeys.SIX_SLOT_PENDING_SHELF_LAYOUT, json.encodeToString(PendingShelfLayout.serializer(), pending))
+        val repo = newRepo(store)
+
+        // When
+        repo.refreshContainers()
+
+        // Then: saved where it was meant to go, not part way along shelf 1
+        assertEquals(listOf(UpdateContainerLayoutRequest(listOf("b") + List(11) { null } + "a", onlyIfUnarranged = false)), layoutRequests)
+        assertNull(store.read(LocalStoreKeys.SIX_SLOT_PENDING_SHELF_LAYOUT))
+    }
+
+    @Test
+    fun testTheNewestNarrowerCacheWinsAndEveryOldOneIsDeleted() = runTest {
+        // Given: a device that kept a cache from both 3-wide and 6-wide shelves
+        val store = InMemoryKeyValueStore()
+        val sixWide = listOf(container("a", sortOrder = 7, createdAt = 1))
+        val threeWide = listOf(container("a", sortOrder = 2, createdAt = 1))
+        store.write(LocalStoreKeys.SIX_SLOT_CONTAINERS, json.encodeToString(CachedContainers.serializer(), CachedContainers(sixWide, 0)))
+        store.write(LocalStoreKeys.LEGACY_CONTAINERS, json.encodeToString(CachedContainers.serializer(), CachedContainers(threeWide, 0)))
+        store.write(LocalStoreKeys.SIX_SLOT_PENDING_SHELF_LAYOUT, json.encodeToString(PendingShelfLayout.serializer(), PendingShelfLayout(listOf(null, "a"))))
+        store.write(LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT, json.encodeToString(PendingShelfLayout.serializer(), PendingShelfLayout(listOf("a"))))
+
+        // When
+        online = false
+        val repo = newRepo(store)
+
+        // Then: the 6-wide ones, widened (a was first on shelf 2); neither old key is left behind
+        assertEquals(List(12) { null } + "a", repo.slots())
+        assertEquals(listOf(null, "a"), json.decodeFromString(PendingShelfLayout.serializer(), store.read(LocalStoreKeys.PENDING_SHELF_LAYOUT)!!).slots)
+        listOf(
+            LocalStoreKeys.SIX_SLOT_CONTAINERS,
+            LocalStoreKeys.LEGACY_CONTAINERS,
+            LocalStoreKeys.SIX_SLOT_PENDING_SHELF_LAYOUT,
+            LocalStoreKeys.LEGACY_PENDING_SHELF_LAYOUT,
+        ).forEach { assertNull(store.read(it), it) }
+    }
+
+    @Test
+    fun testACurrentCacheWinsOverANarrowerOneLeftBehind() = runTest {
+        // Given: already on 12-wide shelves, with a stale 6-wide cache left over
+        val store = InMemoryKeyValueStore()
+        store.write(
+            LocalStoreKeys.CONTAINERS,
+            json.encodeToString(CachedContainers.serializer(), CachedContainers(listOf(container("a", sortOrder = 2, createdAt = 1)), 0)),
+        )
+        store.write(
+            LocalStoreKeys.SIX_SLOT_CONTAINERS,
+            json.encodeToString(CachedContainers.serializer(), CachedContainers(listOf(container("a", sortOrder = 7, createdAt = 1)), 0)),
+        )
+
+        // When
+        online = false
+        val repo = newRepo(store)
+
+        // Then: the current one shows, and the stale one is cleared out
+        assertEquals(listOf(null, "a"), repo.slots())
+        assertNull(store.read(LocalStoreKeys.SIX_SLOT_CONTAINERS))
     }
 
     @Test
@@ -608,7 +694,7 @@ class OfflineFirstContainerRepositoryTest {
         repo.refreshContainers()
 
         // Then
-        assertEquals(listOf(UpdateContainerLayoutRequest(listOf("b", null, null, null, null, null, "a"), onlyIfUnarranged = true)), layoutRequests)
+        assertEquals(listOf(UpdateContainerLayoutRequest(listOf("b") + List(11) { null } + "a", onlyIfUnarranged = true)), layoutRequests)
     }
 
     @Test

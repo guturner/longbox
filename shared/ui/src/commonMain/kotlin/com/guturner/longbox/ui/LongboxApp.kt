@@ -38,6 +38,7 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
@@ -501,8 +502,8 @@ private fun HelpScreen(
             item {
                 HelpSection(
                     "Shelves",
-                    "Each shelf holds up to 6 containers. Pinch, or hold Ctrl (⌘ on a Mac) and turn the mouse wheel, to zoom: " +
-                        "zoom out to see up to 6 across, zoom in to see how full each box is.\n\n" +
+                    "Each shelf holds up to ${ShelfLayout.SLOTS_PER_SHELF} containers. Pinch, or hold Ctrl (⌘ on a Mac) and turn the mouse " +
+                        "wheel, to zoom: zoom all the way out to see a whole shelf across, zoom in to see how full each box is.\n\n" +
                         "Zoomed in, a shelf can hold more than fits across: swipe sideways, or on a computer press the " +
                         "← and → arrow keys, to see the rest, one container at a time.\n\n" +
                         "Long-press a container and drag it to move it. Zoom out to reach a shelf's last slots.",
