@@ -5,6 +5,8 @@ import com.guturner.longbox.contract.sorting.dtos.ComicBookDividerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
+import com.guturner.longbox.contract.sorting.dtos.LibrarySortDto
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.SaveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.UpdateContainerEntrySortRequest
@@ -59,6 +61,12 @@ class OfflineFirstContainerRepositoryTest {
     /** The account's containers as the server has them; the same for every device. */
     private var serverContainers = listOf(container("a", sortOrder = 1, createdAt = 1), container("b", sortOrder = 2, createdAt = 2))
     private var online = true
+
+    /** The account's whole-library order as the server has it (FIX-99); null for a server older than that, which sends none. */
+    private var serverLibrarySort: LibrarySortDto? = LibrarySortDto()
+
+    /** When set, the server answers library order saves with this status instead of saving. */
+    private var librarySortFailure: HttpStatusCode? = null
     private val layoutRequests = mutableListOf<UpdateContainerLayoutRequest>()
 
     /** "<method> <path after the box id>" for every request about a box's dividers. */
@@ -389,6 +397,110 @@ class OfflineFirstContainerRepositoryTest {
     }
 
     @Test
+    fun testTheLibrarysOrderIsSavedForEveryDevice() = runTest {
+        // Given (FIX-99)
+        val phone = newRepo()
+        val desktop = newRepo()
+
+        // When
+        val result = phone.updateLibrarySort(titleZToA)
+        desktop.refreshContainers()
+
+        // Then: shown here at once, and on another device once it refreshes
+        assertEquals(Result.Success(Unit), result)
+        assertEquals(LibrarySortDto(listOf(EntrySortLevelDto("TITLE", ascending = false))), serverLibrarySort)
+        assertEquals(titleZToA, phone.observeLibrarySort().first())
+        assertEquals(titleZToA, desktop.observeLibrarySort().first())
+    }
+
+    @Test
+    fun testTheLibrarysOrderIsKeptOnTheDeviceForAwayFromHome() = runTest {
+        // Given
+        val store = InMemoryKeyValueStore()
+        newRepo(store).updateLibrarySort(titleZToA)
+        online = false
+
+        // When: the app opens again, away from home
+        val reopened = newRepo(store)
+
+        // Then
+        assertEquals(titleZToA, reopened.observeLibrarySort().first())
+    }
+
+    @Test
+    fun testALibraryOrderThatCannotBeSavedGoesBack() = runTest {
+        // Given
+        val repo = newRepo()
+        repo.updateLibrarySort(titleZToA)
+        librarySortFailure = HttpStatusCode.InternalServerError
+
+        // When
+        val result = repo.updateLibrarySort(ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER))))
+
+        // Then
+        assertIs<Result.Failure>(result)
+        assertEquals(titleZToA, repo.observeLibrarySort().first())
+    }
+
+    @Test
+    fun testALibraryOrderChosenOfflineGoesBack() = runTest {
+        // Given
+        val repo = newRepo()
+        online = false
+
+        // When
+        val result = repo.updateLibrarySort(titleZToA)
+
+        // Then
+        assertIs<Result.Failure>(result)
+        assertEquals(ComicBookCollectionSortSpec(), repo.observeLibrarySort().first())
+    }
+
+    @Test
+    fun testAServerWithoutLibraryOrdersKeepsTheDevicesOrder() = runTest {
+        // Given
+        val repo = newRepo()
+        repo.updateLibrarySort(titleZToA)
+        serverLibrarySort = null
+
+        // When
+        repo.refreshContainers()
+
+        // Then
+        assertEquals(titleZToA, repo.observeLibrarySort().first())
+    }
+
+    @Test
+    fun testSavingTheShelfLayoutKeepsTheLibrarysOrder() = runTest {
+        // Given: the layout's answer carries no library order
+        val repo = newRepo()
+        repo.refreshContainers()
+        repo.updateLibrarySort(titleZToA)
+
+        // When
+        repo.updateContainerSlotMap(listOf("b", "a"))
+
+        // Then
+        assertEquals(titleZToA, repo.observeLibrarySort().first())
+    }
+
+    @Test
+    fun testAnotherDevicesClearedLibraryOrderClearsItHere() = runTest {
+        // Given
+        val phone = newRepo()
+        val desktop = newRepo()
+        phone.updateLibrarySort(titleZToA)
+        desktop.refreshContainers()
+
+        // When
+        phone.updateLibrarySort(ComicBookCollectionSortSpec())
+        desktop.refreshContainers()
+
+        // Then
+        assertEquals(ComicBookCollectionSortSpec(), desktop.observeLibrarySort().first())
+    }
+
+    @Test
     fun testDividersAreSavedForEveryDevice() = runTest {
         // Given (FEAT-47)
         val repo = newRepo()
@@ -549,6 +661,8 @@ class OfflineFirstContainerRepositoryTest {
         assertNull(store.read(LocalStoreKeys.LEGACY_SLOT_MAP))
     }
 
+    private val titleZToA = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false)))
+
     private suspend fun InMemoryKeyValueStore.pending() =
         read(LocalStoreKeys.PENDING_SHELF_LAYOUT)?.let { json.decodeFromString(PendingShelfLayout.serializer(), it) }
 
@@ -562,7 +676,14 @@ class OfflineFirstContainerRepositoryTest {
         check(online) { "unreachable" }
         val path = request.url.encodedPath
         return when {
-            request.method == HttpMethod.Get && path == "$API_V1/containers" -> containers()
+            request.method == HttpMethod.Get && path == "$API_V1/containers" -> containers(withLibrarySort = true)
+
+            request.method == HttpMethod.Put && path == "$API_V1/containers/library-sort" -> {
+                librarySortFailure?.let { return respond("", it) }
+                val body = json.decodeFromString(LibrarySortDto.serializer(), (request.body as TextContent).text)
+                serverLibrarySort = body
+                respond(json.encodeToString(LibrarySortDto.serializer(), body), HttpStatusCode.OK, jsonHeaders)
+            }
 
             request.method == HttpMethod.Post && path == "$API_V1/containers" -> {
                 val body = json.decodeFromString(CreateContainerRequest.serializer(), (request.body as TextContent).text)
@@ -642,8 +763,12 @@ class OfflineFirstContainerRepositoryTest {
         }
     }
 
-    private fun MockRequestHandleScope.containers() =
-        respond(json.encodeToString(ContainerListResponse.serializer(), ContainerListResponse(serverContainers)), HttpStatusCode.OK, jsonHeaders)
+    /** The account's containers; only the list itself comes with the library's order, as on the real server (FIX-99). */
+    private fun MockRequestHandleScope.containers(withLibrarySort: Boolean = false) = respond(
+        json.encodeToString(ContainerListResponse.serializer(), ContainerListResponse(serverContainers, serverLibrarySort.takeIf { withLibrarySort })),
+        HttpStatusCode.OK,
+        jsonHeaders,
+    )
 
     private val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
 }

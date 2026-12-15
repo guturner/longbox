@@ -323,6 +323,24 @@ class MockContainerRepository : ContainerRepository {
     }
 
     override fun observeContainers(): Flow<List<Container>> = containers
+
+    /** The whole library's order, as the account has it (FIX-99). */
+    val librarySort = MutableStateFlow(ComicBookCollectionSortSpec())
+
+    /** Every library order saved. */
+    val librarySorts = mutableListOf<ComicBookCollectionSortSpec>()
+
+    /** What saving the library's order fails with, as when the server can't be reached; null for no failure. */
+    var librarySortError: ApplicationError? = null
+
+    override fun observeLibrarySort(): Flow<ComicBookCollectionSortSpec> = librarySort
+
+    override suspend fun updateLibrarySort(sort: ComicBookCollectionSortSpec): Result<Unit> {
+        librarySorts += sort
+        librarySortError?.let { return Result.Failure(it) }
+        librarySort.value = sort
+        return Result.Success(Unit)
+    }
     override suspend fun refreshContainers(): Result<Unit> {
         refreshContainersCount++
         refreshContainersGate?.await()

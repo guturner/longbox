@@ -4,6 +4,7 @@ import com.guturner.longbox.contract.collecting.mappers.ComicBookCollectionEntry
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.LibrarySortDto
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
@@ -44,8 +45,23 @@ fun Route.containerRoutes(containers: ContainerService) {
         rateLimit(API_RATE_LIMIT) {
             route("$API_V1/containers") {
                 get {
-                    val list = containers.list(call.userId())
-                    call.respond(ContainerListResponse(list.map(ContainerMapper::asContainerDto)))
+                    val userId = call.userId()
+                    val list = containers.list(userId)
+                    // With the library's order (FIX-99), so a device has both from one request.
+                    val librarySort = when (val sort = containers.librarySort(userId)) {
+                        is Result.Success -> sort.value
+                        is Result.Failure -> return@get call.respondError(sort.error)
+                    }
+                    call.respond(ContainerListResponse(list.map(ContainerMapper::asContainerDto), LibrarySortDto(ContainerMapper.asEntrySortDtos(librarySort))))
+                }
+
+                // FIX-99: the whole library's order, the same on every device.
+                put("library-sort") {
+                    val request = call.receive<LibrarySortDto>()
+                    when (val result = containers.updateLibrarySort(call.userId(), request.levels)) {
+                        is Result.Success -> call.respond(LibrarySortDto(ContainerMapper.asEntrySortDtos(result.value)))
+                        is Result.Failure -> call.respondError(result.error)
+                    }
                 }
 
                 put("order") {

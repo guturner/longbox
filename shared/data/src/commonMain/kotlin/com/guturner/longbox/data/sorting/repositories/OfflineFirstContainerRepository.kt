@@ -6,6 +6,7 @@ import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.LibrarySortDto
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
@@ -45,6 +46,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -62,6 +64,9 @@ import kotlinx.serialization.builtins.serializer
  * The shelf layout belongs to the account, not the device: each container's [ContainerDto.sortOrder]
  * is its 1-based shelf slot. Moves show at once and are saved to the server; one made while the
  * server is unreachable is kept as a pending layout and saved on the next refresh.
+ *
+ * The whole library's order (FIX-99) is the account's too. It comes with the container list and is kept on the
+ * device; changing it needs the server, like a box's own order.
  */
 class OfflineFirstContainerRepository(
     private val apiClient: LongboxApiClient,
@@ -74,6 +79,10 @@ class OfflineFirstContainerRepository(
     private val cache = MutableStateFlow<CachedContainers?>(null)
     private val cacheMutex = Mutex()
 
+    /** The whole library's order (FIX-99), as last fetched or chosen. */
+    private val librarySort = MutableStateFlow(LibrarySortDto())
+    private val librarySortMutex = Mutex()
+
     /** A layout the server hasn't confirmed yet; it wins over the server's until it's saved. */
     private var pendingLayout: PendingShelfLayout? = null
 
@@ -81,6 +90,9 @@ class OfflineFirstContainerRepository(
 
     private val loaded = scope.launch {
         cache.value = readCache(LocalStoreKeys.CONTAINERS) ?: carryOverThreeSlotCache()
+        store.read(LocalStoreKeys.LIBRARY_SORT)
+            ?.let { runCatching { json.decodeFromString(LibrarySortDto.serializer(), it) }.getOrNull() }
+            ?.let { librarySort.value = it }
         pendingLayout = readPendingLayout(LocalStoreKeys.PENDING_SHELF_LAYOUT) ?: carryOverThreeSlotPendingLayout()
 
         // Before layouts synced, each device kept its own under LEGACY_SLOT_MAP. Carry it over
@@ -116,6 +128,8 @@ class OfflineFirstContainerRepository(
         val result = apiClient.get<ContainerListResponse> { url.takeFrom("$API_V1/containers") }
         return when (result) {
             is Result.Success -> {
+                // A server older than FIX-99 sends no library order; keep the one the device has.
+                result.value.librarySort?.let { sort -> keepLibrarySort { sort } }
                 cacheMutex.withLock {
                     // A layout still waiting to be saved stays on screen rather than snapping back.
                     val containers = pendingLayout?.let { withLayout(result.value.containers, it.slots) } ?: result.value.containers
@@ -295,6 +309,36 @@ class OfflineFirstContainerRepository(
 
             is Result.Failure -> result
         }
+    }
+
+    override fun observeLibrarySort(): Flow<ComicBookCollectionSortSpec> = librarySort.map { ContainerMapper.asEntrySort(it.levels) }.distinctUntilChanged()
+
+    override suspend fun updateLibrarySort(sort: ComicBookCollectionSortSpec): Result<Unit> {
+        loaded.join()
+        val before = librarySort.value
+        val chosen = LibrarySortDto(ContainerMapper.asEntrySortDtos(sort))
+        // Shows straight away; every device has it once the server does.
+        keepLibrarySort { chosen }
+        val result = apiClient.send {
+            method = HttpMethod.Put
+            url.takeFrom("$API_V1/containers/library-sort")
+            contentType(ContentType.Application.Json)
+            setBody(chosen)
+        }
+        if (result is Result.Failure) {
+            // Put back, unless something else changed it in the meantime.
+            keepLibrarySort { current -> if (current == chosen) before else current }
+            return result
+        }
+        return Result.Success(Unit)
+    }
+
+    /** Changes the library's order and keeps it on the device. */
+    private suspend fun keepLibrarySort(change: (LibrarySortDto) -> LibrarySortDto) = librarySortMutex.withLock {
+        loaded.join()
+        val changed = change(librarySort.value)
+        store.write(LocalStoreKeys.LIBRARY_SORT, json.encodeToString(LibrarySortDto.serializer(), changed))
+        librarySort.value = changed
     }
 
     override suspend fun addDivider(

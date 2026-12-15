@@ -8,6 +8,7 @@ import com.guturner.longbox.contract.sorting.dtos.ContainerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
+import com.guturner.longbox.contract.sorting.dtos.LibrarySortDto
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookDividerRequest
 import com.guturner.longbox.contract.sorting.dtos.RenameContainerRequest
@@ -392,6 +393,96 @@ class ContainerRoutesTest {
 
         // Then
         assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun testTheLibrarysOrderChosenOnOneDeviceComesWithTheListOnAnother() = testApplication {
+        // Given (FIX-99)
+        api()
+        val (phone, _) = signedIn()
+        val (desktop, _) = signedIn()
+        val titleZToA = LibrarySortDto(listOf(EntrySortLevelDto("TITLE", ascending = false)))
+
+        // When
+        val before = desktop.get("$API_V1/containers").body<ContainerListResponse>()
+        val saved = phone.put("$API_V1/containers/library-sort") { jsonBody(titleZToA) }
+        val after = desktop.get("$API_V1/containers").body<ContainerListResponse>()
+
+        // Then: the default until one's chosen
+        assertEquals(LibrarySortDto(), before.librarySort)
+        assertEquals(HttpStatusCode.OK, saved.status)
+        assertEquals(titleZToA, saved.body<LibrarySortDto>())
+        assertEquals(titleZToA, after.librarySort)
+    }
+
+    @Test
+    fun testEachAccountHasItsOwnLibraryOrder() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+        client.put("$API_V1/containers/library-sort") { jsonBody(LibrarySortDto(listOf(EntrySortLevelDto("TITLE")))) }
+
+        // When
+        val friends = signedIn(FRIEND_GOOGLE_TOKEN).first.get("$API_V1/containers").body<ContainerListResponse>()
+
+        // Then
+        assertEquals(LibrarySortDto(), friends.librarySort)
+    }
+
+    @Test
+    fun testClearingTheLibrarysOrderGoesBackToTheDefault() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+        client.put("$API_V1/containers/library-sort") { jsonBody(LibrarySortDto(listOf(EntrySortLevelDto("TITLE")))) }
+
+        // When
+        val response = client.put("$API_V1/containers/library-sort") { jsonBody(LibrarySortDto()) }
+
+        // Then
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(LibrarySortDto(), client.get("$API_V1/containers").body<ContainerListResponse>().librarySort)
+    }
+
+    @Test
+    fun testAnInvalidLibraryOrderIsRefused() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+
+        // When
+        val response = client.put("$API_V1/containers/library-sort") { jsonBody(LibrarySortDto(listOf(EntrySortLevelDto("SHOE_SIZE")))) }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("Unknown sort field.", response.body<ApplicationErrorDto>().message)
+        assertEquals(LibrarySortDto(), client.get("$API_V1/containers").body<ContainerListResponse>().librarySort)
+    }
+
+    @Test
+    fun testSavingTheLibrarysOrderRequiresSignIn() = testApplication {
+        // Given
+        api()
+
+        // When
+        val response = jsonClient().put("$API_V1/containers/library-sort") { jsonBody(LibrarySortDto()) }
+
+        // Then
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun testTheListFailsWhenTheLibrarysOrderCantBeRead() = testApplication {
+        // Given
+        api()
+        val (client, _) = signedIn()
+        store.librarySortFailure = IllegalStateException("database down")
+
+        // When
+        val response = client.get("$API_V1/containers")
+
+        // Then: an error, not the list without the user's order
+        assertEquals(HttpStatusCode.BadGateway, response.status)
     }
 
     @Test

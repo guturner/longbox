@@ -58,8 +58,19 @@ data class EntrySortLevelDto(
 @Serializable
 data class UpdateContainerEntrySortRequest(val levels: List<EntrySortLevelDto> = emptyList())
 
+/**
+ * The account's containers, and the order the whole library shows in (FIX-99). [librarySort] is missing from a
+ * server older than that, and from the answer to saving a shelf layout; a device keeps the order it has then.
+ */
 @Serializable
-data class ContainerListResponse(val containers: List<ContainerDto>)
+data class ContainerListResponse(
+    val containers: List<ContainerDto>,
+    val librarySort: LibrarySortDto? = null,
+)
+
+/** `PUT /api/v1/containers/library-sort`: how the whole library is ordered (FIX-99); no levels is the default order. */
+@Serializable
+data class LibrarySortDto(val levels: List<EntrySortLevelDto> = emptyList())
 
 /** A blank [name] leaves the container to name itself from the titles inside (FEAT-37). */
 @Serializable

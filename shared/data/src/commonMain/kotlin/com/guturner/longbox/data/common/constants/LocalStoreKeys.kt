@@ -5,6 +5,9 @@ object LocalStoreKeys {
     const val OUTBOX = "outbox-v1"
     const val COVER_SIZE = "cover-size-v1"
     const val CONTAINERS = "containers-cache-v2"
+
+    /** The whole library's order as last fetched or chosen, for showing it away from home (FIX-99). */
+    const val LIBRARY_SORT = "library-sort-cache-v1"
     const val THEME_MODE = "theme-mode-v1"
 
     /** How zoomed in the shelves are. Per device, since a phone and a wide monitor want different zooms. */
