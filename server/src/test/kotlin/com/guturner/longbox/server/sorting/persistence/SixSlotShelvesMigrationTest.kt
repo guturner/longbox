@@ -12,7 +12,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** V11 renumbers every container's slot for 6-container shelves (FEAT-34). */
+/** V11 renumbers every container's slot for 6-container shelves (FEAT-34). Run alone, as the database stood before V11. */
 class SixSlotShelvesMigrationTest {
 
     private lateinit var db: Database
@@ -74,7 +74,7 @@ class SixSlotShelvesMigrationTest {
         migrate()
 
         // Then: a cached layout widened on a device agrees with the server's
-        assertEquals(legacy.map(ShelfLayout::widenedSlot), slots(owner).map { it.second })
+        assertEquals(legacy.map { ShelfLayout.widenedSlot(it, from = 3, to = 6) }, slots(owner).map { it.second })
     }
 
     @Test
