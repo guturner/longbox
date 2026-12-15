@@ -6,6 +6,7 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookDividerId
@@ -201,6 +202,7 @@ class ComicBookCollectionViewModel(
     fun toggleArtist(id: ComicBookCreatorId) = updateFilter { it.copy(artistIds = it.artistIds.toggle(id)) }
     fun toggleStoryArc(key: StoryArcKey) = updateFilter { it.copy(storyArcs = it.storyArcs.toggle(key)) }
     fun toggleContainer(id: ContainerId) = updateFilter { it.copy(containerIds = it.containerIds.toggle(id)) }
+    fun toggleCharacter(id: CharacterId) = updateFilter { it.copy(characters = it.characters.toggle(id)) }
 
     /** "Clear all" in the filter menu: the filters it lists. The search bar is cleared with its own button. */
     fun clearFilters() = updateFilter { ComicBookCollectionQueryFilter(text = it.text) }

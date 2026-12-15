@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.collecting.clients.metron.mappers
 
+import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
@@ -8,6 +9,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
@@ -61,6 +63,8 @@ object MetronMapper {
             },
         storyArcs = issue.arcs.map { StoryArcRef(StoryArcId(it.id), it.name) },
         upc = issue.upc.ifBlank { null },
+        // Always a list from an issue's own record, so a comic fetched from now on is never "not looked up" (FEAT-49).
+        characters = issue.characters.distinctBy { it.id }.map { CharacterRef(CharacterId(it.id), it.name) }.sortedBy { it.name.lowercase() },
     )
 
     /** List results lack credits and publisher, so the caller supplies the publisher it filtered by. */

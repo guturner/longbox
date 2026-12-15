@@ -1,6 +1,7 @@
 package com.guturner.longbox.domain.sorting.entities
 
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
@@ -25,9 +26,11 @@ data class ComicBookCollectionFacets(
     val artists: List<Facet<ComicBookCreatorId>>,
     /** Metron's arcs and the user's own together, most used first (FEAT-33). */
     val storyArcs: List<Facet<StoryArcKey>>,
+    /** Who appears in the comics, most used first (FEAT-49). */
+    val characters: List<Facet<CharacterId>> = emptyList(),
 ) {
     companion object {
-        val EMPTY = ComicBookCollectionFacets(series = emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        val EMPTY = ComicBookCollectionFacets(series = emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
 
         fun from(entries: List<ComicBookCollectionEntry>): ComicBookCollectionFacets {
             val comics = entries.mapNotNull { it.comicBook }
@@ -37,6 +40,7 @@ data class ComicBookCollectionFacets(
                 writers = comics.flatMap { it.writers.distinct() }.facet({ it.id }, { it.name }),
                 artists = comics.flatMap { it.artists.distinct() }.facet({ it.id }, { it.name }),
                 storyArcs = entries.flatMap { it.storyArcNames().toList() }.facet({ it.first }, { it.second }),
+                characters = comics.flatMap { comic -> comic.characters.orEmpty().distinctBy { it.id } }.facet({ it.id }, { it.name }),
             )
         }
 

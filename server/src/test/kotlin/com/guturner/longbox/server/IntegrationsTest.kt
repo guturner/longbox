@@ -55,12 +55,12 @@ class IntegrationsTest {
         // When
         val integrations = Integrations.build(config(), db)
 
-        // Then: ComicVine has a key but no job, so no refresh runs
+        // Then: ComicVine has a key but no job; the refresh runs at Metron's pace, to give older issues their characters (FEAT-49)
         assertEquals(listOf(IntegrationId.METRON), integrations.enrichComicBooks.providers.map { it.source })
         assertEquals(IntegrationId.METRON, integrations.storyArcHome)
         assertNotNull(integrations.marketplace)
         assertNotNull(integrations.sellerCheck)
-        assertNull(integrations.refreshPause)
+        assertEquals(Integrations.METRON_BACKGROUND_PAUSE, integrations.refreshPause)
     }
 
     @Test
@@ -82,7 +82,7 @@ class IntegrationsTest {
         // Then
         assertEquals(listOf(IntegrationId.METRON), integrations.enrichComicBooks.providers.map { it.source })
         assertEquals(IntegrationId.METRON, integrations.storyArcHome)
-        assertNull(integrations.refreshPause)
+        assertEquals(Integrations.METRON_BACKGROUND_PAUSE, integrations.refreshPause)
     }
 
     @Test
@@ -106,7 +106,7 @@ class IntegrationsTest {
         assertNull(integrations.sellerCheck)
         assertEquals(listOf(IntegrationId.METRON), integrations.enrichComicBooks.providers.map { it.source })
         assertEquals(IntegrationId.METRON, integrations.storyArcHome)
-        assertNull(integrations.refreshPause)
+        assertEquals(Integrations.METRON_BACKGROUND_PAUSE, integrations.refreshPause)
     }
 
     @Test
@@ -124,6 +124,28 @@ class IntegrationsTest {
     }
 
     @Test
+    fun testCharactersCanComeFromComicVine() {
+        // Given (FEAT-49)
+        val yaml = "capabilities:\n  characters: [comicvine, metron]\n  storyArcs: [metron]\n  issueSummaries: [metron]\n"
+
+        // When
+        val integrations = Integrations.build(config(yaml), db)
+
+        // Then: ComicVine is asked, so the refresh runs at its pace
+        assertEquals(listOf(IntegrationId.METRON, IntegrationId.COMICVINE), integrations.enrichComicBooks.providers.map { it.source })
+        assertEquals(30.seconds, integrations.refreshPause)
+    }
+
+    @Test
+    fun testCharactersOffWithoutComicVineMeansNoRefresh() {
+        // When
+        val integrations = Integrations.build(config("capabilities:\n  characters: []\n"), db)
+
+        // Then: Metron's details all come with its issues, so there's nothing to fill in
+        assertNull(integrations.refreshPause)
+    }
+
+    @Test
     fun testNoBackgroundBudgetMeansNoRefresh() {
         assertNull(Integrations.build(config(recommended.replace("backgroundRequestsPerHour: 120", "backgroundRequestsPerHour: 0")), db).refreshPause)
     }
@@ -135,6 +157,7 @@ class IntegrationsTest {
             "capabilities:\n  storyArcs: [gcd]" to "capabilities.storyArcs names \"gcd\"",
             "capabilities:\n  storyArcs: [ebay]" to "ebay can't do storyArcs; providers that can: metron, comicvine",
             "capabilities:\n  catalog: [comicvine]" to "comicvine can't do catalog; providers that can: metron",
+            "capabilities:\n  characters: [ebay]" to "ebay can't do characters; providers that can: metron, comicvine",
             "capabilities:\n  catalog: []" to "capabilities.catalog needs an enabled provider",
             "providers:\n  metron: { enabled: false }" to "capabilities.catalog needs an enabled provider",
         )

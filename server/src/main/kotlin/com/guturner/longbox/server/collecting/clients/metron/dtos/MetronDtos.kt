@@ -94,6 +94,8 @@ data class MetronIssue(
     val desc: String = "",
     val image: String? = null,
     val arcs: List<MetronGeneric> = emptyList(),
+    /** Who appears in the issue (FEAT-49); each also carries a `modified` time, which isn't needed. */
+    val characters: List<MetronGeneric> = emptyList(),
     val credits: List<MetronCredit> = emptyList(),
     val variants: List<MetronVariant> = emptyList(),
     /** The same issue's ComicVine id (FEAT-45). */

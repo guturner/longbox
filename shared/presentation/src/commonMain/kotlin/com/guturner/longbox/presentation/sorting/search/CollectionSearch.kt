@@ -11,6 +11,7 @@ import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
  * A query is clauses joined by AND, case-insensitive:
  *   publisher IS DC Comics AND issue BETWEEN 30 AND 50
  *   writer CONTAINS king AND year >= 2020
+ *   character IS Batman                     (FEAT-49)
  *   barcode = 76194134182900111
  *   batman                                  (no field: matches anywhere)
  * A value runs until an AND that starts the next clause (one followed by a field name), so
@@ -30,6 +31,7 @@ enum class SearchField(
     ARTIST("artist", listOf("artist"), Kind.TEXT),
     CREATOR("creator", listOf("creator"), Kind.TEXT),
     ARC("arc", listOf("arc", "event", "storyarc"), Kind.TEXT),
+    CHARACTER("character", listOf("character", "characters"), Kind.TEXT),
     YEAR("year", listOf("year"), Kind.NUMBER),
     CONTAINER("container", listOf("container", "box"), Kind.TEXT),
     BARCODE("barcode", listOf("barcode", "upc"), Kind.BARCODE),
@@ -278,6 +280,7 @@ object CollectionSearch {
             SearchField.ARTIST -> comic?.artists?.map { it.name }.orEmpty()
             SearchField.CREATOR -> comic?.credits?.map { it.comicBookCreator.name }.orEmpty()
             SearchField.ARC -> comic?.storyArcs?.map { it.name }.orEmpty() + entry.userStoryArcs.map { it.name } + aliases.aliasesOf(entry)
+            SearchField.CHARACTER -> comic?.characters?.map { it.name }.orEmpty()
             SearchField.YEAR -> listOfNotNull((comic?.storeDate ?: comic?.coverDate)?.year?.toString())
             SearchField.CONTAINER -> listOfNotNull(entry.containerName)
             SearchField.BARCODE -> listOf(entry.scannedBarcode)

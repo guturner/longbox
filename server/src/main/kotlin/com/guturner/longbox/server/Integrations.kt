@@ -49,8 +49,8 @@ class Integrations(
         val id: IntegrationId,
         val capabilities: Set<Capability>,
     ) {
-        METRON(IntegrationId.METRON, setOf(Capability.CATALOG, Capability.STORY_ARCS, Capability.ISSUE_SUMMARIES)),
-        COMICVINE(IntegrationId.COMICVINE, setOf(Capability.STORY_ARCS, Capability.ISSUE_SUMMARIES)),
+        METRON(IntegrationId.METRON, setOf(Capability.CATALOG, Capability.STORY_ARCS, Capability.ISSUE_SUMMARIES, Capability.CHARACTERS)),
+        COMICVINE(IntegrationId.COMICVINE, setOf(Capability.STORY_ARCS, Capability.ISSUE_SUMMARIES, Capability.CHARACTERS)),
         EBAY(IntegrationId.EBAY, setOf(Capability.MARKETPLACE)),
         ;
 
@@ -104,7 +104,12 @@ class Integrations(
                     ?: ComicVineLimits().backgroundRequestsPerHour,
             )
             val comicVine = config.comicVine?.takeIf { integrations.isEnabled(IntegrationId.COMICVINE) }?.let { comicVineConfig ->
-                CachedComicVineCatalog(db, ComicVineClient(comicVineConfig, comicVineLimits), crossReferences = catalog)
+                CachedComicVineCatalog(
+                    db,
+                    ComicVineClient(comicVineConfig, comicVineLimits),
+                    crossReferences = catalog,
+                    answersCharacters = IntegrationId.COMICVINE in integrations.providersFor(Capability.CHARACTERS),
+                )
             }
 
             val ebay = config.ebay?.takeIf { integrations.isEnabled(IntegrationId.EBAY) }?.let { ebayConfig ->
@@ -131,9 +136,11 @@ class Integrations(
             // Arcs saved from a catalog that's no longer listed still open, while that catalog is enabled.
             val arcLookups = (arcCatalogs + listOfNotNull(catalog, comicVine)).distinctBy { it.source }
             val marketplace = ebay?.takeIf { active(Capability.MARKETPLACE).isNotEmpty() }
-            val enrich = EnrichComicBooksUseCase(detailsFor(Capability.ISSUE_SUMMARIES), detailsFor(Capability.STORY_ARCS))
-            // The background refresh only runs for ComicVine, and only when a job uses it.
+            val enrich = EnrichComicBooksUseCase(detailsFor(Capability.ISSUE_SUMMARIES), detailsFor(Capability.STORY_ARCS), detailsFor(Capability.CHARACTERS))
+            // The background refresh runs for ComicVine when a job uses it, at its share of ComicVine's budget. Without
+            // it, it still runs while Metron does characters, to fetch issues cached before FEAT-49 again for theirs.
             val refreshesComicVine = enrich.providers.any { it.source == IntegrationId.COMICVINE }
+            val metronCharacters = IntegrationId.METRON in active(Capability.CHARACTERS)
 
             return Integrations(
                 catalog = catalog,
@@ -143,12 +150,19 @@ class Integrations(
                 storyArcHome = arcCatalogs.firstOrNull()?.source,
                 marketplace = marketplace,
                 sellerCheck = marketplace,
-                refreshPause = comicVineLimits.backgroundRequestsPerHour.takeIf { refreshesComicVine && it > 0 }?.let { (SECONDS_PER_HOUR / it).seconds },
+                refreshPause = when {
+                    refreshesComicVine -> comicVineLimits.backgroundRequestsPerHour.takeIf { it > 0 }?.let { (SECONDS_PER_HOUR / it).seconds }
+                    metronCharacters -> METRON_BACKGROUND_PAUSE
+                    else -> null
+                },
             )
         }
 
         /** eBay publishes a daily Browse limit only; this just spreads a burst of price checks out. */
         private const val EBAY_REQUESTS_PER_MINUTE = 60
         private const val SECONDS_PER_HOUR = 3_600
+
+        /** One Metron issue every 30 seconds: 120 an hour, a small share of what Metron allows, for a refresh nobody waits on. */
+        internal val METRON_BACKGROUND_PAUSE = 30.seconds
     }
 }

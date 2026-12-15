@@ -15,4 +15,5 @@ capabilities:
   catalog:        [metron]
   storyArcs:      [comicvine, metron]
   issueSummaries: [comicvine, metron]
+  characters:     [metron]       # every comic is Metron's, so each character is one filter entry
   marketplace:    [ebay]

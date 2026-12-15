@@ -336,6 +336,7 @@ private fun SignedInApp(
                 storyArcs = storyArcsVm,
                 onBrowseArcs = { nav.navigate(StoryArcsRoute) },
                 onShowArc = { key -> showInLibrary(ComicBookCollectionQueryFilter(storyArcs = setOf(key))) },
+                onShowCharacter = { id -> showInLibrary(ComicBookCollectionQueryFilter(characters = setOf(id))) },
                 origin = ComicDetailOrigin.entries.firstOrNull { it.name == route.origin } ?: ComicDetailOrigin.LIBRARY,
             )
         }
@@ -513,8 +514,8 @@ private fun HelpScreen(
                 HelpSection(
                     "Search",
                     "The search bar above the shelves searches your whole collection. Type words to match anywhere, or clauses joined by AND: " +
-                        "publisher IS DC Comics AND issue BETWEEN 30 AND 50, writer CONTAINS king, year >= 2020, arc IS Absolute Power. " +
-                        "Fields: publisher, series, issue, writer, artist, creator, arc, year, container, barcode. " +
+                        "publisher IS DC Comics AND issue BETWEEN 30 AND 50, writer CONTAINS king, year >= 2020, arc IS Absolute Power, " +
+                        "character IS Batman. Fields: publisher, series, issue, writer, artist, creator, arc, character, year, container, barcode. " +
                         "Suggestions complete what you're typing. Containers with matches stay in colour with a count; the rest fade.\n\n" +
                         "The barcode button beside the search bar scans a comic and searches for it.",
                 )

@@ -43,6 +43,20 @@ class IssueDetailsRefresherTest {
     }
 
     @Test
+    fun testMetronIsAskedOnlyForIssuesCachedBeforeCharacters() = runTest {
+        // Given (FEAT-49): Metron does characters; comic 2 was fetched after FEAT-49, the others before
+        val withCharacters = EnrichComicBooksUseCase(listOf(metron), listOf(metron), listOf(metron))
+        val library = comics.map { if (it.id == ComicBookId(2)) it.copy(characters = emptyList()) else it }
+
+        // When
+        val lookedUp = IssueDetailsRefresher(withCharacters, { library }, pause = 30.seconds, sleep = { sleeps += it }).refreshOnce()
+
+        // Then
+        assertEquals(2, lookedUp)
+        assertEquals(listOf(ComicBookId(1), ComicBookId(3)), metron.lookedUp)
+    }
+
+    @Test
     fun testASecondPassHasNothingToDo() = runTest {
         // Given
         val refresher = refresher()

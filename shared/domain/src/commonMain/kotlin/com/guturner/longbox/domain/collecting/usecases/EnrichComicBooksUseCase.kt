@@ -6,19 +6,21 @@ import com.guturner.longbox.domain.collecting.repositories.IssueDetailsRepositor
 import com.guturner.longbox.domain.common.valueOrNull
 
 /**
- * Gives comics their summary and story arcs from the providers `integrations.yml` lists for each; the first one
- * with an answer wins (FEAT-45). An empty list switches that detail off, so list the catalog itself (Metron) to
- * fall back to its own.
+ * Gives comics their summary, story arcs and characters from the providers `integrations.yml` lists for each; the
+ * first one with an answer wins (FEAT-45, FEAT-49). An empty list switches that detail off, so list the catalog
+ * itself (Metron) to fall back to its own.
  */
 class EnrichComicBooksUseCase(
     summaries: List<IssueDetailsRepository>,
     storyArcs: List<IssueDetailsRepository>,
+    characters: List<IssueDetailsRepository> = emptyList(),
 ) {
     private val summaryProviders = summaries
     private val storyArcProviders = storyArcs
+    private val characterProviders = characters
 
-    /** Every provider in either list, once each: what a background refresh keeps filled in. */
-    val providers: List<IssueDetailsRepository> = (summaries + storyArcs).distinctBy { it.source }
+    /** Every provider in any list, once each: what a background refresh keeps filled in. */
+    val providers: List<IssueDetailsRepository> = (summaries + storyArcs + characters).distinctBy { it.source }
 
     /** For lists: known details only, so no provider is called. A comic not looked up yet gets the next provider's. */
     suspend fun cached(comicBooks: List<ComicBook>): List<ComicBook> {
@@ -35,19 +37,27 @@ class EnrichComicBooksUseCase(
         }
     }
 
-    /** For a background refresh: the comics in [comicBooks] that [provider] hasn't looked up yet. */
+    /**
+     * For a background refresh: the comics in [comicBooks] that [provider] hasn't looked up yet. For a `characters`
+     * provider that includes comics it looked up before it knew characters (FEAT-49), so those fill in by themselves.
+     */
     suspend fun notLookedUp(
         provider: IssueDetailsRepository,
         comicBooks: List<ComicBook>,
     ): List<ComicBook> {
         val known = provider.cachedIssueDetails(comicBooks)
-        return comicBooks.filter { it.id !in known }
+        val asksForCharacters = characterProviders.any { it.source == provider.source }
+        return comicBooks.filter { comic ->
+            val details = known[comic.id]
+            details == null || (asksForCharacters && details.characters == null)
+        }
     }
 
     private suspend fun ComicBook.withDetails(details: suspend (IssueDetailsRepository) -> IssueDetails?): ComicBook {
         val summary = summaryProviders.firstAnswer(details) { it.hasSummary }?.summary
         val arcs = storyArcProviders.firstAnswer(details) { it.hasStoryArcs }?.storyArcs
-        return copy(summary = summary, storyArcs = arcs.orEmpty())
+        val cast = characterProviders.firstAnswer(details) { it.hasCharacters }?.characters
+        return copy(summary = summary, storyArcs = arcs.orEmpty(), characters = cast.orEmpty().sortedBy { it.name.lowercase() })
     }
 
     private suspend fun List<IssueDetailsRepository>.firstAnswer(

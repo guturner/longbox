@@ -13,8 +13,12 @@ import com.guturner.longbox.domain.Fixtures.snyderComicBookCreator
 import com.guturner.longbox.domain.Fixtures.writer
 import com.guturner.longbox.domain.Fixtures.xMenComicBookSeries
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.CharacterRef
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -256,5 +260,66 @@ class ComicBookCollectionQueryFilterTest {
 
         // Then
         assertEquals(listOf(1L, 3L, 2L), sorted.map { it.addedAtEpochMillis })
+    }
+
+    private val batman = CharacterRef(CharacterId(1), "Batman")
+    private val robin = CharacterRef(CharacterId(2), "Robin")
+    private val comicVineBatman = CharacterRef(CharacterId(1, IntegrationId.COMICVINE), "Batman")
+
+    private fun withCast(
+        entry: ComicBookCollectionEntry,
+        vararg cast: CharacterRef,
+    ) = entry.copy(comicBook = entry.comicBook!!.copy(characters = cast.toList()))
+
+    @Test
+    fun testCharacterFilterMatchesAnyChosenCharacter() {
+        // Given (FEAT-49)
+        val entries = listOf(withCast(batman10, batman, robin), withCast(batman2, robin), withCast(absolute1, batman), xMen1)
+
+        // When
+        val filter = ComicBookCollectionQueryFilter(characters = setOf(batman.id))
+
+        // Then
+        assertEquals(listOf(1L, 3L), entries.filter(filter::matches).map { it.comicBook!!.id.value })
+        assertFalse(filter.isEmpty)
+    }
+
+    @Test
+    fun testCharacterIdsFromAnotherCatalogDontMatch() {
+        // Given: Metron's Batman and ComicVine's share a number, but not a catalog
+        val filter = ComicBookCollectionQueryFilter(characters = setOf(comicVineBatman.id))
+
+        // Then
+        assertFalse(filter.matches(withCast(batman10, batman)))
+        assertTrue(filter.matches(withCast(batman2, comicVineBatman)))
+    }
+
+    @Test
+    fun testACharacterFilterSkipsComicsNotLookedUpYet() {
+        // Given: cached before FEAT-49, so no cast yet
+        val notYet = batman10.copy(comicBook = batman10.comicBook!!.copy(characters = null))
+
+        // Then
+        assertFalse(ComicBookCollectionQueryFilter(characters = setOf(batman.id)).matches(notYet))
+    }
+
+    @Test
+    fun testTextSearchFindsCharacters() {
+        // Then
+        assertTrue(ComicBookCollectionQueryFilter(text = "rob").matches(withCast(xMen1, robin)))
+        assertFalse(ComicBookCollectionQueryFilter(text = "rob").matches(xMen1))
+    }
+
+    @Test
+    fun testCharacterFacetsCountEachComicOnce() {
+        // Given: Batman twice on one comic's list, as a catalog might send him
+        val entries = listOf(withCast(batman10, batman, batman, robin), withCast(absolute1, batman), withCast(batman2, robin), xMen1)
+
+        // When
+        val facets = ComicBookCollectionFacets.from(entries)
+
+        // Then: most used first, then A to Z
+        assertEquals(listOf(Facet(batman.id, "Batman", 2), Facet(robin.id, "Robin", 2)), facets.characters)
+        assertTrue(ComicBookCollectionFacets.EMPTY.characters.isEmpty())
     }
 }

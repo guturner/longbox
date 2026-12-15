@@ -1,9 +1,11 @@
 package com.guturner.longbox.presentation.sorting.search
 
+import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ContainerId
@@ -38,6 +40,7 @@ class CollectionSearchTest {
         arc: String? = null,
         year: Int? = null,
         barcode: String = "7596060955820011$id".take(17),
+        characters: List<String>? = null,
     ): ComicBookCollectionEntry {
         val pub = when (publisher) {
             1 -> Fixtures.dcComicBookPublisher
@@ -50,6 +53,7 @@ class CollectionSearchTest {
             credits = listOfNotNull(writer?.let { ComicBookCreatorCredit(ComicBookCreatorRef(ComicBookCreatorId(1), it), setOf(ComicBookCreatorRole.WRITER)) }),
             storyArcs = listOfNotNull(arc?.let { StoryArcRef(StoryArcId(1), it) }),
             storeDate = year?.let { CalendarDate(it, 1, 1) },
+            characters = characters?.mapIndexed { i, name -> CharacterRef(CharacterId(i + 1L), name) },
         )
         return Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId(id), comic, containerId = container, scannedBarcode = barcode)
             .copy(containerName = container?.value)
@@ -237,5 +241,43 @@ class CollectionSearchTest {
         assertEquals(listOf(batman30), all.filter { CollectionSearch.matches(it, CollectionSearch.parse("saga batman"), aliases) })
         assertEquals(1, CollectionSearch.search(all, query, aliases)?.matchCount)
         assertTrue("Bane Saga" in CollectionSearch.suggest("arc is ba", all, aliases).map { it.label })
+    }
+
+    private val castOfThree = entry("6", 1, "Detective Comics", "1027", dcBox, characters = listOf("Batman", "Catwoman", "Alfred Pennyworth"))
+    private val catwomanSolo = entry("7", 1, "Catwoman", "1", null, characters = listOf("Catwoman"))
+    private val notLookedUp = entry("8", 1, "Detective Comics", "1028", dcBox)
+    private val withCasts = all + listOf(castOfThree, catwomanSolo, notLookedUp)
+
+    private fun castHits(text: String) = withCasts.filter { CollectionSearch.matches(it, CollectionSearch.parse(text)) }
+
+    @Test
+    fun testCharactersCanBeSearchedByName() {
+        // Then (FEAT-49)
+        assertEquals(listOf(castOfThree), castHits("character IS batman"))
+        assertEquals(listOf(castOfThree, catwomanSolo), castHits("character CONTAINS cat"))
+        assertEquals(listOf(castOfThree), castHits("characters IS Catwoman AND series IS Detective Comics"))
+    }
+
+    @Test
+    fun testACharacterIsNotAWholeComicWithoutThem() {
+        // Then: comics without a cast (or none looked up yet) don't have Catwoman
+        assertEquals(withCasts - listOf(castOfThree, catwomanSolo), castHits("character IS NOT Catwoman"))
+    }
+
+    @Test
+    fun testPlainWordsFindCharactersToo() {
+        // Then: "alfred" is only in a cast
+        assertEquals(listOf(castOfThree), castHits("alfred"))
+    }
+
+    @Test
+    fun testCharactersAreSuggested() {
+        // When
+        val fields = CollectionSearch.suggest("char", withCasts).map { it.text }
+        val values = CollectionSearch.suggest("character IS cat", withCasts).map { it.text }
+
+        // Then: the field, then the collection's own characters, most common first
+        assertEquals(listOf("CHARACTER "), fields)
+        assertEquals(listOf("character IS Catwoman "), values)
     }
 }

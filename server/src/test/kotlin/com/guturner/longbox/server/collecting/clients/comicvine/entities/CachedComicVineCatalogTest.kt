@@ -1,9 +1,11 @@
 package com.guturner.longbox.server.collecting.clients.comicvine.entities
 
+import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
@@ -16,6 +18,8 @@ import com.guturner.longbox.server.collecting.clients.comicvine.ComicVineSamples
 import com.guturner.longbox.server.common.ComicVineConfig
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.RateLimiter
+import com.guturner.longbox.server.common.prepare
+import com.guturner.longbox.server.common.update
 import com.guturner.longbox.server.rowCount
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -42,6 +46,12 @@ class CachedComicVineCatalogTest {
     private val crossReferences = MockCrossReferences()
 
     private val comic = Fixtures.comicBook(153866)
+
+    /** Looked up, and ComicVine has nothing: no characters either, rather than "not asked yet" (FEAT-49). */
+    private val nothing = IssueDetails(characters = emptyList())
+    private val cast =
+        listOf(CharacterRef(CharacterId(1699, IntegrationId.COMICVINE), "Batman"), CharacterRef(CharacterId(1807, IntegrationId.COMICVINE), "Superman"))
+    private var answersCharacters = false
     private val dcKo = StoryArcRef(StoryArcId(61292, IntegrationId.COMICVINE), "\"Justice League\" DC K.O.")
 
     @BeforeTest
@@ -65,6 +75,7 @@ class CachedComicVineCatalogTest {
         ),
         crossReferences,
         now = { now },
+        answersCharacters = answersCharacters,
     )
 
     @Test
@@ -112,9 +123,9 @@ class CachedComicVineCatalogTest {
         val details = catalog.findIssueDetails(comic)
 
         // Then: nothing is asked of ComicVine, and the answer is kept
-        assertEquals(Result.Success(IssueDetails.NONE), details)
+        assertEquals(Result.Success(nothing), details)
         assertTrue(paths.isEmpty())
-        assertEquals(mapOf(comic.id to IssueDetails.NONE), catalog.cachedIssueDetails(listOf(comic)))
+        assertEquals(mapOf(comic.id to nothing), catalog.cachedIssueDetails(listOf(comic)))
     }
 
     @Test
@@ -124,7 +135,7 @@ class CachedComicVineCatalogTest {
         body = { ComicVineSamples.NOT_FOUND }
 
         // When / Then
-        assertEquals(Result.Success(IssueDetails.NONE), catalog().findIssueDetails(comic))
+        assertEquals(Result.Success(nothing), catalog().findIssueDetails(comic))
     }
 
     @Test
@@ -267,5 +278,66 @@ class CachedComicVineCatalogTest {
         assertTrue(paths.isEmpty())
         body = { ComicVineSamples.BAD_KEY }
         assertEquals(Result.Failure(ApplicationError.Unauthorized), catalog.searchStoryArcs("owls"))
+    }
+
+    /** As if the row was written before FEAT-49, when there was no characters column to fill. */
+    private suspend fun forgetCharacters() = db.transaction { prepare("update integration_issue_details set characters = null").update() }
+
+    @Test
+    fun testCharactersAreCreditedAToZ() = runTest {
+        // When (FEAT-49)
+        val details = (catalog().findIssueDetails(comic) as Result.Success).value
+
+        // Then: the nameless credit is skipped, and they're remembered
+        assertEquals(cast, details.characters)
+        assertEquals(cast, catalog().cachedIssueDetails(listOf(comic)).getValue(comic.id).characters)
+    }
+
+    @Test
+    fun testDetailsFromBeforeCharactersAreLookedUpAgainForThem() = runTest {
+        // Given: ComicVine answers the characters job, and the row has none yet
+        answersCharacters = true
+        catalog().findIssueDetails(comic)
+        forgetCharacters()
+        paths.clear()
+
+        // When
+        val details = (catalog().findIssueDetails(comic) as Result.Success).value
+
+        // Then
+        assertEquals(cast, details.characters)
+        assertEquals(listOf("/api/issue/4000-1137136/"), paths)
+    }
+
+    @Test
+    fun testDetailsFromBeforeCharactersAreKeptWhenComicVineDoesntDoCharacters() = runTest {
+        // Given
+        catalog().findIssueDetails(comic)
+        forgetCharacters()
+        paths.clear()
+
+        // When
+        val details = (catalog().findIssueDetails(comic) as Result.Success).value
+
+        // Then: no budget spent on characters nobody shows; the list still sees them as "not asked"
+        assertEquals(null, details.characters)
+        assertTrue(paths.isEmpty())
+        assertEquals(null, catalog().cachedIssueDetails(listOf(comic)).getValue(comic.id).characters)
+    }
+
+    @Test
+    fun testOnlyCharactersStillCountsAsSomething() = runTest {
+        // Given: ComicVine has characters for an old issue, but no summary or arcs
+        val old = comic.copy(storeDate = CalendarDate.parse("2020-01-01"))
+        body = { """{"error":"OK","status_code":1,"results":{"id":1137136,"character_credits":[{"id":1699,"name":"Batman"}]}}""" }
+        catalog().findIssueDetails(old)
+        paths.clear()
+
+        // When: three weeks later, past the 14 days kept for "nothing"
+        now = now.plus(Duration.ofDays(21))
+        catalog().findIssueDetails(old)
+
+        // Then: still cached, as a real answer
+        assertTrue(paths.isEmpty())
     }
 }

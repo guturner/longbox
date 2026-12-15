@@ -24,6 +24,11 @@ data class ComicBook(
     /** Story arcs, which is where crossover events such as "Absolute Power" live. */
     val storyArcs: List<StoryArcRef>,
     val upc: String?,
+    /**
+     * Who appears in the issue, A to Z (FEAT-49). Null until the `characters` provider has been asked, as for a
+     * comic cached before FEAT-49; empty when it knows of none.
+     */
+    val characters: List<CharacterRef>? = null,
 ) {
     val displayTitle: String get() = "${series.name} (${series.yearBegan}) #${issueNumber.raw}"
 

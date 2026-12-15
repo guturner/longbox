@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ContainerId
@@ -71,6 +72,8 @@ fun ComicBookDetailScreen(
     storyArcs: UserStoryArcsViewModel? = null,
     onBrowseArcs: () -> Unit = {},
     onShowArc: (StoryArcKey) -> Unit = {},
+    /** Opens the library showing the comics a character is in (FEAT-49). */
+    onShowCharacter: (CharacterId) -> Unit = {},
     /** Where the page was opened from, which decides the actions it offers (FEAT-34). */
     origin: ComicDetailOrigin = ComicDetailOrigin.LIBRARY,
 ) {
@@ -118,6 +121,8 @@ fun ComicBookDetailScreen(
                     onShowInLibrary = onShowArc,
                     onEdit = { arcSheet.open(editableCopies) }.takeIf { storyArcs != null && origin.managesCopies && editableCopies.isNotEmpty() },
                 )
+
+                CharactersSection(c.value.characters.orEmpty(), onShowInLibrary = onShowCharacter)
 
                 if (c.value.credits.isNotEmpty()) {
                     CollapsibleSection(title = "Credits") {

@@ -1,5 +1,6 @@
 package com.guturner.longbox.contract.collecting.mappers
 
+import com.guturner.longbox.contract.collecting.dtos.CharacterRefDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCoverDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookSeriesDto
@@ -7,21 +8,25 @@ import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorCreditDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorRefDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookPublisherDto
 import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
+import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeries
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.constants.ComicBookCreatorRole
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorCredit
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorRef
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -268,5 +273,38 @@ class ComicBookMapperTest {
 
         // Then: covers, credit order, role sets, dates and story arcs all survive
         assertEquals(comicBook, roundTripped)
+    }
+
+    @Test
+    fun testCharactersRoundTripWithTheirCatalog() {
+        // Given (FEAT-49)
+        val cast = listOf(CharacterRef(CharacterId(1), "Batman"), CharacterRef(CharacterId(1699, IntegrationId.COMICVINE), "Alfred Pennyworth"))
+
+        // When
+        val dto = ComicBookMapper.asComicBookDto(comicBook.copy(characters = cast))
+
+        // Then: Metron's travel without a source, as arcs do
+        assertEquals(listOf(CharacterRefDto(1, "Batman"), CharacterRefDto(1699, "Alfred Pennyworth", "comicvine")), dto.characters)
+        assertEquals(cast, ComicBookMapper.asComicBook(dto).characters)
+    }
+
+    @Test
+    fun testNoCharactersYetStaysNoCharactersYet() {
+        // Then: not looked up isn't the same as a cast of nobody
+        assertNull(ComicBookMapper.asComicBookDto(comicBook.copy(characters = null)).characters)
+        assertEquals(emptyList(), ComicBookMapper.asComicBookDto(comicBook.copy(characters = emptyList())).characters)
+    }
+
+    @Test
+    fun testAComicCachedBeforeCharactersHasNone() {
+        // Given: a payload as written before FEAT-49, with no characters field at all
+        val json = Json.encodeToString(ComicBookDto.serializer(), ComicBookMapper.asComicBookDto(comicBook.copy(characters = null)))
+
+        // When
+        val read = ComicBookMapper.asComicBook(Json.decodeFromString(ComicBookDto.serializer(), json))
+
+        // Then
+        assertTrue("characters" !in json)
+        assertNull(read.characters)
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
@@ -19,6 +20,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookSeries
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
@@ -325,5 +327,30 @@ class ComicBookDetailSectionsTest {
 
         // Then
         onNodeWithText("Already on your pull list through DC Comics.").assertExists()
+    }
+
+    private val batman = CharacterRef(CharacterId(1), "Batman")
+    private val superman = CharacterRef(CharacterId(1807, IntegrationId.COMICVINE), "Superman")
+
+    @Test
+    fun testCharactersStartFoldedAndOpenTheLibrary() = runComposeUiTest {
+        // Given (FEAT-49)
+        setContent { CharactersSection(listOf(batman, superman)) { calls += "library $it" } }
+
+        // When / Then: a long cast stays out of the way until asked for
+        onNodeWithText("Batman").assertDoesNotExist()
+        onNodeWithText("Characters (2)").performClick()
+        onNodeWithTag(DETAIL_CHARACTERS_TAG).assertExists()
+        onNodeWithText("Superman").performClick()
+        assertEquals(listOf("library ${superman.id}"), calls)
+    }
+
+    @Test
+    fun testNoCharactersMeansNoSection() = runComposeUiTest {
+        // Given: none credited, or none looked up yet
+        setContent { CharactersSection(emptyList()) { calls += "library $it" } }
+
+        // Then
+        onNodeWithText("Characters", substring = true).assertDoesNotExist()
     }
 }

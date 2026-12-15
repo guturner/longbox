@@ -1,6 +1,8 @@
 package com.guturner.longbox.server.collecting.clients.comicvine.entities
 
+import com.guturner.longbox.contract.collecting.dtos.CharacterRefDto
 import com.guturner.longbox.contract.collecting.mappers.CatalogSearchMapper
+import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper
 import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
 import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
 import com.guturner.longbox.contract.sorting.mappers.StoryArcMapper
@@ -27,6 +29,7 @@ import com.guturner.longbox.server.common.update
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.sql.Connection
+import java.sql.ResultSet
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
@@ -43,6 +46,11 @@ class CachedComicVineCatalog(
     private val crossReferences: ComicBookCrossReferenceRepository,
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val now: () -> Instant = Instant::now,
+    /**
+     * Whether ComicVine answers the `characters` job (FEAT-49). Then details cached before FEAT-49, which have no
+     * characters, are looked up again; otherwise they're used as they are, so no budget goes on unused characters.
+     */
+    private val answersCharacters: Boolean = false,
 ) : IssueDetailsRepository,
     StoryArcCatalogRepository {
 
@@ -50,6 +58,7 @@ class CachedComicVineCatalog(
 
     private val arcSearchCache = ConcurrentHashMap<String, Pair<Instant, List<StoryArcRef>>>()
     private val arcRefs = ListSerializer(StoryArcRefDto.serializer())
+    private val characterRefs = ListSerializer(CharacterRefDto.serializer())
 
     /** Only details still fresh count as known, so the background refresh looks expired ones up again. */
     override suspend fun cachedIssueDetails(comicBooks: Collection<ComicBook>): Map<ComicBookId, IssueDetails> {
@@ -57,10 +66,10 @@ class CachedComicVineCatalog(
         val byId = comicBooks.associateBy { it.id.value }
         val rows = db.transaction {
             prepare(
-                "select issue_id, summary, story_arcs::text as story_arcs, fetched_at from integration_issue_details where source = ? and issue_id = any(?)",
+                "$ROW_COLUMNS from integration_issue_details where source = ? and issue_id = any(?)",
                 source.value,
                 createArrayOf("bigint", byId.keys.toTypedArray()),
-            ).queryList { rs -> Row(rs.getLong("issue_id"), rs.getString("summary"), rs.getString("story_arcs"), rs.instant("fetched_at")!!) }
+            ).queryList(::asRow)
         }
         return rows.filter { row -> byId[row.issueId]?.let { row.isFresh(it) } == true }.associate { ComicBookId(it.issueId) to it.details }
     }
@@ -68,17 +77,17 @@ class CachedComicVineCatalog(
     /** Cached details, else ComicVine's issue. Stale details are better than none when ComicVine can't answer. */
     override suspend fun findIssueDetails(comicBook: ComicBook): Result<IssueDetails> {
         val cached = readRow(comicBook.id)
-        if (cached != null && cached.isFresh(comicBook)) return Result.Success(cached.details)
+        if (cached != null && cached.isFresh(comicBook) && !(answersCharacters && cached.details.characters == null)) return Result.Success(cached.details)
 
         val cvId = when (val found = crossReferences.findComicBookIdIn(comicBook.id, source)) {
             is Result.Failure -> return cached?.let { Result.Success(it.details) } ?: found
             is Result.Success -> found.value
         }
-        if (cvId == null) return Result.Success(store(comicBook.id, IssueDetails.NONE))
+        if (cvId == null) return Result.Success(store(comicBook.id, NOTHING))
 
         return when (val issue = comicVine.issue(cvId)) {
             is Result.Failure -> cached?.let { Result.Success(it.details) } ?: issue
-            is Result.Success -> Result.Success(store(comicBook.id, issue.value?.let(ComicVineMapper::asIssueDetails) ?: IssueDetails.NONE))
+            is Result.Success -> Result.Success(store(comicBook.id, issue.value?.let(ComicVineMapper::asIssueDetails) ?: NOTHING))
         }
     }
 
@@ -134,10 +143,10 @@ class CachedComicVineCatalog(
 
     private suspend fun readRow(id: ComicBookId): Row? = db.transaction {
         prepare(
-            "select issue_id, summary, story_arcs::text as story_arcs, fetched_at from integration_issue_details where source = ? and issue_id = ?",
+            "$ROW_COLUMNS from integration_issue_details where source = ? and issue_id = ?",
             source.value,
             id.value,
-        ).querySingle { rs -> Row(rs.getLong("issue_id"), rs.getString("summary"), rs.getString("story_arcs"), rs.instant("fetched_at")!!) }
+        ).querySingle(::asRow)
     }
 
     private suspend fun store(
@@ -145,7 +154,8 @@ class CachedComicVineCatalog(
         details: IssueDetails,
     ): IssueDetails {
         val arcs = details.storyArcs?.let { json.encodeToString(arcRefs, it.map(CatalogSearchMapper::asStoryArcRefDto)) }
-        db.transaction { upsert(id, details.summary, arcs) }
+        val characters = details.characters?.let { json.encodeToString(characterRefs, it.map(ComicBookMapper::asCharacterRefDto)) }
+        db.transaction { upsert(id, details.summary, arcs, characters) }
         return details
     }
 
@@ -153,35 +163,51 @@ class CachedComicVineCatalog(
         id: ComicBookId,
         summary: String?,
         arcs: String?,
+        characters: String?,
     ) {
         prepare(
             """
-            insert into integration_issue_details (source, issue_id, summary, story_arcs, fetched_at) values (?, ?, ?, cast(? as jsonb), ?)
+            insert into integration_issue_details (source, issue_id, summary, story_arcs, characters, fetched_at)
+            values (?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?)
             on conflict (source, issue_id) do update
-                set summary = excluded.summary, story_arcs = excluded.story_arcs, fetched_at = excluded.fetched_at
+                set summary = excluded.summary, story_arcs = excluded.story_arcs, characters = excluded.characters, fetched_at = excluded.fetched_at
             """.trimIndent(),
             source.value,
             id.value,
             summary,
             arcs,
+            characters,
             now(),
         ).update()
     }
+
+    private fun asRow(rs: ResultSet) = Row(
+        rs.getLong("issue_id"),
+        rs.getString("summary"),
+        rs.getString("story_arcs"),
+        rs.getString("characters"),
+        rs.instant("fetched_at")!!,
+    )
 
     private inner class Row(
         val issueId: Long,
         summary: String?,
         arcsJson: String?,
+        charactersJson: String?,
         val fetchedAt: Instant,
     ) {
-        val details = IssueDetails(summary, arcsJson?.let { json.decodeFromString(arcRefs, it).map(CatalogSearchMapper::asStoryArcRef) })
+        val details = IssueDetails(
+            summary,
+            arcsJson?.let { json.decodeFromString(arcRefs, it).map(CatalogSearchMapper::asStoryArcRef) },
+            charactersJson?.let { json.decodeFromString(characterRefs, it).map(ComicBookMapper::asCharacterRef) },
+        )
 
         /** New issues gain summaries and arcs in the weeks after release, so look them up again sooner. */
         fun isFresh(comicBook: ComicBook): Boolean {
             val released = comicBook.storeDate ?: comicBook.coverDate
             val recent = released == null || Duration.between(Instant.ofEpochSecond(released.epochDay * SECONDS_PER_DAY), now()).toDays() < RECENT_DAYS
             val ttl = when {
-                !details.hasSummary && !details.hasStoryArcs -> NOTHING_TTL
+                !details.hasSummary && !details.hasStoryArcs && !details.hasCharacters -> NOTHING_TTL
                 recent -> RECENT_ISSUE_TTL
                 else -> ISSUE_TTL
             }
@@ -190,6 +216,11 @@ class CachedComicVineCatalog(
     }
 
     private companion object {
+        const val ROW_COLUMNS = "select issue_id, summary, story_arcs::text as story_arcs, characters::text as characters, fetched_at"
+
+        /** ComicVine has nothing for the issue: no summary, arcs or characters, but looked up all the same. */
+        val NOTHING = IssueDetails(characters = emptyList())
+
         val RECENT_ISSUE_TTL: Duration = Duration.ofDays(7)
         val ISSUE_TTL: Duration = Duration.ofDays(90)
 

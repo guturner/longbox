@@ -1,10 +1,12 @@
 package com.guturner.longbox.server.collecting.clients.metron.entities
 
+import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
@@ -669,14 +671,68 @@ class CachedMetronCatalogTest {
     fun testMetronsDetailsAreItsIssuesOwn() = runTest {
         // Given
         val arc = StoryArcRef(StoryArcId(ARC_ID), "The Zoo")
-        val comic = Fixtures.comicBook(id = ISSUE_ID).copy(summary = "Batman begins.", storyArcs = listOf(arc))
+        val comic = Fixtures.comicBook(id = ISSUE_ID).copy(summary = "Batman begins.", storyArcs = listOf(arc), characters = listOf(batman))
         val catalog = catalog()
 
         // When / Then
         assertEquals(IntegrationId.METRON, catalog.source)
-        assertEquals(mapOf(comic.id to IssueDetails("Batman begins.", listOf(arc))), catalog.cachedIssueDetails(listOf(comic)))
-        assertEquals(Result.Success(IssueDetails("Batman begins.", listOf(arc))), catalog.findIssueDetails(comic))
+        assertEquals(mapOf(comic.id to IssueDetails("Batman begins.", listOf(arc), listOf(batman))), catalog.cachedIssueDetails(listOf(comic)))
+        assertEquals(Result.Success(IssueDetails("Batman begins.", listOf(arc), listOf(batman))), catalog.findIssueDetails(comic))
         assertTrue(requests.isEmpty())
+    }
+
+    private val batman = CharacterRef(CharacterId(1), "Batman")
+    private val alfred = CharacterRef(CharacterId(2), "Alfred Pennyworth")
+
+    @Test
+    fun testAnIssuesCharactersComeWithIt() = runTest {
+        // When (FEAT-49)
+        val comic = (catalog().findComicBookById(ComicBookId(ISSUE_ID)) as Result.Success).value
+
+        // Then: A to Z
+        assertEquals(listOf(alfred, batman), comic.characters)
+    }
+
+    @Test
+    fun testAnIssueCachedBeforeCharactersIsFetchedAgainForThem() = runTest {
+        // Given: cached before FEAT-49, so its record has no characters
+        val catalog = catalog()
+        val cachedBefore = (catalog.findComicBookById(ComicBookId(ISSUE_ID)) as Result.Success).value.copy(characters = null)
+        requests.clear()
+
+        // When
+        val details = catalog.findIssueDetails(cachedBefore)
+
+        // Then: fetched once, and saved, so the library has them from then on
+        assertEquals(listOf(alfred, batman), (details as Result.Success).value.characters)
+        assertEquals(listOf("/api/issue/$ISSUE_ID/"), requests)
+        assertEquals(listOf(alfred, batman), (catalog.findComicBookById(ComicBookId(ISSUE_ID)) as Result.Success).value.characters)
+    }
+
+    @Test
+    fun testARateLimitWhileFetchingCharactersIsPassedOn() = runTest {
+        // Given
+        val cachedBefore = Fixtures.comicBook(id = ISSUE_ID).copy(summary = "Batman begins.")
+        metronStatus = HttpStatusCode.TooManyRequests
+
+        // When
+        val details = catalog().findIssueDetails(cachedBefore)
+
+        // Then: so a background refresh stops asking until its next pass
+        assertIs<ApplicationError.RateLimited>((details as Result.Failure).error)
+    }
+
+    @Test
+    fun testOtherFailuresWhileFetchingCharactersKeepWhatsCached() = runTest {
+        // Given
+        val cachedBefore = Fixtures.comicBook(id = ISSUE_ID).copy(summary = "Batman begins.")
+        metronStatus = HttpStatusCode.BadGateway
+
+        // When
+        val details = catalog().findIssueDetails(cachedBefore)
+
+        // Then: the summary still shows; the characters are still owed
+        assertEquals(Result.Success(IssueDetails("Batman begins.", emptyList(), null)), details)
     }
 
     private companion object {
@@ -711,7 +767,9 @@ class CachedMetronCatalogTest {
             {"id":$ISSUE_ID,"publisher":{"id":2,"name":"DC Comics"},
              "series":{"id":9000,"name":"Absolute Batman","sort_name":"Absolute Batman","volume":1,"year_began":2024},
              "number":"1","name":["The Zoo, Part One"],"store_date":"2024-10-09","upc":"$BARCODE",
-             "credits":[{"id":$CREATOR_ID,"creator":"Scott Snyder","role":[{"id":1,"name":"Writer"}]}]}
+             "credits":[{"id":$CREATOR_ID,"creator":"Scott Snyder","role":[{"id":1,"name":"Writer"}]}],
+             "characters":[{"id":1,"name":"Batman","modified":"2024-10-01T12:00:00-04:00"},
+                           {"id":2,"name":"Alfred Pennyworth","modified":"2024-10-01T12:00:00-04:00"}]}
         """.trimIndent()
     }
 }

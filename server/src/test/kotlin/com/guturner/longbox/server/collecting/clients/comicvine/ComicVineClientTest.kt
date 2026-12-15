@@ -75,7 +75,7 @@ class ComicVineClientTest {
         assertEquals("/api/issue/4000-1137136/", request.url.encodedPath)
         assertEquals("s3cret-key", request.url.parameters["api_key"])
         assertEquals("json", request.url.parameters["format"])
-        assertEquals("id,name,issue_number,deck,description,story_arc_credits,site_detail_url", request.url.parameters["field_list"])
+        assertEquals("id,name,issue_number,deck,description,story_arc_credits,character_credits,site_detail_url", request.url.parameters["field_list"])
         assertEquals("Longbox/1.0 (test)", request.headers[HttpHeaders.UserAgent])
     }
 

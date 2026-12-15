@@ -13,6 +13,9 @@ enum class Capability(val key: String) {
     CATALOG("catalog"),
     STORY_ARCS("storyArcs"),
     ISSUE_SUMMARIES("issueSummaries"),
+
+    /** Who appears in each issue (FEAT-49). */
+    CHARACTERS("characters"),
     MARKETPLACE("marketplace"),
 }
 
@@ -54,6 +57,7 @@ data class IntegrationsConfig(
             Capability.CATALOG to listOf(IntegrationId.METRON),
             Capability.STORY_ARCS to listOf(IntegrationId.METRON),
             Capability.ISSUE_SUMMARIES to listOf(IntegrationId.METRON),
+            Capability.CHARACTERS to listOf(IntegrationId.METRON),
             Capability.MARKETPLACE to listOf(IntegrationId.EBAY),
         )
 

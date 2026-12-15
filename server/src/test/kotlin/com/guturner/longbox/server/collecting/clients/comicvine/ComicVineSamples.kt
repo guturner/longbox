@@ -11,6 +11,10 @@ object ComicVineSamples {
             """"issue_number":"1","name":"Chapter One: Into the Ring","site_detail_url":"https:\/\/comicvine.gamespot.com\/dc-ko-1\/4000-1137136\/",""" +
             """"story_arc_credits":[{"api_detail_url":"https:\/\/comicvine.gamespot.com\/api\/story_arc\/4045-61292\/","id":61292,""" +
             """"name":"\"Justice League\" DC K.O.","site_detail_url":"https:\/\/comicvine.gamespot.com\/justice-league-dc-ko\/4045-61292\/"}],""" +
+            """"character_credits":[{"api_detail_url":"https:\/\/comicvine.gamespot.com\/api\/character\/4005-1807\/","id":1807,""" +
+            """"name":"Superman","site_detail_url":"https:\/\/comicvine.gamespot.com\/superman\/4005-1807\/"},""" +
+            """{"api_detail_url":"https:\/\/comicvine.gamespot.com\/api\/character\/4005-1699\/","id":1699,"name":"Batman",""" +
+            """"site_detail_url":"https:\/\/comicvine.gamespot.com\/batman\/4005-1699\/"},{"id":1,"name":" "}],""" +
             """"volume":{"id":167495,"name":"DC K.O."}},"version":"1.0"}"""
 
     /** `story_arc/4045-61292/`: a one-line deck, and a description that's a reading order. */

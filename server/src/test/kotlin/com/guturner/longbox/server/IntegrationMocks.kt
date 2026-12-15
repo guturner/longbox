@@ -28,7 +28,7 @@ class StoryArcCatalogOf(
 }
 
 /**
- * A provider of summaries and arcs. With [catalogsOwn], it answers with each comic's own (as Metron does);
+ * A provider of summaries, arcs and characters. With [catalogsOwn], it answers with each comic's own (as Metron does);
  * otherwise from [known] (its cache) and [lookups] (what asking it finds). Set [failure] to make lookups fail.
  */
 class MockIssueDetailsRepository(
@@ -40,11 +40,18 @@ class MockIssueDetailsRepository(
     val lookedUp = mutableListOf<ComicBookId>()
     var failure: ApplicationError? = null
 
-    override suspend fun cachedIssueDetails(comicBooks: Collection<ComicBook>): Map<ComicBookId, IssueDetails> =
-        if (catalogsOwn) comicBooks.associate { it.id to IssueDetails(it.summary, it.storyArcs) } else known.filterKeys { id -> comicBooks.any { it.id == id } }
+    override suspend fun cachedIssueDetails(comicBooks: Collection<ComicBook>): Map<ComicBookId, IssueDetails> = if (catalogsOwn) {
+        comicBooks.associate { it.id to IssueDetails(it.summary, it.storyArcs, it.characters) }
+    } else {
+        known.filterKeys { id -> comicBooks.any { it.id == id } }
+    }
 
     override suspend fun findIssueDetails(comicBook: ComicBook): Result<IssueDetails> {
-        if (catalogsOwn) return Result.Success(IssueDetails(comicBook.summary, comicBook.storyArcs))
+        // As Metron does, an issue cached before FEAT-49 is fetched again for its characters.
+        if (catalogsOwn) {
+            if (comicBook.characters == null) lookedUp += comicBook.id
+            return Result.Success(IssueDetails(comicBook.summary, comicBook.storyArcs, comicBook.characters.orEmpty()))
+        }
         lookedUp += comicBook.id
         failure?.let { return Result.Failure(it) }
         known[comicBook.id]?.let { return Result.Success(it) }
