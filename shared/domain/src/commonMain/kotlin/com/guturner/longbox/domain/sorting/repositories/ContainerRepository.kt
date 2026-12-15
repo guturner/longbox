@@ -37,6 +37,15 @@ interface ContainerRepository {
     ): Result<Container>
     suspend fun deleteContainer(id: ContainerId): Result<Unit>
 
+    /** The order the whole library shows in, the same on every device (FIX-99); empty for the default order. */
+    fun observeLibrarySort(): Flow<ComicBookCollectionSortSpec>
+
+    /**
+     * Shows [sort] for the whole library at once and saves it for every device on the account (FIX-99); an empty
+     * [sort] goes back to the default order. If it can't be saved, the order before it comes back.
+     */
+    suspend fun updateLibrarySort(sort: ComicBookCollectionSortSpec): Result<Unit>
+
     /**
      * Puts a divider in box [id] at [position] among everything in it (FEAT-47), for every device on the account.
      * Answers the box as it now stands, its dividers' positions fitted around the new one. Needs the server.

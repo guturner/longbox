@@ -807,6 +807,78 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
+    fun testSortingTheWholeLibrarySavesItForEveryDevice() {
+        // Given
+        givenComicsInContainer()
+
+        // When: not viewing one container (FIX-99)
+        viewModel.applyUserSort(titleZToA)
+
+        // Then: saved for the account, not to a container
+        assertEquals(listOf(titleZToA), containerRepository.librarySorts)
+        assertTrue(containerRepository.entrySorts.isEmpty())
+        assertEquals(titleZToA, viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E3, E2, E1), displayedIds())
+    }
+
+    @Test
+    fun testTheWholeLibraryOpensInTheAccountsOrder() {
+        // Given: ordered on another device
+        givenComicsInContainer()
+
+        // When
+        containerRepository.librarySort.value = titleZToA
+
+        // Then
+        assertEquals(titleZToA, viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E3, E2, E1), displayedIds())
+    }
+
+    @Test
+    fun testTheLibrarysOrderDoesNotApplyToAContainer() {
+        // Given
+        givenComicsInContainer()
+        containerRepository.librarySort.value = titleZToA
+
+        // When
+        viewModel.toggleContainer(C1)
+
+        // Then: the box keeps its own (default) order
+        assertNull(viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E1, E2, E3), displayedIds())
+    }
+
+    @Test
+    fun testClearingTheLibrarysOrderSavesTheDefault() {
+        // Given
+        givenComicsInContainer()
+        containerRepository.librarySort.value = titleZToA
+
+        // When
+        viewModel.applyUserSort(null)
+
+        // Then
+        assertEquals(listOf(ComicBookCollectionSortSpec()), containerRepository.librarySorts)
+        assertNull(viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E1, E2, E3), displayedIds())
+    }
+
+    @Test
+    fun testALibraryOrderThatCannotBeSavedSaysWhy() {
+        // Given
+        givenComicsInContainer()
+        containerRepository.librarySortError = ApplicationError.Offline
+
+        // When
+        viewModel.applyUserSort(titleZToA)
+
+        // Then: the order the account has stays
+        assertEquals(ApplicationError.Offline.toUiMessage(), viewModel.state.value.message)
+        assertNull(viewModel.state.value.userSortSpec)
+        assertEquals(listOf(E1, E2, E3), displayedIds())
+    }
+
+    @Test
     fun testWithoutContainersTheOrderIsKeptForThisVisit() {
         // Given
         val viewModel = newViewModel(containerRepository = null)

@@ -155,6 +155,8 @@ class MockContainerRepository(initial: List<Container> = emptyList()) : Containe
         sort: ComicBookCollectionSortSpec,
     ): Result<Container> = error("not used")
     override suspend fun deleteContainer(id: ContainerId): Result<Unit> = error("not used")
+    override fun observeLibrarySort(): Flow<ComicBookCollectionSortSpec> = error("not used")
+    override suspend fun updateLibrarySort(sort: ComicBookCollectionSortSpec): Result<Unit> = error("not used")
     override suspend fun moveComicBookCollectionEntryToContainer(
         comicBookCollectionEntryId: ComicBookCollectionEntryId,
         containerId: ContainerId,

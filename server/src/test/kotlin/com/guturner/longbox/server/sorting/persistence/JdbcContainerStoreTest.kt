@@ -303,6 +303,42 @@ class JdbcContainerStoreTest {
     }
 
     @Test
+    fun testTheLibrarysOrderIsSavedPerAccountAndReplaced() = runTest {
+        // Given (FIX-99)
+        val byTitle = ComicBookCollectionSortSpec(
+            listOf(
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE),
+                ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER, ascending = false),
+            ),
+        )
+        val byIssue = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER)))
+
+        // When
+        val before = store.librarySort(owner)
+        store.saveLibrarySort(owner, byTitle)
+        val afterFirst = store.librarySort(owner)
+        store.saveLibrarySort(owner, byIssue)
+
+        // Then: the default until chosen; the latest wins; nobody else's changes
+        assertEquals(ComicBookCollectionSortSpec(), before)
+        assertEquals(byTitle, afterFirst)
+        assertEquals(byIssue, store.librarySort(owner))
+        assertEquals(ComicBookCollectionSortSpec(), store.librarySort(stranger))
+    }
+
+    @Test
+    fun testTheLibrarysOrderCanGoBackToTheDefault() = runTest {
+        // Given
+        store.saveLibrarySort(owner, ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE))))
+
+        // When
+        store.saveLibrarySort(owner, ComicBookCollectionSortSpec())
+
+        // Then
+        assertEquals(ComicBookCollectionSortSpec(), store.librarySort(owner))
+    }
+
+    @Test
     fun testEntrySortOfAnotherUsersContainerIsNotChanged() = runTest {
         // Given
         val theirs = givenContainer("Their Box", userId = stranger)

@@ -2,6 +2,7 @@ package com.guturner.longbox.contract.sorting.mappers
 
 import com.guturner.longbox.contract.sorting.dtos.ComicBookDividerDto
 import com.guturner.longbox.contract.sorting.dtos.ContainerDto
+import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
 import com.guturner.longbox.contract.sorting.dtos.SaveComicBookDividerRequest
 import com.guturner.longbox.domain.common.ComicBookDividerId
@@ -17,6 +18,7 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -141,5 +143,14 @@ class ContainerMapperTest {
         assertEquals(SaveComicBookDividerRequest("1.1 Owls", "PINK", 7), request)
         assertEquals(draft, ContainerMapper.asComicBookDividerDraft(request))
         assertNull(ContainerMapper.asComicBookDividerDraft(request.copy(color = "TEAL")))
+    }
+
+    @Test
+    fun testAListFromAServerWithoutLibraryOrdersHasNone() {
+        // When: FIX-99's servers add the library's order; older ones don't have it
+        val list = Json.decodeFromString(ContainerListResponse.serializer(), """{"containers":[]}""")
+
+        // Then: null, so a device keeps the order it has rather than clearing it
+        assertNull(list.librarySort)
     }
 }

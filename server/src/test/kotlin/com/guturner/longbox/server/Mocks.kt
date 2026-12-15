@@ -369,6 +369,25 @@ class MockContainerStore : ContainerStore {
         sort: ComicBookCollectionSortSpec,
     ): Container? = update(userId, containerId) { it.copy(entrySort = sort) }
 
+    /** The order each user chose for their whole library (FIX-99). */
+    val librarySorts = mutableMapOf<UUID, ComicBookCollectionSortSpec>()
+
+    /** Reading the library's order fails, while the containers still read. */
+    var librarySortFailure: RuntimeException? = null
+
+    override suspend fun librarySort(userId: UUID): ComicBookCollectionSortSpec {
+        librarySortFailure?.let { throw it }
+        return librarySorts[userId] ?: ComicBookCollectionSortSpec()
+    }
+
+    override suspend fun saveLibrarySort(
+        userId: UUID,
+        sort: ComicBookCollectionSortSpec,
+    ) {
+        writeFailure?.let { throw it }
+        if (sort.levels.isEmpty()) librarySorts.remove(userId) else librarySorts[userId] = sort
+    }
+
     override suspend fun delete(
         userId: UUID,
         containerId: UUID,

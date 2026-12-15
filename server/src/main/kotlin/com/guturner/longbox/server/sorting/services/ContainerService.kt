@@ -136,10 +136,9 @@ class ContainerService(
     ): Result<Container> {
         val id = runCatching { UUID.fromString(containerId) }.getOrNull()
             ?: return Result.Failure(ApplicationError.NotFound)
-        val sort = ContainerMapper.asEntrySort(levels)
-        if (sort.levels.size != levels.size) return Result.Failure(ApplicationError.InvalidInput("Unknown sort field."))
-        if (!sort.isValid) {
-            return Result.Failure(ApplicationError.InvalidInput("Sort by up to ${ComicBookCollectionSortSpec.MAX_LEVELS} different fields."))
+        val sort = when (val read = asValidSort(levels)) {
+            is Result.Success -> read.value
+            is Result.Failure -> return read
         }
         return runCatching {
             val updated = store.updateEntrySort(userId, id, sort) ?: return Result.Failure(ApplicationError.NotFound)
@@ -149,6 +148,39 @@ class ContainerService(
             onSuccess = { Result.Success(it) },
             onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "updateEntrySort failed")) },
         )
+    }
+
+    /** The order the user's whole library shows in (FIX-99); empty until they've chosen one, for the default order. */
+    suspend fun librarySort(userId: UUID): Result<ComicBookCollectionSortSpec> = runCatching { store.librarySort(userId) }
+        .fold(
+            onSuccess = { Result.Success(it) },
+            onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "librarySort failed")) },
+        )
+
+    /** Saves how the user's whole library is ordered, for every device on the account (FIX-99); no levels is the default order. */
+    suspend fun updateLibrarySort(
+        userId: UUID,
+        levels: List<EntrySortLevelDto>,
+    ): Result<ComicBookCollectionSortSpec> {
+        val sort = when (val read = asValidSort(levels)) {
+            is Result.Success -> read.value
+            is Result.Failure -> return read
+        }
+        return runCatching { store.saveLibrarySort(userId, sort) }
+            .fold(
+                onSuccess = { Result.Success(sort) },
+                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "updateLibrarySort failed")) },
+            )
+    }
+
+    /** [levels] as a sort, refused when one names no field or there are too many. */
+    private fun asValidSort(levels: List<EntrySortLevelDto>): Result<ComicBookCollectionSortSpec> {
+        val sort = ContainerMapper.asEntrySort(levels)
+        if (sort.levels.size != levels.size) return Result.Failure(ApplicationError.InvalidInput("Unknown sort field."))
+        if (!sort.isValid) {
+            return Result.Failure(ApplicationError.InvalidInput("Sort by up to ${ComicBookCollectionSortSpec.MAX_LEVELS} different fields."))
+        }
+        return Result.Success(sort)
     }
 
     suspend fun updateLabel(

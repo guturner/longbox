@@ -70,23 +70,26 @@ class ComicBookCollectionViewModel(
     private val query = MutableStateFlow(ComicBookCollectionQuery())
     private val transient = MutableStateFlow(Transient())
 
-    /** The library's sort while not viewing one container; kept on this device for this visit. */
-    private val selectedUserSort = MutableStateFlow<ComicBookCollectionSortSpec?>(null)
+    /** The library's sort with no containers to save it with: kept on this device for this visit. */
+    private val selectedUserSort = MutableStateFlow(ComicBookCollectionSortSpec())
+
+    /** The library's sort while not viewing one container: the account's, the same on every device (FIX-99). */
+    private val librarySort: Flow<ComicBookCollectionSortSpec> = containerRepository?.observeLibrarySort() ?: selectedUserSort
 
     /** A container's comic order picked here and still being saved; shown until the saved one arrives. */
     private val unsavedContainerSort = MutableStateFlow<Pair<ContainerId, ComicBookCollectionSortSpec>?>(null)
 
     /**
      * The order the comics show in. Viewing one container, it's that container's own order, saved
-     * for the account so every device shows the same (FIX-64); otherwise the library's.
+     * for the account so every device shows the same (FIX-64); otherwise the library's, saved the same way (FIX-99).
      */
     private val userSort: Flow<ComicBookCollectionSortSpec?> = combine(
         query,
-        selectedUserSort,
+        librarySort,
         containerRepository?.observeContainers() ?: flowOf(emptyList()),
         unsavedContainerSort,
-    ) { q, librarySort, containers, unsaved ->
-        val containerId = containerWithOwnOrder(q) ?: return@combine librarySort
+    ) { q, library, containers, unsaved ->
+        val containerId = containerWithOwnOrder(q) ?: return@combine library.takeIf { it.levels.isNotEmpty() }
         val sort = unsaved?.takeIf { it.first == containerId }?.second ?: containers.firstOrNull { it.id == containerId }?.entrySort
         sort?.takeIf { it.levels.isNotEmpty() }
     }
@@ -273,14 +276,21 @@ class ComicBookCollectionViewModel(
     }
 
     /**
-     * Orders the comics by [spec] (null for the default order). Viewing one container, the order is
-     * saved to it straight away, for every device; if it can't be saved, the saved order comes back.
+     * Orders the comics by [spec] (null for the default order), saved straight away for every device: to the
+     * container in view, or else to the whole library (FIX-99). If it can't be saved, the saved order comes back.
      */
     fun applyUserSort(spec: ComicBookCollectionSortSpec?) {
         val containerId = containerWithOwnOrder(query.value)
         val repository = containerRepository
-        if (containerId == null || repository == null) {
-            selectedUserSort.value = spec
+        if (repository == null) {
+            selectedUserSort.value = spec ?: ComicBookCollectionSortSpec()
+            return
+        }
+        if (containerId == null) {
+            viewModelScope.launch {
+                val result = repository.updateLibrarySort(spec ?: ComicBookCollectionSortSpec())
+                if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
+            }
             return
         }
         val unsaved = containerId to (spec ?: ComicBookCollectionSortSpec())

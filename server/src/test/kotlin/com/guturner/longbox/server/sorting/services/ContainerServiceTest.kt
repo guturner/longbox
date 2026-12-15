@@ -606,6 +606,60 @@ class ContainerServiceTest {
     }
 
     @Test
+    fun testTheLibrarysOrderIsTheAccountsOnceChosen() = runTest {
+        // Given (FIX-99)
+        val titleZToA = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false)))
+
+        // When
+        val before = service.librarySort(userId)
+        val saved = service.updateLibrarySort(userId, listOf(EntrySortLevelDto("TITLE", ascending = false)))
+
+        // Then: the default until chosen; then the user's, not anyone else's
+        assertEquals(Result.Success(ComicBookCollectionSortSpec()), before)
+        assertEquals(Result.Success(titleZToA), saved)
+        assertEquals(Result.Success(titleZToA), service.librarySort(userId))
+        assertEquals(Result.Success(ComicBookCollectionSortSpec()), service.librarySort(otherUserId))
+    }
+
+    @Test
+    fun testUpdateLibrarySortWithNoLevelsGoesBackToTheDefault() = runTest {
+        // Given
+        service.updateLibrarySort(userId, listOf(EntrySortLevelDto("TITLE")))
+
+        // When
+        val result = service.updateLibrarySort(userId, emptyList())
+
+        // Then
+        assertEquals(Result.Success(ComicBookCollectionSortSpec()), result)
+        assertTrue(store.librarySorts.isEmpty())
+    }
+
+    @Test
+    fun testUpdateLibrarySortRefusesWhatABoxsOrderRefuses() = runTest {
+        // When
+        val unknown = service.updateLibrarySort(userId, listOf(EntrySortLevelDto("SHOE_SIZE")))
+        val tooMany = service.updateLibrarySort(userId, listOf("TITLE", "ISSUE_NUMBER", "WRITER", "ARTIST").map { EntrySortLevelDto(it) })
+        val twice = service.updateLibrarySort(userId, listOf(EntrySortLevelDto("TITLE"), EntrySortLevelDto("TITLE", ascending = false)))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Unknown sort field.")), unknown)
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Sort by up to 3 different fields.")), tooMany)
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Sort by up to 3 different fields.")), twice)
+        assertTrue(store.librarySorts.isEmpty())
+    }
+
+    @Test
+    fun testLibrarySortDatabaseFailuresAreUnexpected() = runTest {
+        // Given
+        store.writeFailure = IllegalStateException("connection reset")
+        store.librarySortFailure = IllegalStateException("connection reset")
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), service.librarySort(userId))
+        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), service.updateLibrarySort(userId, emptyList()))
+    }
+
+    @Test
     fun testUpdateLabel() = runTest {
         // Given
         val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)

@@ -84,6 +84,15 @@ interface ContainerStore : EntryContainerAssigner {
         containerId: UUID,
         sort: ComicBookCollectionSortSpec,
     ): Container?
+
+    /** The order the user's whole library shows in (FIX-99); empty until they've chosen one. */
+    suspend fun librarySort(userId: UUID): ComicBookCollectionSortSpec
+
+    /** Keeps the order the user chose for their whole library, in place of any before it; empty goes back to the default. */
+    suspend fun saveLibrarySort(
+        userId: UUID,
+        sort: ComicBookCollectionSortSpec,
+    )
     suspend fun delete(
         userId: UUID,
         containerId: UUID,
@@ -344,6 +353,30 @@ class JdbcContainerStore(
             prepare("update container set entry_sort = ? where id = ? and user_id = ?", asEntrySortText(sort), containerId, userId).update()
         }
         return if (updated == 0) null else find(userId, containerId)
+    }
+
+    override suspend fun librarySort(userId: UUID): ComicBookCollectionSortSpec = db.transaction {
+        prepare("select entry_sort from library_sort where user_id = ?", userId).querySingle { rs -> asEntrySort(rs.getString("entry_sort")) }
+    } ?: ComicBookCollectionSortSpec()
+
+    override suspend fun saveLibrarySort(
+        userId: UUID,
+        sort: ComicBookCollectionSortSpec,
+    ) = db.transaction {
+        val text = asEntrySortText(sort)
+        if (text == null) {
+            prepare("delete from library_sort where user_id = ?", userId).update()
+        } else {
+            prepare(
+                """
+                insert into library_sort (user_id, entry_sort) values (?, ?)
+                on conflict (user_id) do update set entry_sort = excluded.entry_sort, updated_at = now()
+                """.trimIndent(),
+                userId,
+                text,
+            ).update()
+        }
+        Unit
     }
 
     override suspend fun delete(
