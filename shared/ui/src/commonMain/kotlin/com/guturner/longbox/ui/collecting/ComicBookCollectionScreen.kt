@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -270,9 +271,15 @@ internal fun ComicBookCollectionScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            activeContainer?.name ?: "Longbox · ${state.totalInCollection}",
+                            activeContainer?.name ?: collectionTitle(state.totalInCollection),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            // From 1,000 comics the count runs off a phone's top bar at full size (FIX-95).
+                            style = if (activeContainer == null && shrinksCollectionTitle(state.totalInCollection)) {
+                                MaterialTheme.typography.titleMedium
+                            } else {
+                                LocalTextStyle.current
+                            },
                         )
                     },
                     navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
@@ -970,6 +977,18 @@ private sealed interface DividerDialog {
 
     data class Edit(val divider: ComicBookDivider) : DividerDialog
 }
+
+/** The library's title with its count: "Longbox · 1024". */
+internal fun collectionTitle(totalInCollection: Int): String = "Longbox · $totalInCollection"
+
+/**
+ * Whether the library's title steps down to a smaller size: from [SMALLER_TITLE_FROM] comics, the four-digit
+ * count no longer fits beside the top bar's buttons on a phone (FIX-95).
+ */
+internal fun shrinksCollectionTitle(totalInCollection: Int): Boolean = totalInCollection >= SMALLER_TITLE_FROM
+
+/** The collection size at which the title's count gets its fourth digit. */
+internal const val SMALLER_TITLE_FROM = 1000
 
 /** Digital Blue's place in [LongboxRainbow]. */
 private const val DIGITAL_BLUE = 1
