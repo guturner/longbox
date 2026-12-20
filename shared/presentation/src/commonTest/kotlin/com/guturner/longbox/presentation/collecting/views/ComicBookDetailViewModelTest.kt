@@ -2,9 +2,11 @@ package com.guturner.longbox.presentation.collecting.views
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
+import com.guturner.longbox.domain.collecting.usecases.SaveComicBookAliasUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
@@ -13,10 +15,12 @@ import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.PullListTracking
 import com.guturner.longbox.presentation.Fixtures
+import com.guturner.longbox.presentation.MockComicBookAliasRepository
 import com.guturner.longbox.presentation.MockComicBookCatalogRepository
 import com.guturner.longbox.presentation.MockComicBookCollectionLinkRepository
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.MockPullListRepository
+import com.guturner.longbox.presentation.collecting.states.ComicBookAliasEditorState
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
@@ -32,7 +36,9 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -402,5 +408,167 @@ class ComicBookDetailViewModelTest {
 
         // Then
         assertEquals(null, vm.message.value)
+    }
+
+    private val aliasRepository = MockComicBookAliasRepository()
+
+    private fun aliasingViewModel() = ComicBookDetailViewModel(
+        comicBookId = dcComicBook.id,
+        lookupComicBookInCatalogUseCase = LookupComicBookInCatalogUseCase(catalogRepository),
+        comicBookCollectionRepository = comicBookCollectionRepository,
+        saveComicBookAliasUseCase = SaveComicBookAliasUseCase(aliasRepository),
+    )
+
+    /** alias is WhileSubscribed, like ownedCopies. */
+    private fun TestScope.subscribeToAlias(vm: ComicBookDetailViewModel) {
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.alias.collect {} }
+    }
+
+    @Test
+    fun testTheAliasIsTheOneOnTheCopies() = runTest {
+        // Given: the alias comes with the user's copies of the issue (FEAT-48)
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, dcComicBook).copy(alias = ComicBookAlias("Detective", "0.5")),
+            Fixtures.comicBookCollectionEntry(E2, imageComicBook).copy(alias = ComicBookAlias("Elsewhere")),
+        )
+        val vm = aliasingViewModel()
+
+        // When
+        subscribeToAlias(vm)
+
+        // Then
+        assertEquals(ComicBookAlias("Detective", "0.5"), vm.alias.value)
+        assertTrue(vm.canEditAlias)
+    }
+
+    @Test
+    fun testEditingOpensOnTheAliasAsItStands() = runTest {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook).copy(alias = ComicBookAlias(issueNumber = "0")))
+        val vm = aliasingViewModel()
+        subscribeToAlias(vm)
+
+        // When
+        vm.editAlias()
+
+        // Then: blank where the catalog's applies
+        assertEquals(ComicBookAliasEditorState(title = "", issueNumber = "0"), vm.aliasEditor.value)
+    }
+
+    @Test
+    fun testSavingSendsTheAliasTrimmedAndCloses() = runTest {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook))
+        val vm = aliasingViewModel()
+        vm.editAlias()
+
+        // When
+        vm.setAliasTitle("  Detective ")
+        vm.setAliasIssueNumber("0.5")
+        vm.saveAlias()
+
+        // Then
+        assertEquals(listOf(dcComicBook.id to ComicBookAlias("Detective", "0.5")), aliasRepository.saved)
+        assertNull(vm.aliasEditor.value)
+    }
+
+    @Test
+    fun testSavingShowsItsBusyThenCloses() = runTest {
+        // Given: the server is slow to answer
+        val gate = CompletableDeferred<Unit>()
+        aliasRepository.gate = gate
+        val vm = aliasingViewModel()
+        vm.editAlias()
+        vm.setAliasTitle("Detective")
+
+        // When
+        vm.saveAlias()
+
+        // Then: a second tap while saving sends nothing more
+        assertTrue(vm.aliasEditor.value!!.isSaving)
+        assertFalse(vm.aliasEditor.value!!.canSave)
+        vm.saveAlias()
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(1, aliasRepository.saved.size)
+        assertNull(vm.aliasEditor.value)
+    }
+
+    @Test
+    fun testAFailedSaveKeepsTheEditorOpenAndSaysWhy() = runTest {
+        // Given: away from home
+        aliasRepository.error = ApplicationError.Offline
+        val vm = aliasingViewModel()
+        vm.editAlias()
+        vm.setAliasTitle("Detective")
+
+        // When
+        vm.saveAlias()
+
+        // Then: what was typed stays; typing again clears the message
+        val editor = assertIs<ComicBookAliasEditorState>(vm.aliasEditor.value)
+        assertEquals("Detective", editor.title)
+        assertFalse(editor.isSaving)
+        assertEquals(ApplicationError.Offline.toUiMessage(), editor.message)
+        vm.setAliasTitle("Detective Comics")
+        assertNull(vm.aliasEditor.value?.message)
+    }
+
+    @Test
+    fun testClearingTakesTheAliasOff() = runTest {
+        // Given
+        comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook).copy(alias = ComicBookAlias("Detective")))
+        val vm = aliasingViewModel()
+        subscribeToAlias(vm)
+        vm.editAlias()
+
+        // When
+        vm.clearAlias()
+
+        // Then
+        assertEquals(listOf(dcComicBook.id to ComicBookAlias.NONE), aliasRepository.saved)
+        assertNull(vm.aliasEditor.value)
+    }
+
+    @Test
+    fun testAnAliasTooLongCantBeSaved() = runTest {
+        // Given
+        val vm = aliasingViewModel()
+        vm.editAlias()
+
+        // When
+        vm.setAliasTitle("x".repeat(101))
+
+        // Then
+        assertEquals("Title aliases are up to 100 characters.", vm.aliasEditor.value?.problem)
+        assertFalse(vm.aliasEditor.value!!.canSave)
+    }
+
+    @Test
+    fun testWithoutSavingAliasesThereIsNoEditor() = runTest {
+        // Given
+        val vm = viewModel()
+
+        // When
+        vm.editAlias()
+        vm.saveAlias()
+
+        // Then
+        assertFalse(vm.canEditAlias)
+        assertNull(vm.aliasEditor.value)
+    }
+
+    @Test
+    fun testSavingWithTheEditorClosedDoesNothing() = runTest {
+        // Given
+        val vm = aliasingViewModel()
+
+        // When
+        vm.saveAlias()
+        vm.setAliasTitle("Detective")
+
+        // Then
+        assertTrue(aliasRepository.saved.isEmpty())
+        assertNull(vm.aliasEditor.value)
     }
 }

@@ -30,7 +30,18 @@ data class ComicBookCollectionEntry(
      * for this issue has a problem, usually a mistyped or missing barcode. [scannedBarcode] stays what was scanned.
      */
     val isLinkedByHand: Boolean = false,
+    /** The user's own title and issue number for this issue (FEAT-48), the same on all their copies of it. */
+    val alias: ComicBookAlias = ComicBookAlias.NONE,
 ) {
     /** The catalog's own barcode for the comic, when it differs from the one scanned (FIX-93). */
     val catalogBarcode: String? get() = comicBook?.upc?.takeIf { it != scannedBarcode }
+
+    /**
+     * The title this copy sorts by under its alias (FEAT-48): the user's own for the issue, else the series' sort
+     * name, as the title sort has it. Null until the catalog knows the comic.
+     */
+    val aliasedTitle: String? get() = comicBook?.let { alias.title ?: it.series.sortName }
+
+    /** The issue number this copy sorts by under its alias (FEAT-48): the user's own, else the catalog's. Null until the catalog knows the comic. */
+    val aliasedIssueNumber: ComicBookIssueNumber? get() = comicBook?.let { comic -> alias.issueNumber?.let(::ComicBookIssueNumber) ?: comic.issueNumber }
 }

@@ -3,6 +3,7 @@ package com.guturner.longbox.ui
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.network.ktor3.KtorNetworkFetcherFactory
+import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookAliasRepository
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogRepository
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogSearchRepository
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCollectionLinkRepository
@@ -29,6 +30,7 @@ import com.guturner.longbox.domain.collecting.usecases.ObservePendingScansUseCas
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveFailedLookupsUseCase
+import com.guturner.longbox.domain.collecting.usecases.SaveComicBookAliasUseCase
 import com.guturner.longbox.domain.collecting.usecases.ToggleUserStoryArcUseCase
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
@@ -131,6 +133,9 @@ class AppGraph(
 
     /** Scans Metron couldn't match, linked to their comic by hand (FIX-93). */
     val collectionLinkRepository: ComicBookCollectionLinkRepository = LongboxApiComicBookCollectionLinkRepository(api, offlineFirst)
+
+    /** The user's own titles and issue numbers for their comics, to sort and search by (FEAT-48). */
+    val saveComicBookAlias = SaveComicBookAliasUseCase(LongboxApiComicBookAliasRepository(api, offlineFirst))
     val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport)
 
     val viewComicBookCollection = ViewComicBookCollectionUseCase(collectionRepository)

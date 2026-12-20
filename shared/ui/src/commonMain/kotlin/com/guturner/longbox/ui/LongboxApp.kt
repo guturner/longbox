@@ -320,6 +320,7 @@ private fun SignedInApp(
                     graph.pullList,
                     graph.lookupStoryArcInCatalog,
                     graph.collectionLinkRepository,
+                    graph.saveComicBookAlias,
                 )
             }
             ComicBookDetailScreen(
@@ -498,6 +499,15 @@ private fun HelpScreen(
                         "To add comics to an arc by hand, open Story Arcs on a comic's page and tap the pencil, or long-press comics to select " +
                         "them and tap Tag. + New arc there opens Story Arcs to add, change or delete arcs; come back and the list is " +
                         "still open with your changes. Arcs show on the covers by colour and name; up to 3, then \"+N more\".",
+                )
+            }
+            item {
+                HelpSection(
+                    "Aliases",
+                    "Give an issue your own title and issue number: on its page, tap the pencil beside the title. \"Batman: Rebirth\" #1 can " +
+                        "file as Batman #0.5, say. It goes with every copy of the issue, the same on every device, and the catalog's stay as they are. " +
+                        "Sort by Title Alias or Issue Number Alias to file comics by them (an issue without one sorts by its own), and search " +
+                        "finds them under series and issue. Story arcs take an alias the same way, sorted by Event / Arc Alias.",
                 )
             }
             item {

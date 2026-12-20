@@ -1,6 +1,7 @@
 package com.guturner.longbox.presentation.sorting.search
 
 import com.guturner.longbox.domain.collecting.entities.CharacterRef
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
@@ -241,6 +242,20 @@ class CollectionSearchTest {
         assertEquals(listOf(batman30), all.filter { CollectionSearch.matches(it, CollectionSearch.parse("saga batman"), aliases) })
         assertEquals(1, CollectionSearch.search(all, query, aliases)?.matchCount)
         assertTrue("Bane Saga" in CollectionSearch.suggest("arc is ba", all, aliases).map { it.label })
+    }
+
+    @Test
+    fun testComicsCanBeSearchedByTheUsersTitleAndIssueNumberForThem() {
+        // Given: Saga #12 filed as "Batman" #0.5, for the test's sake (FEAT-48)
+        val aliased = saga12.copy(alias = ComicBookAlias("Batman", "0.5"))
+        val comics = listOf(batman30, aliased)
+
+        // When / Then: by the alias, by the catalog's still, and in plain words
+        assertEquals(listOf(batman30, aliased), comics.filter { CollectionSearch.matches(it, CollectionSearch.parse("series is batman")) })
+        assertEquals(listOf(aliased), comics.filter { CollectionSearch.matches(it, CollectionSearch.parse("series is saga")) })
+        assertEquals(listOf(aliased), comics.filter { CollectionSearch.matches(it, CollectionSearch.parse("issue < 1")) })
+        assertEquals(listOf(aliased), comics.filter { CollectionSearch.matches(it, CollectionSearch.parse("issue is 12")) })
+        assertEquals(listOf(aliased), comics.filter { CollectionSearch.matches(it, CollectionSearch.parse("0.5")) })
     }
 
     private val castOfThree = entry("6", 1, "Detective Comics", "1027", dcBox, characters = listOf("Batman", "Catwoman", "Alfred Pennyworth"))

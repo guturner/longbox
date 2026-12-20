@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
@@ -88,6 +90,31 @@ class ComicBookDetailSectionsTest {
         onNodeWithText("DC Comics").assertExists()
         onNodeWithText("Released 2025-10-08").assertExists()
         onNodeWithText("Cover 2025-12-01").assertExists()
+    }
+
+    @Test
+    fun testTheHeaderShowsTheAliasAndItsPencil() = runComposeUiTest {
+        // Given: only the issue number is the user's own (FEAT-48)
+        var edits = 0
+        setContent { DetailHeader(comic, ComicBookAlias(issueNumber = "0.5"), onEditAlias = { edits++ }) }
+
+        // When
+        onNodeWithTag(DETAIL_EDIT_ALIAS_TAG).performClick()
+
+        // Then: the catalog's title stands in for the part left out
+        onNodeWithTag(DETAIL_ALIAS_TAG).assertTextEquals("Alias: DC K.O. #0.5")
+        onNodeWithContentDescription("Edit alias").assertExists()
+        assertEquals(1, edits)
+    }
+
+    @Test
+    fun testAHeaderWithoutAnAliasOrEditingShowsNeither() = runComposeUiTest {
+        // When
+        setContent { DetailHeader(comic) }
+
+        // Then
+        onNodeWithTag(DETAIL_ALIAS_TAG).assertDoesNotExist()
+        onNodeWithTag(DETAIL_EDIT_ALIAS_TAG).assertDoesNotExist()
     }
 
     @Test

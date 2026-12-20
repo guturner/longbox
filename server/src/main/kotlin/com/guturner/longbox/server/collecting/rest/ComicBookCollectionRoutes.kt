@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.collecting.rest
 
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
+import com.guturner.longbox.contract.collecting.dtos.ComicBookAliasDto
 import com.guturner.longbox.contract.collecting.dtos.LinkEntryRequest
 import com.guturner.longbox.contract.collecting.dtos.ReleasesResponse
 import com.guturner.longbox.contract.collecting.mappers.ComicBookCollectionEntryMapper
@@ -84,6 +85,15 @@ fun Route.comicBookCollectionRoutes(
                 delete("{entryId}/link") {
                     call.respondOutcome(collection.unlinkByHand(call.userId(), call.parameters["entryId"].orEmpty())) {
                         ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(it)
+                    }
+                }
+
+                // The user's own title and issue number for every copy of a comic (FEAT-48).
+                put("comics/{comicId}/alias") {
+                    val request = call.receive<ComicBookAliasDto>()
+                    val alias = ComicBookCollectionEntryMapper.asComicBookAlias(request)
+                    call.respondOutcome(collection.saveAlias(call.userId(), call.parameters["comicId"].orEmpty(), alias)) {
+                        ComicBookCollectionEntryMapper.asComicBookAliasDto(it)
                     }
                 }
 

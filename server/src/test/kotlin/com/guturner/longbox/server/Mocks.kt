@@ -7,6 +7,7 @@ import com.guturner.longbox.contract.pulling.dtos.PullListResponse
 import com.guturner.longbox.contract.pulling.mappers.PullListMapper
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.StoryArc
@@ -121,6 +122,9 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
 
     val rescheduled = mutableListOf<Rescheduled>()
 
+    /** The aliases saved, by (user, issue), as the account set them (FEAT-48). */
+    val aliases = mutableMapOf<Pair<UUID, Long>, ComicBookAlias>()
+
     /** Force an entry into LOOKUP_FAILED state so rescan behaviour can be tested. */
     fun setLookupFailed(id: UUID) {
         rows[id] = rows[id]!!.copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED)
@@ -163,7 +167,10 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         owners.remove(entryId)
         return rows.remove(entryId) != null
     }
-    override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = rows.filterKeys { owners[it] == userId }.values.toList()
+    override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = rows.filterKeys { owners[it] == userId }.values.map { it.withAlias(userId) }
+
+    /** [this] copy with the alias its owner saved for its issue, as the real store joins it (FEAT-48). */
+    private fun ComicBookCollectionEntry.withAlias(userId: UUID) = comicBook?.let { aliases[userId to it.id.value] }?.let { copy(alias = it) } ?: this
 
     override suspend fun collectedComicBooks(): List<ComicBook> = rows.values.mapNotNull { it.comicBook }.distinctBy { it.id }
     override suspend fun countToday(
@@ -240,6 +247,22 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         }
         return requeued.toList()
     }
+
+    /** The user's copies of [issueId], with the alias saved for it, as the real store joins it. */
+    override suspend fun copiesOf(
+        userId: UUID,
+        issueId: Long,
+    ): List<ComicBookCollectionEntry> = rows.filter { (id, row) -> owners[id] == userId && row.comicBook?.id?.value == issueId }
+        .values.map { it.withAlias(userId) }
+
+    override suspend fun saveAlias(
+        userId: UUID,
+        issueId: Long,
+        alias: ComicBookAlias,
+    ) {
+        if (alias.isEmpty) aliases.remove(userId to issueId) else aliases[userId to issueId] = alias
+    }
+
     override suspend fun markNotFound(
         entryId: UUID,
         retryAt: Instant,

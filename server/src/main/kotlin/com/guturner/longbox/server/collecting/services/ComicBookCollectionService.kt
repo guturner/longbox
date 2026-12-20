@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.collecting.services
 
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
@@ -166,6 +167,26 @@ class ComicBookCollectionService(
         requeued.forEach { containerContents?.entryChanged(it) }
         if (requeued.isNotEmpty()) worker.wakeUp()
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
+    }
+
+    /**
+     * Saves [alias] as the user's own title and issue number for the comic [comicId], to sort and search their copies by
+     * (FEAT-48); an empty one takes it off. Only for a comic they have a copy of. A part blank or the same as the
+     * catalog's isn't kept. The copies' containers may be in a new order, so an unnamed one names itself again.
+     */
+    suspend fun saveAlias(
+        userId: UUID,
+        comicId: String,
+        alias: ComicBookAlias,
+    ): Result<ComicBookAlias> {
+        val issueId = comicId.toLongOrNull() ?: return Result.Failure(ApplicationError.NotFound)
+        val copies = store.copiesOf(userId, issueId)
+        val comic = copies.firstNotNullOfOrNull { it.comicBook } ?: return Result.Failure(ApplicationError.NotFound)
+        alias.problem?.let { return Result.Failure(ApplicationError.InvalidInput(it)) }
+        val saved = alias.trimmed(comic)
+        store.saveAlias(userId, issueId, saved)
+        copies.forEach { containerContents?.entryChanged(UUID.fromString(it.id.value)) }
+        return Result.Success(saved)
     }
 
     private companion object {

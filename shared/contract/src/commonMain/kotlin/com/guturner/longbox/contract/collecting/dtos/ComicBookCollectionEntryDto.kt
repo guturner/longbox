@@ -19,6 +19,18 @@ data class ComicBookCollectionEntryDto(
     val userStoryArcs: List<UserStoryArcRefDto> = emptyList(),
     /** The catalog didn't recognise the barcode, so the comic was chosen by hand (FIX-93). */
     val linkedByHand: Boolean = false,
+    /** The user's own title and issue number for the issue (FEAT-48); missing for none. */
+    val alias: ComicBookAliasDto? = null,
+)
+
+/**
+ * The user's own title and issue number for an issue (FEAT-48), each missing for none. `PUT
+ * /api/v1/collection/comics/{comicId}/alias` saves it for every copy of the issue; one with neither takes it off.
+ */
+@Serializable
+data class ComicBookAliasDto(
+    val title: String? = null,
+    val issueNumber: String? = null,
 )
 
 /** `PUT /api/v1/collection/{entryId}/link`: files the copy, and every copy with its barcode, as [comicId] (FIX-93). */

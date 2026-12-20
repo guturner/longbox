@@ -1,5 +1,6 @@
 package com.guturner.longbox.contract.collecting.mappers
 
+import com.guturner.longbox.contract.collecting.dtos.ComicBookAliasDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCoverDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookDto
@@ -7,6 +8,7 @@ import com.guturner.longbox.contract.collecting.dtos.ComicBookSeriesDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookPublisherDto
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
@@ -264,5 +266,47 @@ class ComicBookCollectionEntryMapperTest {
         // Then: the outbox flag is device-local, so anything that came over the wire isn't queued
         assertNotNull(roundTripped)
         assertFalse(roundTripped.isQueuedOnDevice)
+    }
+
+    @Test
+    fun testTheAliasTravelsBothWays() {
+        // Given: an issue the user files as Batman #0.5 (FEAT-48)
+        val entry = ComicBookCollectionEntry(
+            id = ComicBookCollectionEntryId("100"),
+            scannedBarcode = "76194138525000111",
+            state = ComicBookCollectionEntryLifecycleState.IN_STACK,
+            comicBook = comicBook,
+            ownedCoverName = null,
+            addedAtEpochMillis = 1L,
+            alias = ComicBookAlias("Batman", "0.5"),
+        )
+
+        // When
+        val dto = ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(entry)
+        val back = ComicBookCollectionEntryMapper.asComicBookCollectionEntry(dto)
+
+        // Then
+        assertEquals(ComicBookAliasDto("Batman", "0.5"), dto.alias)
+        assertEquals(ComicBookAlias("Batman", "0.5"), back?.alias)
+    }
+
+    @Test
+    fun testNoAliasIsLeftOutOfTheDto() {
+        // Given
+        val entry = ComicBookCollectionEntry(
+            id = ComicBookCollectionEntryId("100"),
+            scannedBarcode = "76194138525000111",
+            state = ComicBookCollectionEntryLifecycleState.IN_STACK,
+            comicBook = comicBook,
+            ownedCoverName = null,
+            addedAtEpochMillis = 1L,
+        )
+
+        // When
+        val dto = ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(entry)
+
+        // Then: and an entry from a server older than FEAT-48 reads as having none
+        assertNull(dto.alias)
+        assertEquals(ComicBookAlias.NONE, ComicBookCollectionEntryMapper.asComicBookCollectionEntry(dto)?.alias)
     }
 }

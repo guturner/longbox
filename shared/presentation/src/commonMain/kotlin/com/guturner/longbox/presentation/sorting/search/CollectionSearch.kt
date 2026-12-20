@@ -264,7 +264,8 @@ object CollectionSearch {
 
     /**
      * The values a comic has for [field]; empty when it has none (an unresolved scan has only its barcode). Its arcs
-     * go by their names and the user's [aliases] for them alike (FEAT-46).
+     * go by their names and the user's [aliases] for them alike (FEAT-46), as its title and issue number go by the
+     * catalog's and the user's own for the issue (FEAT-48).
      */
     internal fun valuesOf(
         entry: ComicBookCollectionEntry,
@@ -274,8 +275,8 @@ object CollectionSearch {
         val comic = entry.comicBook
         return when (field) {
             SearchField.PUBLISHER -> listOfNotNull(comic?.publisher?.name)
-            SearchField.SERIES -> listOfNotNull(comic?.series?.name, comic?.title)
-            SearchField.ISSUE -> listOfNotNull(comic?.issueNumber?.raw)
+            SearchField.SERIES -> listOfNotNull(comic?.series?.name, comic?.title, comic?.let { entry.alias.title })
+            SearchField.ISSUE -> listOfNotNull(comic?.issueNumber?.raw, comic?.let { entry.alias.issueNumber })
             SearchField.WRITER -> comic?.writers?.map { it.name }.orEmpty()
             SearchField.ARTIST -> comic?.artists?.map { it.name }.orEmpty()
             SearchField.CREATOR -> comic?.credits?.map { it.comicBookCreator.name }.orEmpty()
