@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Checkbox
@@ -247,6 +248,14 @@ internal fun ContainersScreen(
                             Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = MaterialTheme.colorScheme.onSurface)
                         }
                     }
+                    IconButton(
+                        onClick = {
+                            settingsOpenings++
+                            showSettings = true
+                        },
+                    ) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurface)
+                    }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(Icons.Filled.Menu, contentDescription = "Menu", tint = MaterialTheme.colorScheme.onSurface)
@@ -273,13 +282,6 @@ internal fun ContainersScreen(
                                     onOpenPullList()
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text("Help") },
-                                onClick = {
-                                    menuOpen = false
-                                    onOpenHelp()
-                                },
-                            )
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("API Monitor") },
@@ -289,18 +291,17 @@ internal fun ContainersScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Settings") },
-                                onClick = {
-                                    menuOpen = false
-                                    settingsOpenings++
-                                    showSettings = true
-                                },
-                            )
-                            DropdownMenuItem(
                                 text = { Text("Logs") },
                                 onClick = {
                                     menuOpen = false
                                     showLogs = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Help") },
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenHelp()
                                 },
                             )
                             DropdownMenuItem(
