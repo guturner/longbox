@@ -11,7 +11,8 @@ The name is the expected result, so a photo needs no other setup:
     <main code>_none_<description>.jpg      ← books printed without an add-on
 
 - **Main code:** the 12 digits under the big barcode (13 if it's an EAN-13 that doesn't start with 0).
-- **Add-on:** the 5 digits over the small barcode on the right, or `none`.
+- **Add-on:** the 5 digits over the small barcode on the right, the 2 digits on a 1970s–80s newsstand
+  book (FIX-101), or `none`.
 - **Description:** optional, letters/digits/dashes only, to say why the photo is here.
 
 Examples:
@@ -19,6 +20,7 @@ Examples:
     759606095582_00111_absolute-batman-1-cover-a.jpg
     759606095582_00121_absolute-batman-1-cover-b.jpg
     071486022657_none_1987-newsstand.jpg
+    071486024989_02_conan-the-barbarian-131-newsstand.jpg
 
 ## Taking the photo
 

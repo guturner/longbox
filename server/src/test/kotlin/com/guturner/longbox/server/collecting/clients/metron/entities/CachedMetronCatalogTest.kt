@@ -165,6 +165,46 @@ class CachedMetronCatalogTest {
     }
 
     @Test
+    fun testFindByBarcodeWithAPeriodicalAddOnOnOneIssueIsFound() = runTest {
+        // Given: a 1970s-80s newsstand code, 12 digits and the 2-digit month (FIX-101), that Metron lists once
+        val catalog = catalog()
+
+        // When
+        val found = catalog.findComicBookByBarcode(PERIODICAL_BARCODE)
+
+        // Then
+        assertEquals(ComicBookId(ISSUE_ID), found.successValue()?.id)
+        assertEquals(mapOf(PERIODICAL_BARCODE to ISSUE_ID), db.cachedBarcodes())
+    }
+
+    @Test
+    fun testFindByBarcodeWithAPeriodicalAddOnOnSeveralIssuesIsLeftUnmatched() = runTest {
+        // Given: the month's code repeats every year, so Metron lists it on February 1982 and February 1983 both
+        upcMatches = listOf(ISSUE_ID, ISSUE_ID + 12)
+        val catalog = catalog()
+
+        // When
+        val found = catalog.findComicBookByBarcode(PERIODICAL_BARCODE)
+
+        // Then: not filed as whichever came first; it's left to link by hand
+        assertEquals(Result.Success(null), found)
+        assertEquals(listOf("/api/issue/"), requests)
+        assertEquals(mapOf<String, Long?>(PERIODICAL_BARCODE to null), db.cachedBarcodes())
+    }
+
+    @Test
+    fun testFindByBarcodeWithASupplementOnSeveralIssuesTakesTheFirst() = runTest {
+        // Given: a duplicate listing of a 17-digit code, which names one issue
+        upcMatches = listOf(ISSUE_ID, ISSUE_ID + 1)
+
+        // When
+        val found = catalog().findComicBookByBarcode(BARCODE)
+
+        // Then: as before FIX-101
+        assertEquals(ComicBookId(ISSUE_ID), found.successValue()?.id)
+    }
+
+    @Test
     fun testFindByBarcodeMetronDownReturnsTheFailureAndCachesNothing() = runTest {
         // Given
         metronStatus = HttpStatusCode.InternalServerError
@@ -737,6 +777,9 @@ class CachedMetronCatalogTest {
 
     private companion object {
         const val BARCODE = "76194138548000111"
+
+        /** Conan the Barbarian #131 (Feb 1982): 071486024989 02. */
+        const val PERIODICAL_BARCODE = "07148602498902"
         const val ISSUE_ID = 140_000L
         const val CREATOR_ID = 10L
         const val ARC_ID = 77L

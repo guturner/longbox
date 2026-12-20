@@ -101,6 +101,21 @@ class ResolveBarcodeUseCaseTest {
     }
 
     @Test
+    fun testPeriodicalAddOnIsLookedUpWithItsTwoDigits() = runTest {
+        // Given: Conan the Barbarian #131, a February 1982 Marvel newsstand book (FIX-101)
+        val conan131 = Fixtures.comicBook(id = 131, series = Fixtures.batmanComicBookSeries, number = "131")
+        val metron = MockComicBookBarcodeRepository(mapOf("07148602498902" to conan131))
+        val scanned = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse("071486024989", "02")).barcode
+
+        // When
+        val result = ResolveBarcodeUseCase(metron)(scanned)
+
+        // Then: found by all 14 digits, once, with no cover or printing to name
+        assertEquals(Result.Success(ResolvedBarcodeScan(conan131, ownedCoverName = null)), result)
+        assertEquals(listOf("07148602498902"), metron.queried)
+    }
+
+    @Test
     fun testCatalogFailureStopsTheFallbacks() = runTest {
         // Given: Metron is unreachable
         val down = object : ComicBookBarcodeRepository {

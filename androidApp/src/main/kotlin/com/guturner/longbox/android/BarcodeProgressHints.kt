@@ -48,8 +48,19 @@ internal const val ADD_ON_HINT_SHARE = 0.23f
 /** How tall the main hint is when drawn [width] wide. */
 internal fun mainCodeHintHeight(width: Dp): Dp = width * MAIN_ROWS / MAIN_COLUMNS
 
-/** How tall the add-on hint is when drawn [width] wide. */
-internal fun addOnHintHeight(width: Dp): Dp = width * ADD_ON_ROWS / BarcodeHintArt.ADD_ON_MODULES
+/** How tall the add-on hint is when drawn [width] wide, for an add-on of [addOnLength] digits. */
+internal fun addOnHintHeight(
+    width: Dp,
+    addOnLength: Int = SUPPLEMENT_LENGTH,
+): Dp = width * ADD_ON_ROWS / BarcodeHintArt.addOnBars(addOnLength).size
+
+/**
+ * Share of the scan window's width the add-on hint spans for [addOnLength] digits: an EAN-2 is drawn with the same
+ * bar width as an EAN-5, so it's narrower (FIX-101).
+ */
+internal fun addOnHintShare(addOnLength: Int): Float = ADD_ON_HINT_SHARE * BarcodeHintArt.addOnBars(addOnLength).size / BarcodeHintArt.ADD_ON_MODULES
+
+private const val SUPPLEMENT_LENGTH = 5
 
 /**
  * The bottom of a comic's UPC-A, for under the scan window: bars cut off at the top, guards and the first and
@@ -100,25 +111,27 @@ internal fun MainCodeHint(
 }
 
 /**
- * The top of a comic's add-on, for over the scan window: its five digits with the bars beneath, cut off at the
- * bottom. Red until the add-on is confirmed, then green.
+ * The top of a comic's add-on, for over the scan window: its five digits (or two, for [addOnLength] 2) with the bars
+ * beneath, cut off at the bottom. Red until the add-on is confirmed, then green.
  */
 @Composable
 internal fun AddOnHint(
     found: Boolean,
     width: Dp,
     modifier: Modifier = Modifier,
+    addOnLength: Int = SUPPLEMENT_LENGTH,
 ) {
     val color by animateColorAsState(if (found) HintFound else HintSeeking, label = "addOnHint")
     val measurer = rememberTextMeasurer()
-    val digits = BarcodeHintArt.SAMPLE_ADD_ON
+    val digits = BarcodeHintArt.sampleAddOn(addOnLength)
+    val bars = BarcodeHintArt.addOnBars(addOnLength)
     Canvas(
         modifier
             .semantics { contentDescription = if (found) "Add-on code found" else "Looking for the small add-on code" }
-            .size(width, addOnHintHeight(width)),
+            .size(width, addOnHintHeight(width, addOnLength)),
     ) {
         drawCard()
-        val module = size.width / BarcodeHintArt.ADD_ON_MODULES
+        val module = size.width / bars.size
         val style = digitStyle(color, DIGIT_ROWS * module)
         // As printed on a comic: each digit over its own bars.
         digits.forEachIndexed { i, digit ->
@@ -127,7 +140,7 @@ internal fun AddOnHint(
             drawText(text, topLeft = Offset(centre - text.size.width / 2f, 0f))
         }
         val barsTop = (DIGIT_ROWS + DIGIT_GAP_ROWS) * module
-        BarcodeHintArt.addOn.forEachIndexed { i, bar ->
+        bars.forEachIndexed { i, bar ->
             if (bar) drawRect(color, Offset(i * module, barsTop), Size(module, BAR_ROWS * module))
         }
     }

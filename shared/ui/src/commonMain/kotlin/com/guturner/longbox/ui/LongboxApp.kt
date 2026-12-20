@@ -1,8 +1,10 @@
 package com.guturner.longbox.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +38,7 @@ import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
@@ -73,6 +76,7 @@ import com.guturner.longbox.ui.monitoring.ApiMonitorScreen
 import com.guturner.longbox.ui.pulling.PullListScanScreen
 import com.guturner.longbox.ui.pulling.PullListScreen
 import com.guturner.longbox.ui.pulling.ReleasesScreen
+import com.guturner.longbox.ui.scanning.BarcodeFormatPicker
 import com.guturner.longbox.ui.scanning.ManualEntryDialog
 import com.guturner.longbox.ui.scanning.ScanScreen
 import com.guturner.longbox.ui.session.SignInScreen
@@ -425,14 +429,21 @@ private fun SignedInApp(
         composable<SearchScanRoute> {
             val scanner = platform.scanner ?: return@composable
             // The first barcode read fills the shelves' search with "barcode = …" and goes back to them.
-            scanner.Content(
-                onDetected = { mainCode, addOn ->
-                    containersVm.searchForBarcode(mainCode, addOn)
-                    navigator.back()
-                    true
-                },
-                onClose = navigator::back,
-            )
+            var format by remember { mutableStateOf(ComicBookBarcodeFormat.DEFAULT) }
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    scanner.Content(
+                        format = format,
+                        onDetected = { mainCode, addOn ->
+                            containersVm.searchForBarcode(mainCode, addOn)
+                            navigator.back()
+                            true
+                        },
+                        onClose = navigator::back,
+                    )
+                }
+                BarcodeFormatPicker(format, onFormat = { format = it }, modifier = Modifier.fillMaxWidth().padding(12.dp))
+            }
         }
         composable<ScanRoute> { entry ->
             val scanner = platform.scanner ?: return@composable
