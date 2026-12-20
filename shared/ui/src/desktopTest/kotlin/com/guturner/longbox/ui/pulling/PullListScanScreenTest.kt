@@ -38,6 +38,7 @@ import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
 import com.guturner.longbox.ui.ScannerContent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -147,6 +148,31 @@ class PullListScanScreenTest {
         assertEquals(setOf(batman.id), pullList.pickUps.value)
     }
 
+    @Test
+    fun testScanBeforeItsUpcLoadsIsCheckedOffOnceItDoes() = runComposeUiTest {
+        // Given: the catalog is slow to send Batman's UPC (FIX-100)
+        runBlocking { withTimeout(5_000) { viewModel.state.first { it.hasComicBooks } } }
+        val gate = CompletableDeferred<Unit>()
+        catalog.lookupGate = gate
+        setContent { PullListScanScreen(viewModel, scanner, onClose = {}) }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTextExists("Loading UPC…") }
+
+        // When: Batman is read while it loads
+        onNodeWithText("Scan Batman").performClick()
+
+        // Then: kept, not dropped
+        onNodeWithText("Got it! It'll be checked off once its UPC loads").assertIsDisplayed()
+        onNodeWithText("1 scan waiting for UPCs to load").assertIsDisplayed()
+
+        // When: the UPC arrives
+        gate.complete(Unit)
+
+        // Then: checked off without scanning again
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTextExists("1 of 1 scanned") }
+        onNodeWithText("Checked off Batman (2016) #150!").assertIsDisplayed()
+        assertEquals(setOf(batman.id), pullList.pickUps.value)
+    }
+
     private fun ComposeUiTest.onAllNodesWithTextExists(text: String): Boolean = onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
     private class FakePullListRepository(entries: List<PullListEntry>) : PullListRepository {
@@ -179,8 +205,13 @@ class PullListScanScreenTest {
         private val releases: List<ComicBook>,
         private val details: Map<ComicBookId, ComicBook>,
     ) : ComicBookCatalogRepository {
-        override suspend fun findComicBookById(id: ComicBookId): Result<ComicBook> =
-            details[id]?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
+        /** Holds by-id lookups in flight while set. */
+        var lookupGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun findComicBookById(id: ComicBookId): Result<ComicBook> {
+            lookupGate?.await()
+            return details[id]?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
+        }
         override suspend fun findComicBookCreatorById(id: ComicBookCreatorId): Result<ComicBookCreator> = Result.Failure(ApplicationError.NotFound)
         override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> = Result.Failure(ApplicationError.NotFound)
         override suspend fun findComicBookReleasesInRange(

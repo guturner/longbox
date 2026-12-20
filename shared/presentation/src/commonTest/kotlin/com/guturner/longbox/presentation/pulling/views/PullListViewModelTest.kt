@@ -23,6 +23,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -446,6 +447,13 @@ class PullListViewModelTest {
         )
     }
 
+    /** Every [QueuedScanOutcome] [vm] reports from now on. */
+    private fun TestScope.queuedOutcomesOf(vm: PullListViewModel): List<QueuedScanOutcome> {
+        val outcomes = mutableListOf<QueuedScanOutcome>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.queuedScanOutcomes.collect { outcomes += it } }
+        return outcomes
+    }
+
     /** Starts a scan session on [vm] and returns it, once its comics' UPCs have loaded. */
     private fun PullListViewModel.scanSession(): PullListScanState {
         startScanSession()
@@ -517,20 +525,33 @@ class PullListViewModelTest {
     }
 
     @Test
-    fun testCheckOffByUpcNotReadyWhileWeekIsLoading() = runTest {
-        // Given: the week hasn't loaded yet
-        catalogRepository.gatesByWeekStart[THIS_WEEK.start] = CompletableDeferred()
+    fun testScanWhileWeekIsLoadingIsQueuedAndCheckedOffOnceItLoads() = runTest {
+        // Given: the week hasn't loaded yet (slow shop Wi-Fi, FIX-100)
+        val gate = CompletableDeferred<Unit>()
+        catalogRepository.gatesByWeekStart[THIS_WEEK.start] = gate
         pullListRepository.entries.value = listOf(dcOnPullList)
-        val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111")))
+        val comic = dcComic.copy(upc = "75960609558200111")
+        val vm = viewModel(listOf(comic))
+        val outcomes = queuedOutcomesOf(vm)
         vm.startScanSession()
 
         // When
         val result = vm.checkOffByUpc("759606095582", "00111")
 
-        // Then: the screen can tell the user to wait, rather than "not found"
+        // Then: kept for later, not lost
         assertNull(vm.scanState.value)
-        assertEquals(UpcScanResult.NOT_READY, result)
+        assertEquals(UpcScanResult.QUEUED, result)
         assertTrue(pullListRepository.pickUpToggles.isEmpty())
+
+        // When: the week loads
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+
+        // Then
+        assertEquals(setOf(comic.id), vm.state.value.checkedComicIds)
+        assertTrue(vm.scanState.value!!.items.single().isScanned)
+        assertTrue(vm.scanState.value!!.pendingScans.isEmpty())
+        assertEquals(listOf<QueuedScanOutcome>(QueuedScanOutcome.CheckedOff(comic)), outcomes)
     }
 
     @Test
@@ -730,37 +751,233 @@ class PullListViewModelTest {
     }
 
     @Test
-    fun testCatalogLookupFailureFallsBackToTheReleaseListing() = runTest {
+    fun testCatalogLookupFailureFallsBackToTheReleaseListingAfterRetrying() = runTest {
         // Given: the catalog record can't be fetched (offline) and the listing has no UPC
         pullListRepository.entries.value = listOf(dcOnPullList)
         val vm = viewModel(listOf(dcComic))
         catalogRepository.lookupError = ApplicationError.Offline
 
         // When
-        val session = vm.scanSession()
+        vm.startScanSession()
+        advanceUntilIdle()
 
-        // Then: no longer loading, so a scan says "not found" rather than "still loading"
-        val item = session.items.single()
+        // Then: tried three times, then no longer loading, so a scan says "not found" rather than queuing forever
+        val item = vm.scanState.value!!.items.single()
         assertFalse(item.isLoading)
+        assertTrue(item.lookupFailed)
         assertNull(item.primaryUpc)
+        assertEquals(List(3) { dcComic.id }, catalogRepository.lookups)
         assertEquals(UpcScanResult.NOT_FOUND, vm.checkOffByUpc("759606095582", "00111"))
     }
 
     @Test
-    fun testScanWhileUpcsAreStillLoadingIsNotReady() = runTest {
+    fun testLookupThatFailsOnceSucceedsOnRetry() = runTest {
+        // Given: the first request times out, the next gets through
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val comic = dcComic.copy(upc = "75960609558200111")
+        val vm = viewModel(listOf(comic))
+        catalogRepository.lookupErrors += ApplicationError.Offline
+
+        // When
+        vm.startScanSession()
+        assertTrue(vm.scanState.value!!.items.single().isLoading, "Still loading while it waits to retry")
+        advanceUntilIdle()
+
+        // Then
+        val item = vm.scanState.value!!.items.single()
+        assertFalse(item.lookupFailed)
+        assertEquals(listOf("75960609558200111"), item.upcs)
+        assertEquals(UpcScanResult.CHECKED, vm.checkOffByUpc("759606095582", "00111"))
+    }
+
+    @Test
+    fun testLookupRefusedForBadCredentialsIsNotRetried() = runTest {
+        // Given: the server refuses the session; asking again would only repeat a bad request
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(dcComic))
+        catalogRepository.lookupError = ApplicationError.Unauthorized
+
+        // When
+        vm.startScanSession()
+        advanceUntilIdle()
+
+        // Then: one request, and nothing to retry
+        assertEquals(listOf(dcComic.id), catalogRepository.lookups)
+        assertFalse(vm.scanState.value!!.items.single().lookupFailed)
+    }
+
+    @Test
+    fun testRetryUpcLookupLoadsUpcsAfterAFailure() = runTest {
+        // Given: every try failed while the shop's Wi-Fi was down
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val comic = dcComic.copy(upc = "75960609558200111")
+        val vm = viewModel(listOf(comic))
+        catalogRepository.lookupError = ApplicationError.Offline
+        vm.startScanSession()
+        advanceUntilIdle()
+        assertTrue(vm.scanState.value!!.items.single().lookupFailed)
+
+        // When: the connection is back and the user taps the row
+        catalogRepository.lookupError = null
+        vm.retryUpcLookup(comic.id)
+        advanceUntilIdle()
+
+        // Then
+        val item = vm.scanState.value!!.items.single()
+        assertFalse(item.lookupFailed)
+        assertEquals(listOf("75960609558200111"), item.upcs)
+        assertEquals(UpcScanResult.CHECKED, vm.checkOffByUpc("759606095582", "00111"))
+    }
+
+    @Test
+    fun testRetryUpcLookupIgnoresComicsThatDidNotFail() = runTest {
+        // Given
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111")))
+        vm.scanSession()
+
+        // When
+        vm.retryUpcLookup(dcComic.id)
+
+        // Then: no extra request
+        assertEquals(listOf(dcComic.id), catalogRepository.lookups)
+    }
+
+    @Test
+    fun testScanWhileUpcsAreStillLoadingIsQueuedAndCheckedOffWhenTheyArrive() = runTest {
         // Given: the catalog is slow to answer
         val gate = CompletableDeferred<Unit>()
         pullListRepository.entries.value = listOf(dcOnPullList)
-        val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111")))
+        val comic = dcComic.copy(upc = "75960609558200111")
+        val vm = viewModel(listOf(comic))
+        val outcomes = queuedOutcomesOf(vm)
         catalogRepository.lookupGate = gate
         val session = vm.scanSession()
         assertTrue(session.items.single().isLoading)
 
-        // When / Then: nothing matches yet, but that's because the UPCs aren't in
-        assertEquals(UpcScanResult.NOT_READY, vm.checkOffByUpc("759606095582", "00111"))
+        // When: scanned before its UPC is in, and again (the camera reports a book once per pass)
+        assertEquals(UpcScanResult.QUEUED, vm.checkOffByUpc("759606095582", "00111"))
+        assertEquals(UpcScanResult.QUEUED, vm.checkOffByUpc("759606095582", "00111"))
+        assertEquals(1, vm.scanState.value!!.pendingScans.size, "The same read is queued once")
         gate.complete(Unit)
         testScheduler.runCurrent()
-        assertEquals(UpcScanResult.CHECKED, vm.checkOffByUpc("759606095582", "00111"))
+
+        // Then: checked off without scanning again, once
+        assertTrue(vm.scanState.value!!.items.single().isScanned)
+        assertTrue(vm.scanState.value!!.pendingScans.isEmpty())
+        assertEquals(listOf(THIS_WEEK.start to comic.id), pullListRepository.pickUpToggles)
+        assertEquals(listOf<QueuedScanOutcome>(QueuedScanOutcome.CheckedOff(comic)), outcomes)
+        assertEquals(UpcScanResult.ALREADY_SCANNED, vm.checkOffByUpc("759606095582", "00111"))
+    }
+
+    @Test
+    fun testQueuedScanWaitsForTheRightIssueRatherThanTakingOneSharingItsMainCode() = runTest {
+        // Given: issues #1 and #2 share the 12-digit code; #1's UPC loads first, #2's is slow
+        val first = dcComic
+        val second = Fixtures.comicBook(4, Fixtures.dcComicBookPublisher)
+        catalogRepository.details[first.id] = first.copy(upc = "75960609558200111")
+        catalogRepository.details[second.id] = second.copy(upc = "75960609558200211")
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(first, second))
+        val gate = CompletableDeferred<Unit>()
+        catalogRepository.lookupGate = gate
+        vm.scanSession()
+
+        // When: #2 is scanned, then only #1's lookup comes back
+        assertEquals(UpcScanResult.QUEUED, vm.checkOffByUpc("759606095582", "00211"))
+        catalogRepository.lookupGate = CompletableDeferred()
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+
+        // Then: still waiting, not #1 by its main code
+        assertTrue(vm.state.value.checkedComicIds.isEmpty())
+        assertEquals(1, vm.scanState.value!!.pendingScans.size)
+
+        // When: #2's lookup comes back
+        catalogRepository.lookupGate!!.complete(Unit)
+        testScheduler.runCurrent()
+
+        // Then
+        assertEquals(setOf(second.id), vm.state.value.checkedComicIds)
+    }
+
+    @Test
+    fun testMainCodeAloneMatchesOnceEveryUpcHasLoaded() = runTest {
+        // Given: the scanner missed the add-on while a UPC was still loading
+        val gate = CompletableDeferred<Unit>()
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val comic = dcComic.copy(upc = "75960609558200111")
+        val vm = viewModel(listOf(comic))
+        catalogRepository.lookupGate = gate
+        vm.scanSession()
+
+        // When
+        assertEquals(UpcScanResult.QUEUED, vm.checkOffByUpc("759606095582"))
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+
+        // Then: with nothing left loading, the main code alone is enough
+        assertEquals(setOf(comic.id), vm.state.value.checkedComicIds)
+    }
+
+    @Test
+    fun testQueuedScanThatMatchesNothingIsReportedNotFound() = runTest {
+        // Given
+        val gate = CompletableDeferred<Unit>()
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111")))
+        val outcomes = queuedOutcomesOf(vm)
+        catalogRepository.lookupGate = gate
+        vm.scanSession()
+
+        // When: something not on the list is read while loading
+        assertEquals(UpcScanResult.QUEUED, vm.checkOffByUpc("123456789012", "00111"))
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+
+        // Then
+        assertEquals(listOf<QueuedScanOutcome>(QueuedScanOutcome.NotFound), outcomes)
+        assertTrue(vm.scanState.value!!.pendingScans.isEmpty())
+        assertTrue(pullListRepository.pickUpToggles.isEmpty())
+    }
+
+    @Test
+    fun testQueuedScanForAComicScannedAgainMeanwhileChecksItOffOnce() = runTest {
+        // Given: a read is queued, then the UPC loads, then the same comic comes up in a second queued read
+        val gate = CompletableDeferred<Unit>()
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val comic = dcComic.copy(upc = "75960609558200111")
+        val vm = viewModel(listOf(comic))
+        catalogRepository.lookupGate = gate
+        vm.scanSession()
+        vm.checkOffByUpc("759606095582", "00111")
+        vm.checkOffByUpc("759606095582")
+
+        // When
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+
+        // Then
+        assertEquals(listOf(THIS_WEEK.start to comic.id), pullListRepository.pickUpToggles)
+    }
+
+    @Test
+    fun testEndingTheSessionDropsQueuedScans() = runTest {
+        // Given
+        val gate = CompletableDeferred<Unit>()
+        pullListRepository.entries.value = listOf(dcOnPullList)
+        val vm = viewModel(listOf(dcComic.copy(upc = "75960609558200111")))
+        catalogRepository.lookupGate = gate
+        vm.scanSession()
+        vm.checkOffByUpc("759606095582", "00111")
+
+        // When
+        vm.endScanSession()
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+
+        // Then
+        assertTrue(pullListRepository.pickUpToggles.isEmpty())
     }
 
     @Test
