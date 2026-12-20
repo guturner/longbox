@@ -56,6 +56,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -82,6 +83,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -846,6 +848,7 @@ internal fun CreateContainerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.width(CONTAINER_NAME_DIALOG_WIDTH).testTag(CREATE_CONTAINER_DIALOG_TAG),
         title = { Text("New container") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -855,6 +858,7 @@ internal fun CreateContainerDialog(
                     label = { Text("Name") },
                     supportingText = { OneLineHint(AUTO_NAME_HINT) },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 options.forEach { (option, label) ->
                     Row(
@@ -1103,6 +1107,16 @@ private fun logoResourcePath(slug: ContainerLabelLogo): String = when (slug) {
     ContainerLabelLogo.TITAN_BOOKS -> "drawable/logo_titan_books.png"
 }
 
+/**
+ * The New and Rename container dialogs' width: a name field's own width plus the dialog's 24dp padding each side.
+ * Fixed, since left to size itself the dialog grows to fit the one-line hint at full size, which on desktop and
+ * web made it far wider than its field (FIX-71); the hint shrinks to fit instead, as it already did on phones.
+ */
+internal val CONTAINER_NAME_DIALOG_WIDTH = TextFieldDefaults.MinWidth + 48.dp
+
+internal const val CREATE_CONTAINER_DIALOG_TAG = "create-container-dialog"
+internal const val RENAME_CONTAINER_DIALOG_TAG = "rename-container-dialog"
+
 /** Under the name field: a container left unnamed is named from what's in it (FEAT-37). */
 internal const val AUTO_NAME_HINT = "Leave blank to auto name after first and last titles inside."
 
@@ -1137,6 +1151,7 @@ internal fun RenameContainerDialog(
     var name by remember { mutableStateOf(if (container.isAutoNamed) "" else container.name) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.width(CONTAINER_NAME_DIALOG_WIDTH).testTag(RENAME_CONTAINER_DIALOG_TAG),
         title = { Text("Rename container") },
         text = {
             OutlinedTextField(
@@ -1145,6 +1160,7 @@ internal fun RenameContainerDialog(
                 label = { Text("Name") },
                 supportingText = { OneLineHint(if (container.isAutoNamed) autoNamedHint(container.name) else AUTO_NAME_HINT) },
                 singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = {
