@@ -21,16 +21,21 @@ interface PlatformServices {
 
     /**
      * Renders [content] as a QR code at [sizePx]×[sizePx] using Error Correction Level H.
-     * If [logoBytes] is provided (PNG/WebP raw bytes), the logo is composited into the center
-     * white area of the QR code. If [centerText] is also provided it is drawn below the logo
-     * inside the same white area. Returns null on platforms without a QR generator (e.g. web).
+     * If [logoBytes] is provided (PNG/WebP raw bytes), the logo is composited into a white panel in the
+     * center of the QR code. If [centerText] is also provided it is drawn below the logo, or above it when
+     * [textAbove], in the same panel, laid out by [QrLabelLayout] so it never touches the code (FIX-79).
+     * Returns null on platforms without a QR generator (e.g. web).
      */
     fun generateQrCode(
         content: String,
         sizePx: Int,
         logoBytes: ByteArray? = null,
         centerText: String? = null,
+        textAbove: Boolean = false,
     ): ImageBitmap? = null
+
+    /** How this platform hands off a container's QR label: saved (Android) or printed (desktop). Null on web. */
+    val qrLabelOutput: QrLabelOutput? get() = null
 
     /** True on mobile (Android) where screen real estate is limited. Desktop/Web are false. */
     val isCompactLayout: Boolean get() = false
@@ -46,6 +51,33 @@ interface PlatformServices {
      * Null on mobile/web, which then show no window buttons at all.
      */
     val windowControls: WindowControls? get() = null
+}
+
+/** Hands a container's QR label off the screen (FIX-79). */
+interface QrLabelOutput {
+    val kind: QrLabelOutputKind
+
+    /** Saves or prints [label], named [fileName] where the platform asks for a name. */
+    suspend fun output(
+        label: ImageBitmap,
+        fileName: String,
+    ): QrLabelOutputResult
+}
+
+enum class QrLabelOutputKind {
+    /** Saved as an image wherever the user picks (Android). */
+    SAVE,
+
+    /** Sent to a printer the user picks (desktop). */
+    PRINT,
+}
+
+enum class QrLabelOutputResult {
+    DONE,
+
+    /** The user backed out of the save or print dialog. */
+    CANCELLED,
+    FAILED,
 }
 
 interface ScannerContent {
