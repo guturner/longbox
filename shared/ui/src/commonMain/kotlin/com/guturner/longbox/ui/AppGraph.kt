@@ -15,6 +15,7 @@ import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.data.marketplace.EbayMarketplaceLinks
 import com.guturner.longbox.data.marketplace.LongboxApiMarketplaceRepository
 import com.guturner.longbox.data.marketplace.LongboxApiPreferredSellerRepository
+import com.guturner.longbox.data.monitoring.repositories.LongboxApiUsageRepository
 import com.guturner.longbox.data.pulling.repositories.OfflineFirstPullListRepository
 import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
 import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
@@ -133,6 +134,9 @@ class AppGraph(
 
     /** Scans Metron couldn't match, linked to their comic by hand (FIX-93). */
     val collectionLinkRepository: ComicBookCollectionLinkRepository = LongboxApiComicBookCollectionLinkRepository(api, offlineFirst)
+
+    /** The server's outside API usage, for the API Monitor (FEAT-40). */
+    val apiUsageRepository = LongboxApiUsageRepository(api)
 
     /** The user's own titles and issue numbers for their comics, to sort and search by (FEAT-48). */
     val saveComicBookAlias = SaveComicBookAliasUseCase(LongboxApiComicBookAliasRepository(api, offlineFirst))

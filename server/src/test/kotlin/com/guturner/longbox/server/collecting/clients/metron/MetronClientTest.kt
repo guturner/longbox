@@ -2,6 +2,7 @@ package com.guturner.longbox.server.collecting.clients.metron
 
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.monitoring.constants.ApiRequestOutcome
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronArc
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronCreator
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronGeneric
@@ -10,6 +11,7 @@ import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssueLis
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronSeriesListItem
 import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
 import com.guturner.longbox.server.common.MetronConfig
+import com.guturner.longbox.server.common.ReportedUsage
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -58,10 +60,14 @@ class MetronClientTest {
     /** What Metron answers; replace per test. Defaults to an empty page. */
     private var metron: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { ok("""{"count":0,"next":null,"results":[]}""") }
 
+    /** What the client counted for the API Monitor (FEAT-40). */
+    private val counted = mutableListOf<Pair<String, ApiRequestOutcome>>()
+
     private fun client(limiter: MetronRateLimiter = limiter()) = MetronClient(
         config,
         limiter,
-        HttpClient(
+        usage = { _, resource, outcome -> counted += resource to outcome },
+        http = HttpClient(
             MockEngine { request ->
                 requests += request
                 metron(this, request)
@@ -423,5 +429,107 @@ class MetronClientTest {
 
         // Then
         assertEquals("https://metron.cloud/api/series/?name=Saga", requests.single().url.toString())
+    }
+
+    @Test
+    fun testMetronsOwnCountsOfBothWindowsAreReported() = runTest {
+        // Given: the headers Metron sends with every answer (FEAT-40)
+        metron = {
+            ok(
+                """{"count":0,"next":null,"results":[]}""",
+                mapOf(
+                    "X-RateLimit-Burst-Limit" to "20",
+                    "X-RateLimit-Burst-Remaining" to "17",
+                    "X-RateLimit-Burst-Reset" to "1766232060",
+                    "X-RateLimit-Sustained-Limit" to "5000",
+                    "X-RateLimit-Sustained-Remaining" to "4983",
+                    "X-RateLimit-Sustained-Reset" to "1766318400",
+                ),
+            )
+        }
+        val client = client()
+
+        // When
+        client.issuesByUpc("76194138525000111")
+
+        // Then
+        assertEquals(
+            setOf(ReportedUsage(60, 20, 17, 1_766_232_060_000), ReportedUsage(86_400, 5_000, 4_983, 1_766_318_400_000)),
+            client.reported().toSet(),
+        )
+    }
+
+    @Test
+    fun testNothingIsReportedBeforeMetronHasAnswered() = runTest {
+        // Then
+        assertEquals(emptyList(), client().reported())
+    }
+
+    @Test
+    fun testASpentSustainedWindowBacksOff() = runTest {
+        // Given: the day's budget is gone until the window resets in 30 s
+        val resetEpochSeconds = System.currentTimeMillis() / 1_000 + 30
+        metron = {
+            respondStatus(
+                HttpStatusCode.NotFound,
+                mapOf("X-RateLimit-Sustained-Limit" to "5000", "X-RateLimit-Sustained-Remaining" to "0", "X-RateLimit-Sustained-Reset" to "$resetEpochSeconds"),
+            )
+        }
+        val client = client()
+
+        // When
+        client.issue(1)
+        client.issue(2)
+
+        // Then
+        val waited = sleeps.single()
+        assertTrue(waited in 29_000L..31_000L, "waited $waited ms")
+    }
+
+    @Test
+    fun testEveryRequestIsCountedByResourceAndOutcome() = runTest {
+        // Given
+        val client = client(limiter(perDay = 3))
+
+        // When: a hit, a miss, a 429, then the day's budget is spent
+        metron = { ok("""{"count":0,"next":null,"results":[]}""") }
+        client.issuesByUpc("76194138525000111")
+        metron = { respondStatus(HttpStatusCode.NotFound) }
+        client.arc(7)
+        metron = { respondStatus(HttpStatusCode.TooManyRequests, mapOf(HttpHeaders.RetryAfter to "1")) }
+        client.creator(8)
+        client.issue(9)
+
+        // Then: the last never reached Metron
+        assertEquals(
+            listOf(
+                "issue" to ApiRequestOutcome.SUCCEEDED,
+                "arc" to ApiRequestOutcome.SUCCEEDED,
+                "creator" to ApiRequestOutcome.RATE_LIMITED,
+                "issue" to ApiRequestOutcome.HELD_BACK,
+            ),
+            counted,
+        )
+        assertEquals(3, requests.size)
+    }
+
+    @Test
+    fun testServerErrorsAreCountedAsFailed() = runTest {
+        // Given
+        metron = { respondStatus(HttpStatusCode.BadGateway) }
+
+        // When
+        client().issue(1)
+
+        // Then
+        assertEquals(listOf("issue" to ApiRequestOutcome.FAILED), counted)
+    }
+
+    @Test
+    fun testTheResourceIsThePathsFirstPart() {
+        // Then
+        assertEquals("issue", MetronClient.resourceOf(io.ktor.http.Url("https://metron.cloud/api/issue/12/")))
+        assertEquals("series", MetronClient.resourceOf(io.ktor.http.Url("https://metron.cloud/api/series/?name=x")))
+        assertEquals("api", MetronClient.resourceOf(io.ktor.http.Url("https://metron.cloud/api/")))
     }
 }

@@ -46,6 +46,7 @@ import com.guturner.longbox.presentation.collecting.views.LinkComicBookViewModel
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
 import com.guturner.longbox.presentation.marketplace.views.PreferredSellersViewModel
 import com.guturner.longbox.presentation.marketplace.views.PriceCheckViewModel
+import com.guturner.longbox.presentation.monitoring.views.ApiMonitorViewModel
 import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
@@ -68,6 +69,7 @@ import com.guturner.longbox.ui.components.LocalCoverImageLoader
 import com.guturner.longbox.ui.components.WindowFrame
 import com.guturner.longbox.ui.crediting.CreatorScreen
 import com.guturner.longbox.ui.marketplace.PriceCheckDialog
+import com.guturner.longbox.ui.monitoring.ApiMonitorScreen
 import com.guturner.longbox.ui.pulling.PullListScanScreen
 import com.guturner.longbox.ui.pulling.PullListScreen
 import com.guturner.longbox.ui.pulling.ReleasesScreen
@@ -112,6 +114,9 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object ContainersRoute
 
 @Serializable internal data object HelpRoute
+
+/** The server's outside API usage against its limits (FEAT-40). */
+@Serializable internal data object ApiMonitorRoute
 
 /** The camera, to search the shelves by barcode (FEAT-35). */
 @Serializable internal data object SearchScanRoute
@@ -271,6 +276,7 @@ private fun SignedInApp(
                 onOpenReleases = { nav.navigate(ReleasesRoute) },
                 onOpenPullList = { nav.navigate(PullListRoute) },
                 onOpenHelp = { nav.navigate(HelpRoute) },
+                onOpenApiMonitor = { nav.navigate(ApiMonitorRoute) },
                 onSignOut = onSignOut,
                 themeMode = themeMode,
                 onThemeModeChange = onThemeModeChange,
@@ -409,6 +415,10 @@ private fun SignedInApp(
             val scanner = platform.scanner ?: return@composable
             PullListScanScreen(pullListVm, scanner, onClose = navigator::back)
         }
+        composable<ApiMonitorRoute> {
+            val vm = viewModel { ApiMonitorViewModel(graph.apiUsageRepository) }
+            ApiMonitorScreen(vm, onBack = navigator::back, onGoHome = navigator::goHome)
+        }
         composable<HelpRoute> {
             HelpScreen(onBack = navigator::back, onGoHome = navigator::goHome)
         }
@@ -499,6 +509,16 @@ private fun HelpScreen(
                         "To add comics to an arc by hand, open Story Arcs on a comic's page and tap the pencil, or long-press comics to select " +
                         "them and tap Tag. + New arc there opens Story Arcs to add, change or delete arcs; come back and the list is " +
                         "still open with your changes. Arcs show on the covers by colour and name; up to 3, then \"+N more\".",
+                )
+            }
+            item {
+                HelpSection(
+                    "API Monitor",
+                    "Menu → API Monitor, on the home screen, shows how much of Metron's, ComicVine's and eBay's limits the server has " +
+                        "used. Pick a range, a provider, one of its limits and a resource; tap or point at a bar for its numbers. The " +
+                        "dashed lines are where Longbox warns and where it holds requests back so a limit is never hit. They're set in " +
+                        "the server's integrations.yml and can't be changed in the app. Metron's and eBay's numbers come from them where " +
+                        "they say; ComicVine's are Longbox's own count.",
                 )
             }
             item {

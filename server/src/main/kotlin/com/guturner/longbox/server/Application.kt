@@ -16,6 +16,7 @@ import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.marketplace.persistence.JdbcPreferredSellerStore
 import com.guturner.longbox.server.marketplace.rest.marketplaceRoutes
 import com.guturner.longbox.server.marketplace.services.MarketplaceService
+import com.guturner.longbox.server.monitoring.rest.apiUsageRoutes
 import com.guturner.longbox.server.pulling.persistence.JdbcPullListStore
 import com.guturner.longbox.server.pulling.rest.pullListRoutes
 import com.guturner.longbox.server.pulling.services.PullListService
@@ -120,6 +121,8 @@ fun Application.module(config: AppConfig) {
 
     val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     worker.start(background)
+    // Outside API usage counts reach the database every half minute, for the API Monitor (FEAT-40).
+    integrations.apiUsage.start(background)
     integrations.refreshPause?.let { pause ->
         IssueDetailsRefresher(integrations.enrichComicBooks, collectionStore::collectedComicBooks, pause).start(background)
     }
@@ -196,6 +199,7 @@ fun Application.module(config: AppConfig) {
         userStoryArcRoutes(storyArcService)
         marketplaceRoutes(MarketplaceService(integrations.marketplace, integrations.sellerCheck, JdbcPreferredSellerStore(db)))
         imageProxyRoutes(imageClient, allowedHosts = IMAGE_HOSTS)
+        apiUsageRoutes(integrations.apiUsage)
 
         // Serve the built Compose/Wasm web app from the same origin, so cookies can be SameSite=Strict.
         System.getenv("WEB_DIST_DIR")?.let { dir -> staticFiles("/", File(dir)) { default("index.html") } }

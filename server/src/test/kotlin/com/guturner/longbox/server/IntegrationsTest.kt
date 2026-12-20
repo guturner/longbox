@@ -175,4 +175,71 @@ class IntegrationsTest {
         assertEquals(Integrations.Provider.COMICVINE, Integrations.Provider.of(IntegrationId.COMICVINE))
         assertNull(Integrations.Provider.of(IntegrationId("gcd")))
     }
+
+    @Test
+    fun testEveryBuiltProviderIsMonitoredWithItsLimits() {
+        // When (FEAT-40): no limits in the file, so the published ones, blocking where the older settings said
+        val monitored = Integrations.build(config(recommended), db).apiUsage.monitored.associateBy { it.id }
+
+        // Then
+        assertEquals(setOf(IntegrationId.METRON, IntegrationId.COMICVINE, IntegrationId.EBAY), monitored.keys)
+        assertEquals(listOf("burst" to 18, "sustained" to 4_500), monitored.getValue(IntegrationId.METRON).limits.map { it.key to it.blockAt })
+        assertEquals(listOf(20, 5_000), monitored.getValue(IntegrationId.METRON).limits.map { it.requests })
+        assertEquals(listOf("hourly" to 180), monitored.getValue(IntegrationId.COMICVINE).limits.map { it.key to it.blockAt })
+        assertTrue(monitored.getValue(IntegrationId.COMICVINE).limits.single().perResource)
+        assertEquals(listOf("issue", "story_arc", "story_arcs"), monitored.getValue(IntegrationId.COMICVINE).resources)
+        assertEquals(listOf("daily" to 4_500), monitored.getValue(IntegrationId.EBAY).limits.map { it.key to it.blockAt })
+        // Metron and eBay report their own counts; ComicVine can't
+        assertTrue(monitored.getValue(IntegrationId.METRON).reporter != null)
+        assertTrue(monitored.getValue(IntegrationId.EBAY).reporter != null)
+        assertNull(monitored.getValue(IntegrationId.COMICVINE).reporter)
+    }
+
+    @Test
+    fun testLimitsInTheFileReplaceTheDefaults() {
+        // Given
+        val yaml =
+            """
+            providers:
+              comicvine:
+                limits:
+                  hourly: { requests: 200, per: hour, perResource: true, blockAt: 150 }
+              metron:
+                limits:
+                  burst: { requests: 20, per: minute, blockAt: 10 }
+            capabilities:
+              storyArcs: [comicvine, metron]
+            """.trimIndent()
+
+        // When
+        val integrations = Integrations.build(config(yaml), db)
+        val monitored = integrations.apiUsage.monitored.associateBy { it.id }
+
+        // Then: and ComicVine's budget follows its limit, so the background share must fit it
+        assertEquals(listOf("burst" to 10), monitored.getValue(IntegrationId.METRON).limits.map { it.key to it.blockAt })
+        assertEquals(150, monitored.getValue(IntegrationId.COMICVINE).limits.single().blockAt)
+        assertEquals(30.seconds, integrations.refreshPause)
+    }
+
+    @Test
+    fun testOnlyBuiltProvidersAreMonitored() {
+        // When
+        val monitored = Integrations.build(config(comicVineKey = false, ebayKeys = false), db).apiUsage.monitored
+
+        // Then
+        assertEquals(listOf(IntegrationId.METRON), monitored.map { it.id })
+    }
+
+    @Test
+    fun testOlderSettingsAboveAPublishedLimitStopAtIt() {
+        // Given: METRON_REQUESTS_PER_MINUTE set higher than Metron allows
+        val published = Integrations.Provider.METRON.published.first()
+
+        // When
+        val limit = published.limit(blockAt = 30)
+
+        // Then
+        assertEquals(20, limit.blockAt)
+        assertEquals(15, limit.warnAt)
+    }
 }

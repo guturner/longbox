@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.marketplace.clients.ebay
 
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.monitoring.constants.ApiRequestOutcome
 import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
 import com.guturner.longbox.server.common.EbayConfig
 import io.ktor.client.HttpClient
@@ -59,7 +60,17 @@ class EbayBrowseClientTest {
 
     private val tokens = EbayTokenProvider(config, http, guard, now = { now })
 
-    private fun client(perDay: Int = 100) = EbayBrowseClient(config, tokens, MetronRateLimiter(perMinute = 100, perDay = perDay), guard, http)
+    /** What the client counted for the API Monitor (FEAT-40). */
+    private val counted = mutableListOf<ApiRequestOutcome>()
+
+    private fun client(perDay: Int = 100) = EbayBrowseClient(
+        config,
+        tokens,
+        MetronRateLimiter(perMinute = 100, perDay = perDay),
+        guard,
+        http,
+        usage = { _, resource, outcome -> if (resource == EbayBrowseClient.RESOURCE) counted += outcome },
+    )
 
     private fun MockRequestHandleScope.json(
         body: String,
@@ -256,5 +267,20 @@ class EbayBrowseClientTest {
 
         // Then
         assertEquals("categoryId:259104,Grade:{9.8 Near Mint/Mint|9.6 Near Mint+}", value)
+    }
+
+    @Test
+    fun testEverySearchIsCountedForTheMonitor() = runTest {
+        // Given: two searches a day (FEAT-40)
+        val client = client(perDay = 2)
+
+        // When: one answered, one rate limited, then the day is spent
+        client.search("batman", withAspects = false)
+        browse = { json("", HttpStatusCode.TooManyRequests, mapOf(HttpHeaders.RetryAfter to "1")) }
+        client.search("batman", withAspects = false)
+        client.search("batman", withAspects = false)
+
+        // Then
+        assertEquals(listOf(ApiRequestOutcome.SUCCEEDED, ApiRequestOutcome.RATE_LIMITED, ApiRequestOutcome.HELD_BACK), counted)
     }
 }

@@ -184,6 +184,7 @@ internal fun ContainersScreen(
     onOpenReleases: () -> Unit = {},
     onOpenPullList: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
+    onOpenApiMonitor: () -> Unit = {},
     onSignOut: () -> Unit = {},
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
@@ -280,6 +281,13 @@ internal fun ContainersScreen(
                                 },
                             )
                             HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("API Monitor") },
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenApiMonitor()
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Settings") },
                                 onClick = {

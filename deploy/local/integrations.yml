@@ -1,13 +1,24 @@
 # Which integration does each job in Longbox (FEAT-45). See docs/INTEGRATIONS.md.
 # Keys never go here: they're Docker secrets (secrets/comicvine_api_key, secrets/ebay_client_secret).
 
+# Each provider's limits are what it publishes (requests per window), and where Longbox warns and where it holds
+# requests back so the provider's limit is never hit (FEAT-40). The API Monitor in the apps shows them, read-only.
+# warnAt and blockAt are a share of requests (90%) or a count. Leave limits out for these defaults.
 providers:
-  metron:    { enabled: true }   # the catalog: barcodes, issues, new releases, search
-  comicvine:                     # free for non-commercial use, 200 requests per resource per hour
+  metron:                        # the catalog: barcodes, issues, new releases, search
     enabled: true
-    requestsPerHour: 180         # per resource (issues, arcs, search); ComicVine allows 200
-    backgroundRequestsPerHour: 120   # the share of that the library refresh may use; 0 turns it off
-  ebay:      { enabled: true }   # Price Check and Find on eBay
+    limits:
+      burst:     { requests: 20,   per: minute, warnAt: 80%, blockAt: 90% }
+      sustained: { requests: 5000, per: day,    warnAt: 75%, blockAt: 90% }
+  comicvine:                     # free for non-commercial use
+    enabled: true
+    backgroundRequestsPerHour: 120   # the share of each hour the library refresh may use; 0 turns it off
+    limits:                      # each resource (issues, arcs, search) is counted on its own
+      hourly:    { requests: 200,  per: hour, perResource: true, warnAt: 75%, blockAt: 90% }
+  ebay:                          # Price Check and Find on eBay
+    enabled: true
+    limits:
+      daily:     { requests: 5000, per: day,    warnAt: 75%, blockAt: 90% }
 
 # Who does each job, in order: the first one with an answer wins.
 # An empty list ([]) switches a job off. A provider without its key is skipped.

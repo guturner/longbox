@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.common
 
 import com.guturner.longbox.domain.common.IntegrationId
+import com.guturner.longbox.domain.monitoring.entities.ApiLimit
 import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
@@ -19,10 +20,14 @@ enum class Capability(val key: String) {
     MARKETPLACE("marketplace"),
 }
 
-/** One provider's block in `integrations.yml`: whether it's on, and any settings of its own. */
+/**
+ * One provider's block in `integrations.yml`: whether it's on, any settings of its own, and its rate [limits]
+ * (FEAT-40), null when the file leaves them out and Longbox's defaults for the provider apply.
+ */
 data class ProviderSettings(
     val enabled: Boolean = true,
     val settings: Map<String, String> = emptyMap(),
+    val limits: List<ApiLimit>? = null,
 ) {
     fun int(name: String): Int? = settings[name]?.let { it.toIntOrNull() ?: throw IntegrationsConfigException("$name must be a whole number, not \"$it\"") }
 }
@@ -33,7 +38,10 @@ class IntegrationsConfigException(message: String) : IllegalArgumentException(me
  * Which integrations are on and which one does each job (FEAT-45), from `integrations.yml`:
  * ```yaml
  * providers:
- *   comicvine: { enabled: true }
+ *   comicvine:
+ *     enabled: true
+ *     limits:                          # the provider's published limits, and where Longbox warns and stops (FEAT-40)
+ *       hourly: { requests: 200, per: hour, perResource: true, warnAt: 75%, blockAt: 90% }
  * capabilities:
  *   storyArcs: [comicvine, metron]   # first one with an answer wins
  * ```
@@ -105,12 +113,72 @@ data class IntegrationsConfig(
                 is Boolean -> value
                 else -> throw IntegrationsConfigException("providers.$name.enabled must be true or false, not \"$value\"")
             }
-            val settings = (fields - "enabled").mapValues { (key, value) ->
+            val limits = fields["limits"]?.let { limitList("providers.$name.limits", it) }
+            val settings = (fields - "enabled" - "limits").mapValues { (key, value) ->
                 if (value is Map<*, *> || value is List<*>) throw IntegrationsConfigException("providers.$name.$key must be a single value")
                 value.toString()
             }
-            return ProviderSettings(enabled, settings)
+            return ProviderSettings(enabled, settings, limits)
         }
+
+        /**
+         * `limits:` a set of named limits, each `{ requests: 20, per: minute, warnAt: 80%, blockAt: 90% }`. `per` is
+         * second, minute, hour or day, or a number of seconds; the thresholds are a share of `requests` or a count.
+         */
+        private fun limitList(
+            where: String,
+            block: Any,
+        ): List<ApiLimit> {
+            val limits = block.asMap(where).map { (key, value) ->
+                val fields = value?.asMap("$where.$key").orEmpty()
+                fields.keys.firstOrNull { it !in LIMIT_KEYS }?.let {
+                    throw IntegrationsConfigException("$where.$key has an unknown setting \"$it\": expected ${LIMIT_KEYS.joinToString()}")
+                }
+                val requests = (fields["requests"] as? Int)?.takeIf { it > 0 }
+                    ?: throw IntegrationsConfigException("$where.$key.requests must be a whole number above 0")
+                val window = when (val per = fields["per"]) {
+                    is Int -> per.toLong().takeIf { it > 0 }
+                    is String -> ApiLimit.WINDOWS[per.trim().lowercase()]
+                    else -> null
+                } ?: throw IntegrationsConfigException("$where.$key.per must be second, minute, hour, day or a number of seconds")
+                val perResource = when (val each = fields["perResource"]) {
+                    null -> false
+                    is Boolean -> each
+                    else -> throw IntegrationsConfigException("$where.$key.perResource must be true or false, not \"$each\"")
+                }
+                val blockAt = threshold("$where.$key.blockAt", fields["blockAt"], requests) ?: (requests * DEFAULT_BLOCK_PERCENT / 100).coerceAtLeast(1)
+                val warnAt = threshold("$where.$key.warnAt", fields["warnAt"], requests) ?: (requests * DEFAULT_WARN_PERCENT / 100).coerceIn(1, blockAt)
+                try {
+                    ApiLimit(key, requests, window, warnAt = warnAt, blockAt = blockAt, perResource = perResource)
+                } catch (e: IllegalArgumentException) {
+                    throw IntegrationsConfigException("$where.${e.message?.removePrefix("limits.")}")
+                }
+            }
+            if (limits.isEmpty()) throw IntegrationsConfigException("$where needs at least one limit, or leave it out for Longbox's defaults")
+            return limits
+        }
+
+        /** "90%" of [requests], rounded down, or a plain count; null when it's left out. */
+        private fun threshold(
+            where: String,
+            value: Any?,
+            requests: Int,
+        ): Int? {
+            if (value == null) return null
+            val count = when (value) {
+                is Int -> value
+
+                is String -> value.trim().takeIf { it.endsWith("%") }?.removeSuffix("%")?.trim()?.toIntOrNull()?.takeIf { it in 1..100 }
+                    ?.let { (requests * it / 100).coerceAtLeast(1) }
+
+                else -> null
+            }
+            return count ?: throw IntegrationsConfigException("$where must be a share like 90% or a number of requests, not \"$value\"")
+        }
+
+        private val LIMIT_KEYS = listOf("requests", "per", "perResource", "warnAt", "blockAt")
+        private const val DEFAULT_WARN_PERCENT = 75
+        private const val DEFAULT_BLOCK_PERCENT = 90
 
         /** `[a, b]`, a block list, a single name, or nothing at all (the capability is off). */
         private fun providerList(
