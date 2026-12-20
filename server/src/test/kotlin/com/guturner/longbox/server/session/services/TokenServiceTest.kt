@@ -4,7 +4,7 @@ import com.guturner.longbox.server.MockAuthStore
 import com.guturner.longbox.server.MockGoogleIdentityVerifier
 import com.guturner.longbox.server.common.AuthConfig
 import com.guturner.longbox.server.session.entities.VerifiedGoogleUser
-import com.guturner.longbox.server.session.persistence.TokenKind
+import com.guturner.longbox.server.session.ports.TokenKind
 import kotlinx.coroutines.test.runTest
 import java.security.MessageDigest
 import java.time.Duration

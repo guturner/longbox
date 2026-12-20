@@ -1,11 +1,5 @@
 package com.guturner.longbox.server.collecting.clients.comicvine.entities
 
-import com.guturner.longbox.contract.collecting.dtos.CharacterRefDto
-import com.guturner.longbox.contract.collecting.mappers.CatalogSearchMapper
-import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper
-import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
-import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
-import com.guturner.longbox.contract.sorting.mappers.StoryArcMapper
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
 import com.guturner.longbox.domain.collecting.entities.StoryArc
@@ -20,14 +14,13 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.server.collecting.clients.comicvine.ComicVineClient
 import com.guturner.longbox.server.collecting.clients.comicvine.mappers.ComicVineMapper
+import com.guturner.longbox.server.collecting.persistence.CatalogRecords
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.instant
 import com.guturner.longbox.server.common.prepare
 import com.guturner.longbox.server.common.queryList
 import com.guturner.longbox.server.common.querySingle
 import com.guturner.longbox.server.common.update
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 import java.sql.Connection
 import java.sql.ResultSet
 import java.time.Duration
@@ -44,7 +37,6 @@ class CachedComicVineCatalog(
     private val db: Database,
     private val comicVine: ComicVineClient,
     private val crossReferences: ComicBookCrossReferenceRepository,
-    private val json: Json = Json { ignoreUnknownKeys = true },
     private val now: () -> Instant = Instant::now,
     /**
      * Whether ComicVine answers the `characters` job (FEAT-49). Then details cached before FEAT-49, which have no
@@ -57,8 +49,6 @@ class CachedComicVineCatalog(
     override val source: IntegrationId = IntegrationId.COMICVINE
 
     private val arcSearchCache = ConcurrentHashMap<String, Pair<Instant, List<StoryArcRef>>>()
-    private val arcRefs = ListSerializer(StoryArcRefDto.serializer())
-    private val characterRefs = ListSerializer(CharacterRefDto.serializer())
 
     /** Only details still fresh count as known, so the background refresh looks expired ones up again. */
     override suspend fun cachedIssueDetails(comicBooks: Collection<ComicBook>): Map<ComicBookId, IssueDetails> {
@@ -96,7 +86,7 @@ class CachedComicVineCatalog(
         val cached = db.transaction {
             prepare("select payload::text as payload, fetched_at from integration_story_arc where source = ? and arc_id = ?", source.value, id.value)
                 .querySingle { rs ->
-                    StoryArcMapper.asStoryArc(json.decodeFromString(StoryArcDto.serializer(), rs.getString("payload"))) to rs.instant("fetched_at")!!
+                    CatalogRecords.decodeStoryArc(rs.getString("payload")) to rs.instant("fetched_at")!!
                 }
         }
         if (cached != null && cached.second.isAfter(now().minus(ARC_TTL))) return Result.Success(cached.first)
@@ -106,7 +96,7 @@ class CachedComicVineCatalog(
 
             is Result.Success -> {
                 val arc = fresh.value?.let(ComicVineMapper::asStoryArc) ?: return Result.Failure(ApplicationError.NotFound)
-                val payload = json.encodeToString(StoryArcDto.serializer(), StoryArcMapper.asStoryArcDto(arc))
+                val payload = CatalogRecords.encodeStoryArc(arc)
                 db.transaction {
                     prepare(
                         """
@@ -153,8 +143,8 @@ class CachedComicVineCatalog(
         id: ComicBookId,
         details: IssueDetails,
     ): IssueDetails {
-        val arcs = details.storyArcs?.let { json.encodeToString(arcRefs, it.map(CatalogSearchMapper::asStoryArcRefDto)) }
-        val characters = details.characters?.let { json.encodeToString(characterRefs, it.map(ComicBookMapper::asCharacterRefDto)) }
+        val arcs = details.storyArcs?.let(CatalogRecords::encodeStoryArcRefs)
+        val characters = details.characters?.let(CatalogRecords::encodeCharacterRefs)
         db.transaction { upsert(id, details.summary, arcs, characters) }
         return details
     }
@@ -198,8 +188,8 @@ class CachedComicVineCatalog(
     ) {
         val details = IssueDetails(
             summary,
-            arcsJson?.let { json.decodeFromString(arcRefs, it).map(CatalogSearchMapper::asStoryArcRef) },
-            charactersJson?.let { json.decodeFromString(characterRefs, it).map(ComicBookMapper::asCharacterRef) },
+            arcsJson?.let(CatalogRecords::decodeStoryArcRefs),
+            charactersJson?.let(CatalogRecords::decodeCharacterRefs),
         )
 
         /** New issues gain summaries and arcs in the weeks after release, so look them up again sooner. */

@@ -8,7 +8,7 @@ import com.guturner.longbox.domain.marketplace.entities.PriceCheck
 import com.guturner.longbox.domain.marketplace.entities.SellerLookup
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceRepository
 import com.guturner.longbox.domain.marketplace.repositories.MarketplaceSellerRepository
-import com.guturner.longbox.server.marketplace.persistence.PreferredSellerStore
+import com.guturner.longbox.server.marketplace.ports.PreferredSellerStore
 import kotlinx.coroutines.test.runTest
 import java.util.UUID
 import kotlin.test.Test

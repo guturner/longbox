@@ -8,6 +8,8 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.cachedBarcodes
+import com.guturner.longbox.server.collecting.ports.BarcodeLink
+import com.guturner.longbox.server.collecting.ports.QueuedScan
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.entryRow
 import com.guturner.longbox.server.givenCachedBarcode

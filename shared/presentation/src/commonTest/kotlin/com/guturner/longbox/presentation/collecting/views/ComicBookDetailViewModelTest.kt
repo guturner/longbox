@@ -7,6 +7,7 @@ import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.SaveComicBookAliasUseCase
+import com.guturner.longbox.domain.collecting.usecases.UnlinkComicBookUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
@@ -365,7 +366,7 @@ class ComicBookDetailViewModelTest {
             comicBookId = dcComicBook.id,
             lookupComicBookInCatalogUseCase = LookupComicBookInCatalogUseCase(catalogRepository),
             comicBookCollectionRepository = comicBookCollectionRepository,
-            linkRepository = links,
+            unlinkComicBookUseCase = UnlinkComicBookUseCase(links),
         )
 
         // When
@@ -385,7 +386,7 @@ class ComicBookDetailViewModelTest {
             comicBookId = dcComicBook.id,
             lookupComicBookInCatalogUseCase = LookupComicBookInCatalogUseCase(catalogRepository),
             comicBookCollectionRepository = comicBookCollectionRepository,
-            linkRepository = links,
+            unlinkComicBookUseCase = UnlinkComicBookUseCase(links),
         )
 
         // When

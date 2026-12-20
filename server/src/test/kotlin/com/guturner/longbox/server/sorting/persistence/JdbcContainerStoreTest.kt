@@ -12,16 +12,18 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.OverflowBox
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.TestDatabase
-import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
+import com.guturner.longbox.server.collecting.ports.EntryMoveResult
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.prepare
 import com.guturner.longbox.server.common.querySingle
 import com.guturner.longbox.server.common.update
 import com.guturner.longbox.server.givenCatalogIssue
 import com.guturner.longbox.server.givenUser
+import com.guturner.longbox.server.sorting.ports.DividerChange
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import java.time.Instant
@@ -573,7 +575,7 @@ class JdbcContainerStoreTest {
         val moved = store.moveEntryToOverflow(owner, entryId)
 
         // Then: a new long box in the first free slot, and the scan still awaits its lookup
-        val overflow = store.list(owner).single { it.name == OVERFLOW_NAME }
+        val overflow = store.list(owner).single { it.name == OverflowBox.NAME }
         assertEquals(ContainerKind.LONG_BOX, overflow.kind)
         assertEquals(2, overflow.sortOrder)
         assertEquals(overflow.id, moved?.containerId)
@@ -589,35 +591,35 @@ class JdbcContainerStoreTest {
         store.moveEntryToOverflow(owner, givenResolvedEntry(OTHER_BARCODE))
 
         // Then
-        val overflow = store.list(owner).single { it.name == OVERFLOW_NAME }
+        val overflow = store.list(owner).single { it.name == OverflowBox.NAME }
         assertEquals(2, overflow.entryCount)
     }
 
     @Test
     fun testMoveEntryToOverflowStartsAnotherWhenItsFull() = runTest {
         // Given: "Overflow" is full
-        val first = givenContainer(OVERFLOW_NAME)
+        val first = givenContainer(OverflowBox.NAME)
         givenEntriesIn(first, 300)
 
         // When
         val moved = store.moveEntryToOverflow(owner, givenResolvedEntry())
 
         // Then
-        assertEquals("$OVERFLOW_NAME 2", moved?.containerName)
+        assertEquals("${OverflowBox.NAME} 2", moved?.containerName)
         assertEquals(300, store.find(owner, first.uuid)?.entryCount)
     }
 
     @Test
     fun testMoveEntryToOverflowIgnoresOtherBoxesAndShortBoxes() = runTest {
         // Given: a short box called Overflow, and a long box with room under another name
-        givenContainer(OVERFLOW_NAME, ContainerKind.SHORT_BOX)
+        givenContainer(OverflowBox.NAME, ContainerKind.SHORT_BOX)
         givenContainer("Overflowing With Batman")
 
         // When
         val moved = store.moveEntryToOverflow(owner, givenResolvedEntry())
 
         // Then: a long box named Overflow is made for it
-        val overflow = store.list(owner).single { it.name == OVERFLOW_NAME && it.kind == ContainerKind.LONG_BOX }
+        val overflow = store.list(owner).single { it.name == OverflowBox.NAME && it.kind == ContainerKind.LONG_BOX }
         assertEquals(overflow.id, moved?.containerId)
     }
 

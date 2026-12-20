@@ -6,17 +6,19 @@ import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.StoryArc
-import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.SaveComicBookAliasUseCase
+import com.guturner.longbox.domain.collecting.usecases.UnlinkComicBookUseCase
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.PullListTracking
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
+import com.guturner.longbox.domain.pulling.usecases.AddToPullListUseCase
+import com.guturner.longbox.domain.pulling.usecases.RemoveFromPullListUseCase
 import com.guturner.longbox.presentation.collecting.states.ComicBookAliasEditorState
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.UiMessage
@@ -42,9 +44,12 @@ class ComicBookDetailViewModel(
     /** Looks an arc up when it's expanded on the page (FEAT-45); null shows names only. */
     private val lookupStoryArcInCatalogUseCase: LookupStoryArcInCatalogUseCase? = null,
     /** Undoes a link made by hand (FIX-93); null hides Unlink. */
-    private val linkRepository: ComicBookCollectionLinkRepository? = null,
+    private val unlinkComicBookUseCase: UnlinkComicBookUseCase? = null,
     /** Saves the user's own title and issue number for the comic (FEAT-48); null hides the pencil. */
     private val saveComicBookAliasUseCase: SaveComicBookAliasUseCase? = null,
+    /** Changes to the pull list go through use cases; [pullListRepository] is only read. */
+    private val addToPullListUseCase: AddToPullListUseCase? = pullListRepository?.let(::AddToPullListUseCase),
+    private val removeFromPullListUseCase: RemoveFromPullListUseCase? = pullListRepository?.let(::RemoveFromPullListUseCase),
 ) : ViewModel() {
 
     private val comicBookState = MutableStateFlow<Loadable<ComicBook>>(Loadable.Loading)
@@ -93,9 +98,9 @@ class ComicBookDetailViewModel(
      * finds them once Metron's data is fixed.
      */
     fun unlink(copy: ComicBookCollectionEntry) {
-        val links = linkRepository ?: return
+        val unlinkComicBook = unlinkComicBookUseCase ?: return
         viewModelScope.launch {
-            val result = links.unlinkComicBookCollectionEntry(copy.id)
+            val result = unlinkComicBook(copy.id)
             if (result is Result.Failure) messageState.value = result.error.toUiMessage()
         }
     }
@@ -166,11 +171,12 @@ class ComicBookDetailViewModel(
         tracked: Boolean,
         entryFor: (ComicBook) -> PullListEntry,
     ) {
-        val repository = pullListRepository ?: return
+        val add = addToPullListUseCase ?: return
+        val remove = removeFromPullListUseCase ?: return
         val comic = (comicBook.value as? Loadable.Ready)?.value ?: return
         viewModelScope.launch {
             val entry = entryFor(comic)
-            if (tracked) repository.addToPullList(entry) else repository.removeFromPullList(entry)
+            if (tracked) add(entry) else remove(entry)
         }
     }
 }

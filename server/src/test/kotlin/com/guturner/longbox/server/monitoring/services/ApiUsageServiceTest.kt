@@ -8,8 +8,8 @@ import com.guturner.longbox.domain.monitoring.entities.ApiLimit
 import com.guturner.longbox.domain.monitoring.entities.ApiUsageCount
 import com.guturner.longbox.server.common.MonitoredProvider
 import com.guturner.longbox.server.common.ReportedUsage
-import com.guturner.longbox.server.monitoring.persistence.ApiUsageRow
-import com.guturner.longbox.server.monitoring.persistence.ApiUsageStore
+import com.guturner.longbox.server.monitoring.ports.ApiUsageRow
+import com.guturner.longbox.server.monitoring.ports.ApiUsageStore
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals

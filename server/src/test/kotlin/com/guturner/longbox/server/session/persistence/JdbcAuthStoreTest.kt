@@ -4,6 +4,8 @@ import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.rowCount
 import com.guturner.longbox.server.session.entities.AppUser
+import com.guturner.longbox.server.session.ports.StoredToken
+import com.guturner.longbox.server.session.ports.TokenKind
 import kotlinx.coroutines.test.runTest
 import java.time.Instant
 import java.util.UUID

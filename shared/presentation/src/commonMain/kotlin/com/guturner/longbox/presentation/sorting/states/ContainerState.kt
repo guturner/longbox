@@ -3,9 +3,9 @@ package com.guturner.longbox.presentation.sorting.states
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.SearchResult
+import com.guturner.longbox.domain.sorting.entities.SearchSuggestion
 import com.guturner.longbox.presentation.common.UiMessage
-import com.guturner.longbox.presentation.sorting.search.SearchResult
-import com.guturner.longbox.presentation.sorting.search.SearchSuggestion
 
 data class ContainerState(
     val containers: List<Container> = emptyList(),

@@ -28,6 +28,8 @@ import com.guturner.longbox.server.common.SESSION_AUTH
 import com.guturner.longbox.server.common.respondError
 import com.guturner.longbox.server.common.respondOutcome
 import com.guturner.longbox.server.common.userId
+import com.guturner.longbox.server.common.uuidOrNull
+import com.guturner.longbox.server.common.uuidParameter
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.ratelimit.rateLimit
@@ -66,7 +68,8 @@ fun Route.comicBookCollectionRoutes(
                         addOn = request.addOn,
                         clientMutationId = request.clientMutationId,
                         scannedAtEpochMillis = request.scannedAtEpochMillis,
-                        targetContainerId = request.targetContainerId,
+                        // Best effort: a container id that isn't one leaves the scan unsorted rather than refusing it.
+                        targetContainerId = request.targetContainerId?.let(::uuidOrNull),
                     )
                     when (result) {
                         is Result.Success -> call.respond(HttpStatusCode.Accepted, ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(result.value))
@@ -76,29 +79,33 @@ fun Route.comicBookCollectionRoutes(
 
                 // A scan the catalog couldn't match, linked to its comic by hand (FIX-93).
                 put("{entryId}/link") {
+                    val entryId = call.uuidParameter("entryId") ?: return@put call.respondError(ApplicationError.NotFound)
                     val request = call.receive<LinkEntryRequest>()
-                    call.respondOutcome(collection.linkByHand(call.userId(), call.parameters["entryId"].orEmpty(), request.comicId)) {
+                    call.respondOutcome(collection.linkByHand(call.userId(), entryId, request.comicId)) {
                         ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(it)
                     }
                 }
 
                 delete("{entryId}/link") {
-                    call.respondOutcome(collection.unlinkByHand(call.userId(), call.parameters["entryId"].orEmpty())) {
+                    val entryId = call.uuidParameter("entryId") ?: return@delete call.respondError(ApplicationError.NotFound)
+                    call.respondOutcome(collection.unlinkByHand(call.userId(), entryId)) {
                         ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(it)
                     }
                 }
 
                 // The user's own title and issue number for every copy of a comic (FEAT-48).
                 put("comics/{comicId}/alias") {
+                    val comicId = call.parameters["comicId"]?.toLongOrNull() ?: return@put call.respondError(ApplicationError.NotFound)
                     val request = call.receive<ComicBookAliasDto>()
                     val alias = ComicBookCollectionEntryMapper.asComicBookAlias(request)
-                    call.respondOutcome(collection.saveAlias(call.userId(), call.parameters["comicId"].orEmpty(), alias)) {
+                    call.respondOutcome(collection.saveAlias(call.userId(), comicId, alias)) {
                         ComicBookCollectionEntryMapper.asComicBookAliasDto(it)
                     }
                 }
 
                 delete("{entryId}") {
-                    when (val result = collection.remove(call.userId(), call.parameters["entryId"].orEmpty())) {
+                    val entryId = call.uuidParameter("entryId") ?: return@delete call.respondError(ApplicationError.NotFound)
+                    when (val result = collection.remove(call.userId(), entryId)) {
                         is Result.Success -> call.respond(HttpStatusCode.NoContent)
                         is Result.Failure -> call.respondError(result.error)
                     }

@@ -46,3 +46,12 @@ suspend fun ApplicationCall.respondError(error: ApplicationError) {
     }
     respond(status, body)
 }
+
+/**
+ * [text] as the UUID the server keys its rows by; null when it isn't one. Ids arrive as text in paths and
+ * bodies, and parsing them is the routes' job, so services only ever see ids that can exist.
+ */
+fun uuidOrNull(text: String): UUID? = runCatching { UUID.fromString(text) }.getOrNull()
+
+/** The path parameter [name] as a UUID; null when it's missing or isn't one, which routes answer as not found. */
+fun ApplicationCall.uuidParameter(name: String): UUID? = parameters[name]?.let(::uuidOrNull)

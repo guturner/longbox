@@ -10,6 +10,8 @@ import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
+import com.guturner.longbox.domain.pulling.usecases.AddToPullListUseCase
+import com.guturner.longbox.domain.pulling.usecases.RemoveFromPullListUseCase
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toLoadable
 import com.guturner.longbox.presentation.pulling.states.PullListBuilderState
@@ -34,6 +36,9 @@ class PullListBuilderViewModel(
     private val pullListRepository: PullListRepository,
     comicBookCollectionRepository: ComicBookCollectionRepository,
     private val searchDebounceMillis: Long = SEARCH_DEBOUNCE_MILLIS,
+    /** Changes to the pull list go through use cases; [pullListRepository] is only read. */
+    private val addToPullListUseCase: AddToPullListUseCase = AddToPullListUseCase(pullListRepository),
+    private val removeFromPullListUseCase: RemoveFromPullListUseCase = RemoveFromPullListUseCase(pullListRepository),
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(PullListBuilderState())
@@ -137,9 +142,9 @@ class PullListBuilderViewModel(
             if (entry is PullListEntry.ByPublisher) {
                 pullListRepository.observePullList().first()
                     .filter { it is PullListEntry.ByPublisher && it.publisherName == entry.publisherName && it != entry }
-                    .forEach { pullListRepository.removeFromPullList(it) }
+                    .forEach { removeFromPullListUseCase(it) }
             }
-            pullListRepository.addToPullList(entry)
+            addToPullListUseCase(entry)
         }
         return true
     }

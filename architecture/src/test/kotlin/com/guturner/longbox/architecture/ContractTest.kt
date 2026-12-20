@@ -39,4 +39,13 @@ class ContractTest {
             .should().dependOnClassesThat().resideInAPackage("com.guturner.longbox.contract..mappers..")
             .check(longboxClasses)
     }
+
+    @Test
+    fun testDtosKnowNothingOfTheDomain() {
+        // Then: only the mappers see both sides
+        noClasses().that().resideInAPackage("com.guturner.longbox.contract..dtos..")
+            .should().dependOnClassesThat().resideInAPackage(DOMAIN)
+            .because("the wire format mustn't change when an entity does")
+            .check(longboxClasses)
+    }
 }

@@ -19,7 +19,7 @@ import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplace
 import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.jsonClient
 import com.guturner.longbox.server.longboxApi
-import com.guturner.longbox.server.marketplace.persistence.PreferredSellerStore
+import com.guturner.longbox.server.marketplace.ports.PreferredSellerStore
 import com.guturner.longbox.server.marketplace.services.MarketplaceService
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body

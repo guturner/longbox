@@ -11,7 +11,7 @@ class DependencyRuleTest {
     @Test
     fun testEveryLayerIsImported() {
         // Then: an empty import would let every rule pass without checking anything
-        for (layer in listOf(DOMAIN, CONTRACT, DATA, PRESENTATION, UI, SERVER, DESKTOP)) {
+        for (layer in listOf(DOMAIN, CONTRACT, DATA, PRESENTATION, UI, SERVER, DESKTOP, ANDROID)) {
             assertTrue(longboxClasses.containPackage(layer.removeSuffix("..")), "Nothing imported from $layer")
         }
     }
@@ -28,6 +28,7 @@ class DependencyRuleTest {
             .layer("UI").definedBy(UI)
             .layer("Server").definedBy(SERVER)
             .layer("Desktop").definedBy(DESKTOP)
+            .layer("Android").definedBy(ANDROID)
             .whereLayer("Domain").mayNotAccessAnyLayer()
             .whereLayer("Contract").mayOnlyAccessLayers("Domain")
             .whereLayer("Data").mayOnlyAccessLayers("Contract", "Domain")
@@ -35,6 +36,7 @@ class DependencyRuleTest {
             .whereLayer("UI").mayOnlyAccessLayers("Presentation", "Data", "Domain")
             .whereLayer("Server").mayOnlyAccessLayers("Contract", "Domain")
             .whereLayer("Desktop").mayOnlyAccessLayers("UI", "Presentation", "Data", "Domain")
+            .whereLayer("Android").mayOnlyAccessLayers("UI", "Presentation", "Data", "Domain")
             .check(longboxClasses)
     }
 

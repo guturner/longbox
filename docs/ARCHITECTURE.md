@@ -23,24 +23,24 @@ Source-code dependencies point inward only: the Dependency Rule ([UWaterloo CS 3
 
 | Module | Ring | Depends on | Notes |
 |---|---|---|---|
-| `:shared:domain` | Entities + use cases | coroutines only | Barcode parsing, issue-number ordering, filters/facets, `ResolveBarcodeUseCase`, `CheckOwnershipUseCase`, `GetWeeklyReleasesUseCase`. No framework imports. |
+| `:shared:domain` | Entities + use cases | coroutines only | Barcode parsing, issue-number ordering, filters/facets and the collection search language, the rules a box, a pull list and an arc must meet (checked on the device and on the server), and the use cases: `ResolveBarcodeUseCase`, `CheckComicBookOwnershipUseCase`, `StreamWeeklyReleasesUseCase` and one per change the apps make. No framework imports. |
 | `:shared:contract` | Interface adapters | domain | One HTTP DTO definition shared by the server and the clients, so the wire format can't drift. |
-| `:shared:data` | Interface adapters | contract | `OfflineFirstCollectionRepository` (outbox + cache), `ApiComicCatalog`, `ApiSessionRepository`, `KeyValueStorePullListRepository`, `LongboxApi`. |
-| `:shared:presentation` | Interface adapters | domain | ViewModels expose `StateFlow` UI state. Never imports `:shared:data`. |
-| `:shared:ui` | Frameworks | presentation, data | Compose Multiplatform screens; `AppGraph` is the only client code that touches `:shared:data`. |
-| `:server` | Frameworks | contract | Ktor; `Application.module` is the server's composition root. |
+| `:shared:data` | Interface adapters | contract | `OfflineFirstComicBookCollectionRepository` (outbox + cache), `LongboxApiComicBookCatalogRepository`, `LongboxApiSessionRepository`, `OfflineFirstPullListRepository`, `KeyValueStoreDisplaySettingsRepository`, `LongboxApiClient`. |
+| `:shared:presentation` | Interface adapters | domain | ViewModels expose `StateFlow` UI state. They read repositories, and make every change through a use case. Never imports `:shared:data`. |
+| `:shared:ui` | Frameworks | presentation, data | Compose Multiplatform screens; `AppGraph` is the only client code that touches `:shared:data`, and it builds every ViewModel, so screens never see a repository or a use case. |
+| `:server` | Frameworks | contract | Ktor; `Application.module` is the server's composition root. Routes map the contract's DTOs to domain types and parse ids; services take domain types and declare the stores they need in `ports`, which `persistence` implements. The database keeps its own JSON formats (`CatalogRecords`, `PullListEntryRecord`), never the API's. |
 
 ### Enforced by tests
 
 The `:architecture` module runs [ArchUnit](https://www.archunit.org/) over the compiled classes of every JVM-built module, so `./gradlew build` fails when a rule is broken:
 
-- **Dependency Rule:** each layer may only use the layers listed in the table above.
-- **Package-by-feature:** packages are `com.guturner.longbox.<layer>.<feature>.<role>`, all lowercase, and **features don't depend on each other in cycles**. In the domain the order is `common` ← `crediting` ← `collecting` ← `scanning`, `sorting`, `pulling` and the rest. For example, story arcs and issue numbers live in `collecting` because `ComicBook` uses them, and sorting builds on the collection rather than the other way round.
-- **Domain:** plain Kotlin (coroutines and the standard library only); `repositories` hold interfaces named `*Repository`; `usecases` hold `*UseCase` classes, and only use cases depend on other use cases.
-- **Contract:** only kotlinx.serialization; every DTO is `@Serializable`; mappers are named `*Mapper`.
-- **Presentation:** no Compose or networking; ViewModels are named `*ViewModel` and live in `views` packages.
-- **Data / UI:** data repositories implement the domain's interfaces; `AppGraph` is the only UI code that touches `:shared:data` or Ktor.
-- **Server:** `rest` goes through `services`, never `persistence`; `persistence` knows nothing above it; the Metron client is only reached through the domain's catalog interfaces, wired in `Application.module`.
+- **Dependency Rule:** each layer may only use the layers listed in the table above. The Android app is imported from its build directory, since it isn't on a JVM classpath; the web app compiles to Wasm, so its imports are checked in the source. The app shells only hand `AppGraph` their platform (HTTP engine, storage, sign-in), never reaching the repositories, the contract or the server.
+- **Package-by-feature:** packages are `com.guturner.longbox.<layer>.<feature>.<role>` with a role the layer allows (for example `entities`, `repositories`, `usecases` in the domain), all lowercase, and **features don't depend on each other in cycles**. Shared code goes in `<layer>.common`; `:shared:ui` is grouped by feature only. In the domain the order is `common` ← `crediting` ← `collecting` ← `scanning`, `sorting`, `pulling` and the rest. For example, story arcs and issue numbers live in `collecting` because `ComicBook` uses them, and sorting builds on the collection rather than the other way round.
+- **Domain:** plain Kotlin (coroutines and the standard library only), with no mutable globals or dispatchers; `repositories` hold interfaces named `*Repository`; `usecases` hold `*UseCase` classes, and only use cases depend on other use cases. `AppLogger` is the one known exception to the mutable-globals rule, due to move out of the domain.
+- **Contract:** only kotlinx.serialization; every DTO is `@Serializable` and knows nothing of the domain; mappers are named `*Mapper`.
+- **Presentation:** no Compose or networking; ViewModels are named `*ViewModel` and live in `views` packages; they change data only through use cases.
+- **Data / UI:** data repositories implement the domain's interfaces, in `repositories` packages; `AppGraph` is the only UI code that touches `:shared:data`, Ktor, or the domain's repositories and use cases.
+- **Server:** `rest` goes through `services`, never `ports`, `persistence` or `clients`; services know nothing of the contract or of `persistence`; `ports` know nothing of their implementations; `persistence` and `clients` keep their own formats, never the contract's; the Metron, ComicVine and eBay clients are only reached through the domain's interfaces, wired in `Application.module`.
 
 **Why Kotlin Multiplatform plus Compose Multiplatform for all three clients:** Android, desktop (JVM) and server-side JVM are *Stable* targets, and Compose UI is Stable on Android and desktop. Web on Kotlin/Wasm is *Beta* ([kotlinlang.org, stability of supported platforms](https://kotlinlang.org/docs/multiplatform/supported-platforms.html)). Beta is acceptable for a personal web client. If it bites, Kotlin/JS (Stable) is the fallback.
 
@@ -55,8 +55,8 @@ The `:architecture` module runs [ArchUnit](https://www.archunit.org/) over the c
 ## The scan pipeline
 
 ```
-camera ─► ZXing (UPC-A + EAN-5) ─► ScanComicUseCase (validates check digit, offline)
-      ─► OfflineFirstCollectionRepository.addScan
+camera ─► ZXing (UPC-A + EAN-5) ─► QueueComicBookScanUseCase (validates check digit, offline)
+      ─► OfflineFirstComicBookCollectionRepository.queueComicBookScan
             └─ append to on-device OUTBOX (persisted first) ─► library shows "Saved offline"
       ─► syncNow(): probe /healthz (server + DB) ─► replay outbox in order, idempotently
       ─► server: insert PENDING entry ─► ScanWorker drains at Metron's pace (≤18 req/min)
@@ -79,7 +79,7 @@ The NAS is only reachable at home (or over a VPN). Each client follows Android's
 
 ### "Already In Collection?" in a shop
 
-`CheckOwnershipUseCase` runs only against the cached library plus the outbox. Because the barcode encodes series (UPC) and issue/cover/printing (supplement), it can tell three cases apart: *you own this exact copy*, *you own this issue but a different cover/printing*, and *not owned*. Tapping **I bought it** queues an add that syncs when you get home.
+`CheckComicBookOwnershipUseCase` runs only against the cached library plus the outbox. Because the barcode encodes series (UPC) and issue/cover/printing (supplement), it can tell three cases apart: *you own this exact copy*, *you own this issue but a different cover/printing*, and *not owned*. Tapping **I bought it** queues an add that syncs when you get home.
 
 ## Container grid layout
 
@@ -118,9 +118,13 @@ than the divider with them.
 
 ## Pull list
 
-`PullListRepository` stores a list of `PullListEntry` values — either `ByPublisher(publisherName)` or `BySeries(seriesId, seriesName, publisherName)`. `KeyValueStorePullListRepository` serialises the list to JSON via `kotlinx.serialization` and writes it atomically through the same `KeyValueStore` used by the outbox.
+`PullListRepository` stores a list of `PullListEntry` values — either `ByPublisher(publisherName)` or `BySeries(seriesId, seriesName, publisherName)` — plus picked-up and skipped marks by release week. `OfflineFirstPullListRepository` keeps the account's list on the device and queues each change (`PullListChange`) for the server, which keeps the list for every device (`POST /api/v1/pull-list/changes`). The rules an entry must meet (`PullListEntry.problem`) are the domain's, so the server checks the same ones the apps would.
 
-Entries are purely local — no server round-trips. The pull list is intended as a weekly shopping helper: compare it against the New Releases screen to see what you're missing.
+The pull list is intended as a weekly shopping helper: compare it against the New Releases screen to see what you're missing.
+
+## Display settings
+
+Everything the user chooses syncs to the account, except how this device shows the app: cover size, light or dark, and shelf zoom (`DisplaySettings`). A phone and a wide monitor want different sizes and zooms, and a phone may be dark at night while the desktop isn't, so these stay on the device by design (`KeyValueStoreDisplaySettingsRepository`), read and changed through `DisplaySettingsViewModel` rather than held by `AppGraph`.
 
 ## Navigation
 

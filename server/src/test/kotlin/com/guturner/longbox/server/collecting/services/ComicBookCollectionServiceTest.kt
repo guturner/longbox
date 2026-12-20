@@ -16,6 +16,7 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.server.Fixtures
 import com.guturner.longbox.server.MockComicBookBarcodeRepository
@@ -27,7 +28,7 @@ import com.guturner.longbox.server.MockUserStoryArcStore
 import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
-import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import com.guturner.longbox.server.sorting.ports.ContainerStore
 import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
 import com.guturner.longbox.server.tagging.services.UserStoryArcService
 import kotlinx.coroutines.test.TestScope
@@ -42,6 +43,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ComicBookCollectionServiceTest {
+
+    private val Container.uuid: UUID get() = UUID.fromString(id.value)
 
     private val userId = UUID.randomUUID()
     private val otherUserId = UUID.randomUUID()
@@ -428,7 +431,7 @@ class ComicBookCollectionServiceTest {
         val containerId = UUID.randomUUID()
 
         // When
-        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = containerId.toString())
+        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = containerId)
 
         // Then: moved for this user, so the store's ownership check applies
         val entryId = UUID.fromString(assertIs<Result.Success<ComicBookCollectionEntry>>(result).value.id.value)
@@ -443,7 +446,7 @@ class ComicBookCollectionServiceTest {
         containerStore.givenEntriesIn(box, 149)
 
         // When
-        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = box.id.value)
+        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = box.uuid)
 
         // Then
         val entryId = UUID.fromString(assertIs<Result.Success<ComicBookCollectionEntry>>(result).value.id.value)
@@ -459,7 +462,7 @@ class ComicBookCollectionServiceTest {
         containerStore.givenEntriesIn(box, 150)
 
         // When
-        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = box.id.value)
+        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = box.uuid)
 
         // Then: the scan is kept, filed in the Overflow box rather than lost or overfilling the box
         val entryId = UUID.fromString(assertIs<Result.Success<ComicBookCollectionEntry>>(result).value.id.value)
@@ -474,22 +477,9 @@ class ComicBookCollectionServiceTest {
         service.queueAddScan(userId, "759606095582", "00111")
 
         // When: another copy is scanned while a different box is selected
-        service.queueAddScan(userId, "759606095582", "00111", targetContainerId = UUID.randomUUID().toString())
+        service.queueAddScan(userId, "759606095582", "00111", targetContainerId = UUID.randomUUID())
 
         // Then: the existing entry isn't moved out of its box
-        assertTrue(containerStore.moves.isEmpty())
-    }
-
-    @Test
-    fun testMalformedTargetContainerStillAddsScan() = runTest {
-        // Given
-        val service = buildService(containerStore)
-
-        // When
-        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = "not-a-uuid")
-
-        // Then: best-effort — the scan lands unsorted rather than being lost
-        assertIs<Result.Success<*>>(result)
         assertTrue(containerStore.moves.isEmpty())
     }
 
@@ -499,7 +489,7 @@ class ComicBookCollectionServiceTest {
         val service = buildService(containerStore = null)
 
         // When
-        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = UUID.randomUUID().toString())
+        val result = service.queueAddScan(userId, "759606095582", "00111", targetContainerId = UUID.randomUUID())
 
         // Then
         assertIs<Result.Success<*>>(result)
@@ -512,7 +502,7 @@ class ComicBookCollectionServiceTest {
         val (entryId, _) = store.insertPending(userId, "75960609558200111", Instant.EPOCH, null)
 
         // When
-        val result = service.remove(userId, entryId.toString())
+        val result = service.remove(userId, entryId)
 
         // Then
         assertIs<Result.Success<*>>(result)
@@ -529,22 +519,9 @@ class ComicBookCollectionServiceTest {
         val service = buildService()
 
         // When
-        val result = service.remove(userId, UUID.randomUUID().toString())
+        val result = service.remove(userId, UUID.randomUUID())
 
         // Then
-        assertEquals(Result.Failure(ApplicationError.NotFound), result)
-        assertTrue(events.recorded.isEmpty())
-    }
-
-    @Test
-    fun testRemoveMalformedIdReturnsNotFound() = runTest {
-        // Given
-        val service = buildService()
-
-        // When
-        val result = service.remove(userId, "not-a-uuid")
-
-        // Then: NotFound, not a 500 from UUID parsing
         assertEquals(Result.Failure(ApplicationError.NotFound), result)
         assertTrue(events.recorded.isEmpty())
     }
@@ -556,7 +533,7 @@ class ComicBookCollectionServiceTest {
         val (entryId, _) = store.insertPending(otherUserId, "75960609558200111", Instant.EPOCH, null)
 
         // When
-        val result = service.remove(userId, entryId.toString())
+        val result = service.remove(userId, entryId)
 
         // Then: indistinguishable from a missing entry, and still there for its owner
         assertEquals(Result.Failure(ApplicationError.NotFound), result)
@@ -607,7 +584,7 @@ class ComicBookCollectionServiceTest {
         )
 
         // When
-        val result = service.remove(userId, batman.toString())
+        val result = service.remove(userId, batman)
 
         // Then: named from what's left
         assertEquals(Result.Success(Unit), result)
@@ -693,7 +670,7 @@ class ComicBookCollectionServiceTest {
         val service = buildService()
 
         // When
-        val result = service.linkByHand(userId, entryId.toString(), comicId = 42)
+        val result = service.linkByHand(userId, entryId, comicId = 42)
 
         // Then: filed by hand under the cover the barcode names, keeping the barcode as scanned
         val entry = assertIs<Result.Success<ComicBookCollectionEntry>>(result).value
@@ -716,15 +693,15 @@ class ComicBookCollectionServiceTest {
         catalog.comicBooks += Fixtures.comicBook(131)
 
         // When: the first is linked to #131
-        service.linkByHand(userId, ids[0].toString(), comicId = 131)
+        service.linkByHand(userId, ids[0], comicId = 131)
 
         // Then: only it is filed, and no link is kept for the code
         assertEquals(listOf(MockComicBookCollectionStore.Resolved(ids[0], 131, null, linkedByHand = true)), store.resolved)
         assertTrue(store.barcodeLinks.isEmpty())
 
         // When: it's unlinked again
-        service.linkByHand(userId, ids[1].toString(), comicId = 131)
-        service.unlinkByHand(userId, ids[0].toString())
+        service.linkByHand(userId, ids[1], comicId = 131)
+        service.unlinkByHand(userId, ids[0])
 
         // Then: the other stays linked
         assertFalse(store.find(userId, ids[0])!!.isLinkedByHand)
@@ -739,7 +716,7 @@ class ComicBookCollectionServiceTest {
         catalog.comicBooks += Fixtures.comicBook(42)
 
         // When
-        val result = buildService().linkByHand(userId, entryId.toString(), comicId = 42)
+        val result = buildService().linkByHand(userId, entryId, comicId = 42)
 
         // Then
         assertIs<ApplicationError.InvalidInput>(assertIs<Result.Failure>(result).error)
@@ -752,7 +729,7 @@ class ComicBookCollectionServiceTest {
         val entryId = givenFailedScan()
 
         // When
-        val result = buildService().linkByHand(userId, entryId.toString(), comicId = 42)
+        val result = buildService().linkByHand(userId, entryId, comicId = 42)
 
         // Then
         assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
@@ -766,20 +743,11 @@ class ComicBookCollectionServiceTest {
         catalog.comicBooks += Fixtures.comicBook(42)
 
         // When
-        val result = buildService().linkByHand(otherUserId, entryId.toString(), comicId = 42)
+        val result = buildService().linkByHand(otherUserId, entryId, comicId = 42)
 
         // Then
         assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
         assertTrue(store.barcodeLinks.isEmpty())
-    }
-
-    @Test
-    fun testLinkByHandMalformedIdReturnsNotFound() = runTest {
-        // When
-        val result = buildService().linkByHand(userId, "not-a-uuid", comicId = 42)
-
-        // Then
-        assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
     }
 
     @Test
@@ -789,7 +757,7 @@ class ComicBookCollectionServiceTest {
         val service = ComicBookCollectionService(store, consumer, events, now = { now })
 
         // When
-        val result = service.linkByHand(userId, entryId.toString(), comicId = 42)
+        val result = service.linkByHand(userId, entryId, comicId = 42)
 
         // Then
         assertIs<ApplicationError.Unexpected>(assertIs<Result.Failure>(result).error)
@@ -802,10 +770,10 @@ class ComicBookCollectionServiceTest {
         val entryId = givenFailedScan()
         catalog.comicBooks += Fixtures.comicBook(42)
         val service = buildService()
-        service.linkByHand(userId, entryId.toString(), comicId = 42)
+        service.linkByHand(userId, entryId, comicId = 42)
 
         // When
-        val result = service.unlinkByHand(userId, entryId.toString())
+        val result = service.unlinkByHand(userId, entryId)
         testScheduler.runCurrent()
 
         // Then
@@ -822,16 +790,7 @@ class ComicBookCollectionServiceTest {
         val entryId = givenFailedScan()
 
         // When
-        val result = buildService().unlinkByHand(otherUserId, entryId.toString())
-
-        // Then
-        assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
-    }
-
-    @Test
-    fun testUnlinkByHandMalformedIdReturnsNotFound() = runTest {
-        // When
-        val result = buildService().unlinkByHand(userId, "nope")
+        val result = buildService().unlinkByHand(otherUserId, entryId)
 
         // Then
         assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
@@ -877,7 +836,7 @@ class ComicBookCollectionServiceTest {
         val service = ComicBookCollectionService(store, consumer, events, containerContents = contents)
 
         // When
-        val result = service.saveAlias(userId, "42", ComicBookAlias("  Detective ", " 0.5 "))
+        val result = service.saveAlias(userId, 42L, ComicBookAlias("  Detective ", " 0.5 "))
 
         // Then: on both copies, whose containers may need a new name for their new order
         assertEquals(Result.Success(ComicBookAlias("Detective", "0.5")), result)
@@ -893,7 +852,7 @@ class ComicBookCollectionServiceTest {
         store.aliases[userId to 42L] = ComicBookAlias("Detective")
 
         // When: the fixture's own title and number
-        val result = buildService().saveAlias(userId, "42", ComicBookAlias("Batman", "1"))
+        val result = buildService().saveAlias(userId, 42L, ComicBookAlias("Batman", "1"))
 
         // Then
         assertEquals(Result.Success(ComicBookAlias.NONE), result)
@@ -906,7 +865,7 @@ class ComicBookCollectionServiceTest {
         givenCopy(42)
 
         // When
-        val result = buildService().saveAlias(userId, "42", ComicBookAlias(issueNumber = "1".repeat(21)))
+        val result = buildService().saveAlias(userId, 42L, ComicBookAlias(issueNumber = "1".repeat(21)))
 
         // Then
         assertEquals(Result.Failure(ApplicationError.InvalidInput("Issue number aliases are up to 20 characters.")), result)
@@ -919,19 +878,10 @@ class ComicBookCollectionServiceTest {
         givenCopy(42, owner = otherUserId)
 
         // When
-        val result = buildService().saveAlias(userId, "42", ComicBookAlias("Detective"))
+        val result = buildService().saveAlias(userId, 42L, ComicBookAlias("Detective"))
 
         // Then
         assertEquals(Result.Failure(ApplicationError.NotFound), result)
         assertTrue(store.aliases.isEmpty())
-    }
-
-    @Test
-    fun testSaveAliasMalformedIdReturnsNotFound() = runTest {
-        // When
-        val result = buildService().saveAlias(userId, "not-a-number", ComicBookAlias("Detective"))
-
-        // Then
-        assertEquals(Result.Failure(ApplicationError.NotFound), result)
     }
 }

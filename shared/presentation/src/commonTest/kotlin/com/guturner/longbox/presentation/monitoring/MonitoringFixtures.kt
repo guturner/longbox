@@ -64,7 +64,7 @@ class MockApiUsageRepository : ApiUsageRepository {
     var answer: (ApiUsageRange) -> Result<ApiUsageReport> = { Result.Success(MonitoringFixtures.report(it)) }
     var gate: CompletableDeferred<Unit>? = null
 
-    override suspend fun usage(range: ApiUsageRange): Result<ApiUsageReport> {
+    override suspend fun findUsage(range: ApiUsageRange): Result<ApiUsageReport> {
         asked += range
         gate?.await()
         return answer(range)

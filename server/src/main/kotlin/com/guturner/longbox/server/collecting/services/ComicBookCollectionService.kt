@@ -12,9 +12,9 @@ import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
-import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
-import com.guturner.longbox.server.collecting.persistence.EntryContainerAssigner
-import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
+import com.guturner.longbox.server.collecting.ports.ComicBookCollectionStore
+import com.guturner.longbox.server.collecting.ports.EntryContainerAssigner
+import com.guturner.longbox.server.collecting.ports.EntryMoveResult
 import com.guturner.longbox.server.tagging.services.UserStoryArcService
 import java.time.Duration
 import java.time.Instant
@@ -60,7 +60,7 @@ class ComicBookCollectionService(
         addOn: String?,
         clientMutationId: String? = null,
         scannedAtEpochMillis: Long? = null,
-        targetContainerId: String? = null,
+        targetContainerId: UUID? = null,
     ): Result<ComicBookCollectionEntry> {
         val barcode = when (val parsed = ComicBookBarcode.parse(barcode, addOn)) {
             is ComicBookBarcodeParseResult.Invalid -> return Result.Failure(ApplicationError.InvalidBarcode(parsed.error))
@@ -89,10 +89,7 @@ class ComicBookCollectionService(
         }
         // Atomically assign the container requested by the client (best-effort: scan succeeds even if the
         // container id is invalid or doesn't belong to this user — the entry just lands unorganised).
-        if (!isCopyIncrement && targetContainerId != null) {
-            val containerId = runCatching { UUID.fromString(targetContainerId) }.getOrNull()
-            if (containerId != null) fileScan(userId, id, containerId)
-        }
+        if (!isCopyIncrement && targetContainerId != null) fileScan(userId, id, targetContainerId)
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.Unexpected("insert failed"))
     }
 
@@ -113,9 +110,8 @@ class ComicBookCollectionService(
 
     suspend fun remove(
         userId: UUID,
-        entryId: String,
+        id: UUID,
     ): Result<Unit> {
-        val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
         val leaving = containerContents?.containerOf(userId, id)
         return if (store.delete(userId, id)) {
             events.publish(ComicBookCollectionEntryEvent.Removed(id, now()))
@@ -127,16 +123,15 @@ class ComicBookCollectionService(
     }
 
     /**
-     * Files [entryId] as the catalog's comic [comicId], chosen by hand because the catalog didn't recognise its
+     * Files the entry [id] as the catalog's comic [comicId], chosen by hand because the catalog didn't recognise its
      * barcode (FIX-93). The account's other copies with that barcode follow, and so do later scans of it. A copy the
      * catalog matched itself can't be linked: its barcode isn't the catalog's problem.
      */
     suspend fun linkByHand(
         userId: UUID,
-        entryId: String,
+        id: UUID,
         comicId: Long,
     ): Result<ComicBookCollectionEntry> {
-        val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
         val entry = store.find(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
         if (entry.comicBook != null && !entry.isLinkedByHand) {
             return Result.Failure(ApplicationError.InvalidInput("The catalog already matched this copy's barcode."))
@@ -160,12 +155,11 @@ class ComicBookCollectionService(
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
     }
 
-    /** Undoes [linkByHand] for [entryId]'s barcode: its copies are looked up in the catalog again (FIX-93). */
+    /** Undoes [linkByHand] for [id]'s barcode: its copies are looked up in the catalog again (FIX-93). */
     suspend fun unlinkByHand(
         userId: UUID,
-        entryId: String,
+        id: UUID,
     ): Result<ComicBookCollectionEntry> {
-        val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
         val entry = store.find(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
         val everyCopy = (ComicBookBarcode.parse(entry.scannedBarcode) as? ComicBookBarcodeParseResult.Valid)?.barcode?.isPeriodical != true
         val requeued = store.unlinkByHand(userId, id, everyCopy) ?: return Result.Failure(ApplicationError.NotFound)
@@ -175,16 +169,15 @@ class ComicBookCollectionService(
     }
 
     /**
-     * Saves [alias] as the user's own title and issue number for the comic [comicId], to sort and search their copies by
+     * Saves [alias] as the user's own title and issue number for the comic [issueId], to sort and search their copies by
      * (FEAT-48); an empty one takes it off. Only for a comic they have a copy of. A part blank or the same as the
      * catalog's isn't kept. The copies' containers may be in a new order, so an unnamed one names itself again.
      */
     suspend fun saveAlias(
         userId: UUID,
-        comicId: String,
+        issueId: Long,
         alias: ComicBookAlias,
     ): Result<ComicBookAlias> {
-        val issueId = comicId.toLongOrNull() ?: return Result.Failure(ApplicationError.NotFound)
         val copies = store.copiesOf(userId, issueId)
         val comic = copies.firstNotNullOfOrNull { it.comicBook } ?: return Result.Failure(ApplicationError.NotFound)
         alias.problem?.let { return Result.Failure(ApplicationError.InvalidInput(it)) }

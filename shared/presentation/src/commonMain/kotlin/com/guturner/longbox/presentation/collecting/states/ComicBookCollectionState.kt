@@ -9,8 +9,8 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.presentation.common.UiMessage
+import com.guturner.longbox.presentation.sorting.states.CollectionTimeline
 import com.guturner.longbox.presentation.sorting.states.SearchState
-import com.guturner.longbox.presentation.sorting.timeline.CollectionTimeline
 
 data class ComicBookCollectionState(
     val comicBookCollectionEntries: List<ComicBookCollectionEntry> = emptyList(),

@@ -12,8 +12,8 @@ import com.guturner.longbox.server.MockComicBookCollectionStore
 import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
-import com.guturner.longbox.server.collecting.persistence.BarcodeLink
-import com.guturner.longbox.server.collecting.persistence.QueuedScan
+import com.guturner.longbox.server.collecting.ports.BarcodeLink
+import com.guturner.longbox.server.collecting.ports.QueuedScan
 import com.guturner.longbox.server.sorting.services.ContainerAutoNamer
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest

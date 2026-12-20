@@ -1,8 +1,5 @@
 package com.guturner.longbox.server.sorting.services
 
-import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
-import com.guturner.longbox.contract.sorting.dtos.SaveComicBookDividerRequest
-import com.guturner.longbox.contract.sorting.mappers.ContainerMapper
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
@@ -15,11 +12,11 @@ import com.guturner.longbox.domain.sorting.entities.ContainerAutoName
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
-import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
+import com.guturner.longbox.server.collecting.ports.EntryMoveResult
 import com.guturner.longbox.server.sorting.events.ContainerEvent
 import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
-import com.guturner.longbox.server.sorting.persistence.ContainerStore
-import com.guturner.longbox.server.sorting.persistence.DividerChange
+import com.guturner.longbox.server.sorting.ports.ContainerStore
+import com.guturner.longbox.server.sorting.ports.DividerChange
 import java.time.Instant
 import java.util.UUID
 
@@ -44,9 +41,7 @@ class ContainerService(
         kind: ContainerKind,
         clientMutationId: String? = null,
     ): Result<Container> {
-        if (name.trim().length > 100) {
-            return Result.Failure(ApplicationError.InvalidInput(NAME_LENGTH_MESSAGE))
-        }
+        Container.nameProblem(name)?.let { return invalid(it) }
         val id = UUID.randomUUID()
         // Left blank, it names itself (FEAT-37); new and empty, it has no titles to go by yet.
         val autoNamed = name.isBlank()
@@ -63,14 +58,10 @@ class ContainerService(
 
     suspend fun rename(
         userId: UUID,
-        containerId: String,
+        id: UUID,
         newName: String,
     ): Result<Container> {
-        val id = runCatching { UUID.fromString(containerId) }.getOrNull()
-            ?: return Result.Failure(ApplicationError.NotFound)
-        if (newName.trim().length > 100) {
-            return Result.Failure(ApplicationError.InvalidInput(NAME_LENGTH_MESSAGE))
-        }
+        Container.nameProblem(newName)?.let { return invalid(it) }
         val existing = store.find(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
         // Cleared, it goes back to naming itself from the titles inside, in the order it shows them (FEAT-37).
         val autoNamed = newName.isBlank()
@@ -88,35 +79,23 @@ class ContainerService(
 
     suspend fun reorderContainers(
         userId: UUID,
-        containerIds: List<String>,
-    ): Result<Unit> {
-        val ids = containerIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
-        if (ids.size != containerIds.size) return Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists."))
-        return runCatching { store.reorder(userId, ids) }
-            .fold(
-                onSuccess = { Result.Success(Unit) },
-                onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "reorder failed")) },
-            )
-    }
+        ids: List<UUID>,
+    ): Result<Unit> = runCatching { store.reorder(userId, ids) }
+        .fold(
+            onSuccess = { Result.Success(Unit) },
+            onFailure = { Result.Failure(ApplicationError.Unexpected(it.message ?: "reorder failed")) },
+        )
 
     /**
-     * Saves the account's shelf layout. [slots] is read row by row (index i is slot i, null is
+     * Saves the account's shelf layout. [ids] is read row by row (index i is slot i, null is
      * empty); ids that no longer exist count as empty, since another device may have deleted them.
      */
     suspend fun updateLayout(
         userId: UUID,
-        slots: List<String?>,
+        ids: List<UUID?>,
         onlyIfUnarranged: Boolean = false,
     ): Result<List<Container>> {
-        if (slots.size > MAX_SHELF_SLOTS) return Result.Failure(ApplicationError.InvalidInput("That shelf layout is too big."))
-        val ids = slots.map { slot ->
-            if (slot == null) {
-                null
-            } else {
-                runCatching { UUID.fromString(slot) }.getOrNull()
-                    ?: return Result.Failure(ApplicationError.InvalidInput("One of those containers no longer exists."))
-            }
-        }
+        if (ids.size > MAX_SHELF_SLOTS) return Result.Failure(ApplicationError.InvalidInput("That shelf layout is too big."))
         val placed = ids.filterNotNull()
         if (placed.size != placed.toSet().size) {
             return Result.Failure(ApplicationError.InvalidInput("A container can only sit in one spot on the shelves."))
@@ -131,15 +110,10 @@ class ContainerService(
     /** Saves how a container's comics are ordered, for every device on the account (FIX-64). */
     suspend fun updateEntrySort(
         userId: UUID,
-        containerId: String,
-        levels: List<EntrySortLevelDto>,
+        id: UUID,
+        sort: ComicBookCollectionSortSpec,
     ): Result<Container> {
-        val id = runCatching { UUID.fromString(containerId) }.getOrNull()
-            ?: return Result.Failure(ApplicationError.NotFound)
-        val sort = when (val read = asValidSort(levels)) {
-            is Result.Success -> read.value
-            is Result.Failure -> return read
-        }
+        sortProblem(sort)?.let { return it }
         return runCatching {
             val updated = store.updateEntrySort(userId, id, sort) ?: return Result.Failure(ApplicationError.NotFound)
             // A container left unnamed is named again from its first and last titles in the new order (FEAT-37).
@@ -160,12 +134,9 @@ class ContainerService(
     /** Saves how the user's whole library is ordered, for every device on the account (FIX-99); no levels is the default order. */
     suspend fun updateLibrarySort(
         userId: UUID,
-        levels: List<EntrySortLevelDto>,
+        sort: ComicBookCollectionSortSpec,
     ): Result<ComicBookCollectionSortSpec> {
-        val sort = when (val read = asValidSort(levels)) {
-            is Result.Success -> read.value
-            is Result.Failure -> return read
-        }
+        sortProblem(sort)?.let { return it }
         return runCatching { store.saveLibrarySort(userId, sort) }
             .fold(
                 onSuccess = { Result.Success(sort) },
@@ -173,23 +144,18 @@ class ContainerService(
             )
     }
 
-    /** [levels] as a sort, refused when one names no field or there are too many. */
-    private fun asValidSort(levels: List<EntrySortLevelDto>): Result<ComicBookCollectionSortSpec> {
-        val sort = ContainerMapper.asEntrySort(levels)
-        if (sort.levels.size != levels.size) return Result.Failure(ApplicationError.InvalidInput("Unknown sort field."))
-        if (!sort.isValid) {
-            return Result.Failure(ApplicationError.InvalidInput("Sort by up to ${ComicBookCollectionSortSpec.MAX_LEVELS} different fields."))
-        }
-        return Result.Success(sort)
+    /** Why [sort] can't be saved: too many levels, or a field twice. */
+    private fun sortProblem(sort: ComicBookCollectionSortSpec): Result.Failure? = if (sort.isValid) {
+        null
+    } else {
+        Result.Failure(ApplicationError.InvalidInput("Sort by up to ${ComicBookCollectionSortSpec.MAX_LEVELS} different fields."))
     }
 
     suspend fun updateLabel(
         userId: UUID,
-        containerId: String,
+        id: UUID,
         label: ContainerLabel?,
     ): Result<Container> {
-        val id = runCatching { UUID.fromString(containerId) }.getOrNull()
-            ?: return Result.Failure(ApplicationError.NotFound)
         return runCatching { store.updateLabel(userId, id, label) }
             .fold(
                 onSuccess = { updated ->
@@ -202,27 +168,19 @@ class ContainerService(
 
     suspend fun delete(
         userId: UUID,
-        containerId: String,
-    ): Result<Unit> {
-        val id = runCatching { UUID.fromString(containerId) }.getOrNull()
-            ?: return Result.Failure(ApplicationError.NotFound)
-        return if (store.delete(userId, id)) {
-            containerEvents.publish(ContainerEvent.Deleted(id, now()))
-            Result.Success(Unit)
-        } else {
-            Result.Failure(ApplicationError.NotFound)
-        }
+        id: UUID,
+    ): Result<Unit> = if (store.delete(userId, id)) {
+        containerEvents.publish(ContainerEvent.Deleted(id, now()))
+        Result.Success(Unit)
+    } else {
+        Result.Failure(ApplicationError.NotFound)
     }
 
     suspend fun moveComicBookCollectionEntry(
         userId: UUID,
-        entryId: String,
-        containerId: String,
+        eId: UUID,
+        cId: UUID,
     ): Result<ComicBookCollectionEntry> {
-        val eId = runCatching { UUID.fromString(entryId) }.getOrNull()
-            ?: return Result.Failure(ApplicationError.NotFound)
-        val cId = runCatching { UUID.fromString(containerId) }.getOrNull()
-            ?: return Result.Failure(ApplicationError.NotFound)
         val container = store.find(userId, cId) ?: return Result.Failure(ApplicationError.NotFound)
         val leaving = autoNamer.containerOf(userId, eId)
         val entry = when (val moved = store.moveEntry(userId, eId, cId)) {
@@ -254,10 +212,8 @@ class ContainerService(
 
     suspend fun removeComicBookCollectionEntryFromContainer(
         userId: UUID,
-        entryId: String,
+        eId: UUID,
     ): Result<ComicBookCollectionEntry> {
-        val eId = runCatching { UUID.fromString(entryId) }.getOrNull()
-            ?: return Result.Failure(ApplicationError.NotFound)
         val leaving = autoNamer.containerOf(userId, eId)
         val entry = store.removeFromContainer(userId, eId) ?: return Result.Failure(ApplicationError.NotFound)
         entryEvents.publish(ComicBookCollectionEntryEvent.RemovedFromContainer(entryId = eId, occurredAt = now()))
@@ -266,59 +222,44 @@ class ContainerService(
         return Result.Success(entry)
     }
 
-    /** Puts a divider in a box at [request]'s position (FEAT-47); answers the box as it now stands. */
+    /** Puts a divider in a box at [position] (FEAT-47); answers the box as it now stands. */
     suspend fun addDivider(
         userId: UUID,
-        containerId: String,
-        request: SaveComicBookDividerRequest,
+        cId: UUID,
+        draft: ComicBookDividerDraft,
+        position: Int,
     ): Result<Container> {
-        val cId = uuidOf(containerId) ?: return Result.Failure(ApplicationError.NotFound)
-        val draft = dividerDraftOf(request) ?: return invalid(dividerProblemWith(request))
-        if (request.position !in 0..MAX_SHELF_SLOTS) return invalid(POSITION_MESSAGE)
-        return dividerChange("addDivider") { store.insertDivider(userId, cId, UUID.randomUUID(), draft, request.position) }
+        draft.problem?.let { return invalid(it) }
+        if (position !in 0..MAX_SHELF_SLOTS) return invalid(POSITION_MESSAGE)
+        return dividerChange("addDivider") { store.insertDivider(userId, cId, UUID.randomUUID(), draft.trimmed(), position) }
     }
 
     /** Changes what a divider says and its colour; its position stays. */
     suspend fun updateDivider(
         userId: UUID,
-        containerId: String,
-        dividerId: String,
-        request: SaveComicBookDividerRequest,
+        cId: UUID,
+        dId: UUID,
+        draft: ComicBookDividerDraft,
     ): Result<Container> {
-        val cId = uuidOf(containerId) ?: return Result.Failure(ApplicationError.NotFound)
-        val dId = uuidOf(dividerId) ?: return Result.Failure(ApplicationError.NotFound)
-        val draft = dividerDraftOf(request) ?: return invalid(dividerProblemWith(request))
-        return dividerChange("updateDivider") { store.updateDivider(userId, cId, dId, draft) }
+        draft.problem?.let { return invalid(it) }
+        return dividerChange("updateDivider") { store.updateDivider(userId, cId, dId, draft.trimmed()) }
     }
 
     suspend fun moveDivider(
         userId: UUID,
-        containerId: String,
-        dividerId: String,
+        cId: UUID,
+        dId: UUID,
         position: Int,
     ): Result<Container> {
-        val cId = uuidOf(containerId) ?: return Result.Failure(ApplicationError.NotFound)
-        val dId = uuidOf(dividerId) ?: return Result.Failure(ApplicationError.NotFound)
         if (position !in 0..MAX_SHELF_SLOTS) return invalid(POSITION_MESSAGE)
         return dividerChange("moveDivider") { store.moveDivider(userId, cId, dId, position) }
     }
 
     suspend fun removeDivider(
         userId: UUID,
-        containerId: String,
-        dividerId: String,
-    ): Result<Container> {
-        val cId = uuidOf(containerId) ?: return Result.Failure(ApplicationError.NotFound)
-        val dId = uuidOf(dividerId) ?: return Result.Failure(ApplicationError.NotFound)
-        return dividerChange("removeDivider") { store.deleteDivider(userId, cId, dId) }
-    }
-
-    /** The checked, trimmed divider, or null when the colour isn't one the app knows or the title is too long. */
-    private fun dividerDraftOf(request: SaveComicBookDividerRequest): ComicBookDividerDraft? =
-        ContainerMapper.asComicBookDividerDraft(request)?.takeIf { it.problem == null }?.trimmed()
-
-    private fun dividerProblemWith(request: SaveComicBookDividerRequest): String =
-        ContainerMapper.asComicBookDividerDraft(request)?.problem ?: "That isn't one of the divider colours."
+        cId: UUID,
+        dId: UUID,
+    ): Result<Container> = dividerChange("removeDivider") { store.deleteDivider(userId, cId, dId) }
 
     private suspend fun dividerChange(
         action: String,
@@ -337,14 +278,10 @@ class ContainerService(
         }
     }
 
-    private fun uuidOf(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()
-
     private fun invalid(message: String) = Result.Failure(ApplicationError.InvalidInput(message))
 }
 
 private const val POSITION_MESSAGE = "That isn't a place in the box."
-
-private const val NAME_LENGTH_MESSAGE = "Names can be up to 100 characters."
 
 /** Far more shelf slots than anyone fills by hand; keeps a bad request from writing a huge grid. */
 internal const val MAX_SHELF_SLOTS = 10_000

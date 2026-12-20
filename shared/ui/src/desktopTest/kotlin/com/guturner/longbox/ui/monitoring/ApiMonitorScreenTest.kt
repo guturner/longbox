@@ -67,7 +67,7 @@ class ApiMonitorScreenTest {
     private var answer: Result<ApiUsageReport> = Result.Success(report)
     private val asked = mutableListOf<ApiUsageRange>()
     private val repository = object : ApiUsageRepository {
-        override suspend fun usage(range: ApiUsageRange): Result<ApiUsageReport> {
+        override suspend fun findUsage(range: ApiUsageRange): Result<ApiUsageReport> {
             asked += range
             return answer
         }

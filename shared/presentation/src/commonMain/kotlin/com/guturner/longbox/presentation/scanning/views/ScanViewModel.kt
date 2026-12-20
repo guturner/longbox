@@ -11,6 +11,7 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.results.ContainerRoom
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
+import com.guturner.longbox.domain.sorting.usecases.MoveComicBookToContainerUseCase
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
@@ -46,6 +47,8 @@ class ScanViewModel(
     private val containerRepository: ContainerRepository,
     private val initialContainerId: ContainerId? = null,
     private val checkContainerRoomUseCase: CheckContainerRoomUseCase,
+    /** Changes go through use cases; [containerRepository] is only read. */
+    private val moveComicBookToContainerUseCase: MoveComicBookToContainerUseCase = MoveComicBookToContainerUseCase(containerRepository),
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(ScanState(mode = initialMode))
@@ -167,7 +170,7 @@ class ScanViewModel(
                 return@launch
             }
             mutableState.update { it.copy(sessionCount = it.sessionCount + 1) }
-            val moved = containerRepository.moveComicBookCollectionEntryToContainer(entryId, containerId)
+            val moved = moveComicBookToContainerUseCase(entryId, containerId)
             if (moved is Result.Failure) addFeedback(ScanFeedback(key, moved.error.toUiMessage()))
         }
     }

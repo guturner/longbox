@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.session.repositories.SessionRepository
+import com.guturner.longbox.domain.session.usecases.RestoreSessionUseCase
+import com.guturner.longbox.domain.session.usecases.SignInWithGoogleUseCase
+import com.guturner.longbox.domain.session.usecases.SignOutUseCase
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.session.constants.SessionPhase
@@ -16,7 +19,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class SessionViewModel(private val sessionRepository: SessionRepository) : ViewModel() {
+class SessionViewModel(
+    sessionRepository: SessionRepository,
+    private val restoreSessionUseCase: RestoreSessionUseCase = RestoreSessionUseCase(sessionRepository),
+    private val signInWithGoogleUseCase: SignInWithGoogleUseCase = SignInWithGoogleUseCase(sessionRepository),
+    private val signOutUseCase: SignOutUseCase = SignOutUseCase(sessionRepository),
+) : ViewModel() {
 
     private val restoring = MutableStateFlow(true)
     private val messageState = MutableStateFlow<UiMessage?>(null)
@@ -32,7 +40,7 @@ class SessionViewModel(private val sessionRepository: SessionRepository) : ViewM
 
     init {
         viewModelScope.launch {
-            sessionRepository.restoreSession()
+            restoreSessionUseCase()
             restoring.value = false
         }
     }
@@ -44,7 +52,7 @@ class SessionViewModel(private val sessionRepository: SessionRepository) : ViewM
             return
         }
         viewModelScope.launch {
-            val result = sessionRepository.signInWithGoogle(idToken)
+            val result = signInWithGoogleUseCase(idToken)
             messageState.value = (result as? Result.Failure)?.let {
                 if (it.error is ApplicationError.Unauthorized) {
                     UiMessage("That Google account isn't allowed on this server.")
@@ -56,6 +64,6 @@ class SessionViewModel(private val sessionRepository: SessionRepository) : ViewM
     }
 
     fun signOut() {
-        viewModelScope.launch { sessionRepository.signOut() }
+        viewModelScope.launch { signOutUseCase() }
     }
 }

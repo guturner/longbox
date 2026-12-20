@@ -4,7 +4,7 @@ import com.guturner.longbox.domain.collecting.repositories.ComicBookCrossReferen
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.server.tagging.persistence.UserStoryArcStore
+import com.guturner.longbox.server.tagging.ports.UserStoryArcStore
 import org.slf4j.LoggerFactory
 
 /**

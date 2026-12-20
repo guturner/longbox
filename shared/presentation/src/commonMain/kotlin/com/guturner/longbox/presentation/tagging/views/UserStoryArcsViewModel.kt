@@ -13,6 +13,8 @@ import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
+import com.guturner.longbox.domain.tagging.usecases.DeleteUserStoryArcUseCase
+import com.guturner.longbox.domain.tagging.usecases.SortUserStoryArcsUseCase
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.tagging.states.UserStoryArcRow
@@ -35,6 +37,9 @@ class UserStoryArcsViewModel(
     comicBookCollectionRepository: ComicBookCollectionRepository,
     private val toggleUserStoryArcUseCase: ToggleUserStoryArcUseCase,
     private val refreshComicBookCollectionUseCase: RefreshComicBookCollectionUseCase,
+    /** Changes go through use cases; [userStoryArcRepository] is only read. */
+    private val deleteUserStoryArcUseCase: DeleteUserStoryArcUseCase = DeleteUserStoryArcUseCase(userStoryArcRepository),
+    private val sortUserStoryArcsUseCase: SortUserStoryArcsUseCase = SortUserStoryArcsUseCase(userStoryArcRepository),
 ) : ViewModel() {
 
     private data class Transient(
@@ -103,7 +108,7 @@ class UserStoryArcsViewModel(
     /** Takes the arc off the list and off every comic it was attached to. */
     fun delete(arc: UserStoryArc) {
         viewModelScope.launch {
-            when (val result = userStoryArcRepository.deleteArc(arc.id)) {
+            when (val result = deleteUserStoryArcUseCase(arc.id)) {
                 is Result.Success -> {
                     refreshComicBookCollectionUseCase()
                     transient.update { it.copy(message = UiMessage("Removed ${arc.displayName} from your arcs.", isError = false)) }
@@ -117,7 +122,7 @@ class UserStoryArcsViewModel(
     /** Orders the list [sort]'s way on every device (FIX-98). It shows at once, and goes back if it can't be saved. */
     fun sortBy(sort: UserStoryArcSort) {
         viewModelScope.launch {
-            val result = userStoryArcRepository.saveSort(sort)
+            val result = sortUserStoryArcsUseCase(sort)
             (result as? Result.Failure)?.let { failure -> transient.update { it.copy(message = failure.error.toUiMessage()) } }
         }
     }

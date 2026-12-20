@@ -1,10 +1,5 @@
 package com.guturner.longbox.server
 
-import com.guturner.longbox.contract.pulling.dtos.PullListChangeDto
-import com.guturner.longbox.contract.pulling.dtos.PullListEntryDto
-import com.guturner.longbox.contract.pulling.dtos.PullListMarkDto
-import com.guturner.longbox.contract.pulling.dtos.PullListResponse
-import com.guturner.longbox.contract.pulling.mappers.PullListMapper
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
@@ -29,6 +24,11 @@ import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.pulling.entities.PullList
+import com.guturner.longbox.domain.pulling.entities.PullListChange
+import com.guturner.longbox.domain.pulling.entities.PullListEntry
+import com.guturner.longbox.domain.pulling.entities.PullListMark
+import com.guturner.longbox.domain.pulling.entities.key
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.BoxContents
@@ -42,24 +42,24 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
-import com.guturner.longbox.server.collecting.persistence.BarcodeLink
-import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
-import com.guturner.longbox.server.collecting.persistence.EntryMoveResult
-import com.guturner.longbox.server.collecting.persistence.QueuedScan
-import com.guturner.longbox.server.pulling.persistence.PullListStore
+import com.guturner.longbox.server.collecting.ports.BarcodeLink
+import com.guturner.longbox.server.collecting.ports.ComicBookCollectionStore
+import com.guturner.longbox.server.collecting.ports.EntryMoveResult
+import com.guturner.longbox.server.collecting.ports.QueuedScan
+import com.guturner.longbox.server.pulling.ports.PullListStore
 import com.guturner.longbox.server.session.entities.AppUser
 import com.guturner.longbox.server.session.entities.GoogleIdentityVerifier
 import com.guturner.longbox.server.session.entities.VerifiedGoogleUser
-import com.guturner.longbox.server.session.persistence.AuthStore
-import com.guturner.longbox.server.session.persistence.StoredToken
-import com.guturner.longbox.server.session.persistence.TokenKind
+import com.guturner.longbox.server.session.ports.AuthStore
+import com.guturner.longbox.server.session.ports.StoredToken
+import com.guturner.longbox.server.session.ports.TokenKind
 import com.guturner.longbox.server.sorting.events.ContainerEvent
 import com.guturner.longbox.server.sorting.events.ContainerEventPublisher
-import com.guturner.longbox.server.sorting.persistence.ContainerStore
-import com.guturner.longbox.server.sorting.persistence.DividerChange
-import com.guturner.longbox.server.tagging.persistence.SaveArcResult
-import com.guturner.longbox.server.tagging.persistence.SavedCatalogArc
-import com.guturner.longbox.server.tagging.persistence.UserStoryArcStore
+import com.guturner.longbox.server.sorting.ports.ContainerStore
+import com.guturner.longbox.server.sorting.ports.DividerChange
+import com.guturner.longbox.server.tagging.ports.SaveArcResult
+import com.guturner.longbox.server.tagging.ports.SavedCatalogArc
+import com.guturner.longbox.server.tagging.ports.UserStoryArcStore
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Base64
@@ -920,36 +920,37 @@ class RecordingContainerEventPublisher : ContainerEventPublisher {
 
 /** A pull list kept in memory with the same rules as the database: one entry per key, marks pruned by week. */
 class MockPullListStore : PullListStore {
-    private val entries = mutableMapOf<UUID, LinkedHashMap<String, PullListEntryDto>>()
-    private val marks = mutableMapOf<UUID, MutableSet<PullListMarkDto>>()
-    val applied = mutableListOf<Pair<List<PullListChangeDto>, LocalDate>>()
+    private val entries = mutableMapOf<UUID, LinkedHashMap<String, PullListEntry>>()
+    private val marks = mutableMapOf<UUID, MutableSet<PullListMark>>()
+    val applied = mutableListOf<Pair<List<PullListChange>, LocalDate>>()
     var failure: Exception? = null
 
-    override suspend fun load(userId: UUID): PullListResponse {
+    override suspend fun load(userId: UUID): PullList {
         failure?.let { throw it }
-        return PullListResponse(
+        return PullList(
             entries = entries[userId].orEmpty().values.toList(),
-            marks = marks[userId].orEmpty().sortedWith(compareBy({ it.weekStart }, { it.comicBookId }, { it.kind })),
+            marks = marks[userId].orEmpty().sortedWith(compareBy({ it.weekStart }, { it.comicBookId.value }, { it.kind })),
         )
     }
 
     override suspend fun apply(
         userId: UUID,
-        changes: List<PullListChangeDto>,
+        changes: List<PullListChange>,
         keepMarksFrom: LocalDate,
-    ): PullListResponse {
+    ): PullList {
         failure?.let { throw it }
         applied += changes to keepMarksFrom
         val userEntries = entries.getOrPut(userId) { LinkedHashMap() }
         val userMarks = marks.getOrPut(userId) { mutableSetOf() }
         for (change in changes) {
             when (change) {
-                is PullListChangeDto.AddEntry -> userEntries[PullListMapper.keyOf(change.entry)] = change.entry
-                is PullListChangeDto.RemoveEntry -> userEntries.remove(PullListMapper.keyOf(change.entry))
-                is PullListChangeDto.Mark -> if (change.marked) userMarks += change.mark else userMarks -= change.mark
+                is PullListChange.AddEntry -> userEntries[change.entry.key] = change.entry
+                is PullListChange.RemoveEntry -> userEntries.remove(change.entry.key)
+                is PullListChange.Mark -> if (change.marked) userMarks += change.mark else userMarks -= change.mark
             }
         }
-        userMarks.removeAll { LocalDate.parse(it.weekStart) < keepMarksFrom }
+        val cutoff = CalendarDate(keepMarksFrom.year, keepMarksFrom.monthValue, keepMarksFrom.dayOfMonth)
+        userMarks.removeAll { it.weekStart < cutoff }
         return load(userId)
     }
 }

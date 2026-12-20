@@ -8,6 +8,7 @@ import com.guturner.longbox.contract.pulling.dtos.PullListEntryDto
 import com.guturner.longbox.contract.pulling.dtos.PullListMarkDto
 import com.guturner.longbox.contract.pulling.dtos.PullListMarkKind
 import com.guturner.longbox.contract.pulling.dtos.PullListResponse
+import com.guturner.longbox.domain.pulling.entities.PullList
 import com.guturner.longbox.server.MockPullListStore
 import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
@@ -99,5 +100,20 @@ class PullListRoutesTest {
         // Then
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertEquals("bad_request", response.body<ApplicationErrorDto>().code)
+    }
+
+    @Test
+    fun testTooManyChangesAtOnceAreABadRequest() = testApplication {
+        // Given
+        api()
+
+        // When
+        val response = signedIn().post("$API_V1/pull-list/changes") {
+            jsonBody(PullListChangesRequest(List(PullList.MAX_CHANGES + 1) { PullListChangeDto.AddEntry(dc) }))
+        }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("Too many pull list changes at once.", response.body<ApplicationErrorDto>().message)
     }
 }

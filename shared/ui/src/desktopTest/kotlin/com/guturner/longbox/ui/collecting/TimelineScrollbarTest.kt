@@ -23,7 +23,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
-import com.guturner.longbox.presentation.sorting.timeline.CollectionTimeline
+import com.guturner.longbox.presentation.sorting.states.CollectionTimeline
 import com.guturner.longbox.ui.LongboxRainbow
 import kotlin.test.Test
 import kotlin.test.assertEquals

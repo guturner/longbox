@@ -41,7 +41,6 @@ import com.guturner.longbox.domain.marketplace.entities.ComicBookGrade
 import com.guturner.longbox.domain.marketplace.entities.MarketplaceListing
 import com.guturner.longbox.domain.marketplace.entities.MarketplaceListings
 import com.guturner.longbox.domain.marketplace.entities.SlabPreference
-import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.marketplace.states.CoverChoice
 import com.guturner.longbox.presentation.marketplace.views.PriceCheckViewModel
@@ -55,9 +54,9 @@ import com.guturner.longbox.ui.components.CoverImage
 @Composable
 internal fun PriceCheckDialog(
     viewModel: PriceCheckViewModel,
-    links: ComicBookMarketplaceLinkRepository,
     onDismiss: () -> Unit,
 ) {
+    val marketplace = viewModel.marketplaceName
     val state by viewModel.state.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     val check = state.priceCheck
@@ -126,13 +125,13 @@ internal fun PriceCheckDialog(
 
                 HorizontalDivider()
                 when (val listings = state.listings) {
-                    null -> Button(onClick = viewModel::check, enabled = state.canCheck, modifier = Modifier.fillMaxWidth()) { Text("Check ${links.name}") }
-                    Loadable.Loading -> Text("Asking ${links.name}…")
+                    null -> Button(onClick = viewModel::check, enabled = state.canCheck, modifier = Modifier.fillMaxWidth()) { Text("Check $marketplace") }
+                    Loadable.Loading -> Text("Asking $marketplace…")
                     is Loadable.Failed -> Text(listings.message.text, color = MaterialTheme.colorScheme.error)
-                    is Loadable.Ready -> Listings(listings.value, gradeChosen = check.grade != null, marketplace = links.name, onOpen = uriHandler::openUri)
+                    is Loadable.Ready -> Listings(listings.value, gradeChosen = check.grade != null, marketplace = marketplace, onOpen = uriHandler::openUri)
                 }
-                TextButton(onClick = { uriHandler.openUri(links.soldListingsLink(check.search)) }) {
-                    Text("See what it sold for on ${links.name}")
+                TextButton(onClick = { uriHandler.openUri(viewModel.soldListingsLink()) }) {
+                    Text("See what it sold for on $marketplace")
                 }
             }
         },

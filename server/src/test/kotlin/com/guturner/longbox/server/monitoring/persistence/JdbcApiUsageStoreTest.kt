@@ -4,6 +4,7 @@ import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.monitoring.constants.ApiRequestOutcome
 import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.monitoring.ports.ApiUsageRow
 import kotlinx.coroutines.test.runTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
