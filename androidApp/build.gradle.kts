@@ -112,6 +112,7 @@ kotlin { jvmToolchain(21) }
 dependencies {
     implementation(project(":shared:ui"))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.fragment)
     implementation(libs.lifecycle.runtime.compose) // LocalLifecycleOwner for CameraX binding
     implementation(libs.ktor.client.okhttp)
     debugImplementation(libs.okhttp.logging)
