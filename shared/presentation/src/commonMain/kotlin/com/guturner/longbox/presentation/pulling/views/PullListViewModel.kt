@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
+import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
@@ -19,15 +20,20 @@ import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
+import com.guturner.longbox.presentation.pulling.states.PendingScan
 import com.guturner.longbox.presentation.pulling.states.PullListScanItem
 import com.guturner.longbox.presentation.pulling.states.PullListScanState
 import com.guturner.longbox.presentation.pulling.states.PullListState
 import com.guturner.longbox.presentation.pulling.states.allUpcs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -46,8 +52,22 @@ enum class UpcScanResult {
     ALREADY_SCANNED,
     NOT_FOUND,
 
-    /** No scan session yet, or the comics' UPCs are still loading. */
+    /**
+     * Read before the comic could be matched: the week or some UPCs are still loading (FIX-100). The read is kept
+     * and matched as the UPCs come in, and the outcome arrives on [PullListViewModel.queuedScanOutcomes].
+     */
+    QUEUED,
+
+    /** No scan session, and none starting: the scanner isn't open, or the week couldn't load. */
     NOT_READY,
+}
+
+/** What became of a [UpcScanResult.QUEUED] read once the UPCs it was waiting on loaded. */
+sealed interface QueuedScanOutcome {
+    data class CheckedOff(val comicBook: ComicBook) : QueuedScanOutcome
+
+    /** Every UPC loaded and none matched it. */
+    data object NotFound : QueuedScanOutcome
 }
 
 /** A change to the pull list's entries, kept so it can be undone. */
@@ -73,6 +93,15 @@ class PullListViewModel(
 
     private val scanSession = MutableStateFlow<PullListScanState?>(null)
     private var scanLookups: Job? = null
+    private val lookupRetries = mutableListOf<Job>()
+
+    /** Reads taken while the session was still starting, matched once it has its comics. */
+    private var readsBeforeSession: List<PendingScan> = emptyList()
+
+    private val queuedOutcomes = MutableSharedFlow<QueuedScanOutcome>(extraBufferCapacity = QUEUED_OUTCOME_BUFFER)
+
+    /** The outcome of each [UpcScanResult.QUEUED] read, as it's settled. */
+    val queuedScanOutcomes: SharedFlow<QueuedScanOutcome> = queuedOutcomes.asSharedFlow()
 
     /** The scanning session in progress, or null when the pull list isn't being scanned. */
     val scanState: StateFlow<PullListScanState?> = scanSession.asStateFlow()
@@ -167,14 +196,20 @@ class PullListViewModel(
     /**
      * Starts scanning the pull list for the week on screen: lists every comic on it not yet checked off or
      * skipped, then loads each one's UPCs from the catalog, since Metron's weekly releases come without them.
-     * Waits for the week to load first; if it can't, there's no session and [checkOffByUpc] answers NOT_READY.
+     * Waits for the week to load first; reads taken meanwhile are queued. If the week can't load, there's no
+     * session and [checkOffByUpc] answers NOT_READY.
      */
     fun startScanSession() {
-        scanLookups?.cancel()
+        cancelScanJobs()
         scanSession.value = null
+        readsBeforeSession = emptyList()
         scanLookups = viewModelScope.launch {
             val loaded = loadedComicBooks.first { it !is Loadable.Loading }
-            val comics = (loaded as? Loadable.Ready)?.value ?: return@launch
+            val comics = (loaded as? Loadable.Ready)?.value
+            if (comics == null) {
+                readsBeforeSession = emptyList()
+                return@launch
+            }
             val sessionWeek = week.value
             val entries = pullListRepository.observePullList().first()
             val pickedUp = pullListRepository.observeThisWeekPickUps(sessionWeek.start).first()
@@ -182,29 +217,36 @@ class PullListViewModel(
             val toScan = comics.filter { comic ->
                 entries.any { it.matches(comic) } && comic.id !in pickedUp && comic.id !in skipped
             }
-            scanSession.value = PullListScanState(sessionWeek, toScan.map { PullListScanItem(it) })
+            scanSession.value = PullListScanState(sessionWeek, toScan.map { PullListScanItem(it) }, pendingScans = readsBeforeSession)
+            readsBeforeSession = emptyList()
+            settlePendingScans()
 
             // One at a time: the server caches each issue, but a cold cache means a Metron call per comic.
-            toScan.forEach { comic ->
-                val upcs = when (val detail = lookupComicBookInCatalogUseCase(comic.id)) {
-                    is Result.Success -> detail.value.allUpcs()
-                    is Result.Failure -> comic.allUpcs()
-                }
-                scanSession.update { session -> session?.withItem(comic.id) { it.copy(upcs = upcs, isLoading = false) } }
-            }
+            toScan.forEach { comic -> loadUpcs(comic) }
         }
     }
 
-    /** Ends the scanning session. Comics scanned during it stay checked off. */
+    /** Looks [comicBookId]'s UPCs up again, after the catalog couldn't be reached for them. */
+    fun retryUpcLookup(comicBookId: ComicBookId) {
+        val item = scanSession.value?.items?.firstOrNull { it.comicBook.id == comicBookId } ?: return
+        if (!item.lookupFailed) return
+        scanSession.update { session -> session?.withItem(comicBookId) { it.copy(isLoading = true, lookupFailed = false) } }
+        lookupRetries += viewModelScope.launch { loadUpcs(item.comicBook) }
+    }
+
+    /** Ends the scanning session. Comics scanned during it stay checked off; reads still queued are dropped. */
     fun endScanSession() {
-        scanLookups?.cancel()
+        cancelScanJobs()
         scanLookups = null
+        readsBeforeSession = emptyList()
         scanSession.value = null
     }
 
     /**
      * Called for each barcode read while scanning the pull list. Checks off the matching comic straight away,
-     * so leaving the scanner midway keeps every comic scanned so far.
+     * so leaving the scanner midway keeps every comic scanned so far. A read that can't be matched yet because
+     * the week or some UPCs are still loading is queued rather than lost (FIX-100): the camera only reports a
+     * barcode once while it stays in view, so the user can't simply hold it there until the UPCs arrive.
      *
      * Matching strategy (handles publishers that store 12-digit vs 17-digit UPCs in Metron), over every
      * cover's UPC so a variant cover counts too:
@@ -216,28 +258,97 @@ class PullListViewModel(
         mainCode: String,
         addOn: String? = null,
     ): UpcScanResult {
-        val session = scanSession.value ?: return UpcScanResult.NOT_READY
-        val normMain = mainCode.trimStart('0')
-        val normFull = addOn?.let { (mainCode + it).trimStart('0') }
-        val normalized = session.items.associate { item -> item.comicBook.id to item.upcs.map { it.trimStart('0') } }
-
-        fun firstOf(matches: List<PullListScanItem>) = matches.firstOrNull { !it.isScanned } ?: matches.firstOrNull()
-        val item = normFull?.let { full -> firstOf(session.items.filter { full in normalized.getValue(it.comicBook.id) }) }
-            ?: firstOf(session.items.filter { item -> normalized.getValue(item.comicBook.id).any { it.startsWith(normMain) } })
-
+        val read = PendingScan(mainCode, addOn)
+        val session = scanSession.value
+        if (session == null) {
+            if (scanLookups?.isActive != true) return UpcScanResult.NOT_READY
+            if (read !in readsBeforeSession) readsBeforeSession = readsBeforeSession + read
+            return UpcScanResult.QUEUED
+        }
+        val item = session.match(read)
         return when {
-            item == null && session.items.any { it.isLoading } -> UpcScanResult.NOT_READY
+            item == null && session.items.any { it.isLoading } -> {
+                scanSession.update { current -> current?.let { if (read in it.pendingScans) it else it.copy(pendingScans = it.pendingScans + read) } }
+                UpcScanResult.QUEUED
+            }
 
             item == null -> UpcScanResult.NOT_FOUND
 
             item.isScanned -> UpcScanResult.ALREADY_SCANNED
 
             else -> {
-                scanSession.update { current -> current?.withItem(item.comicBook.id) { it.copy(isScanned = true) } }
-                viewModelScope.launch { checkOff(session.week.start, item.comicBook.id) }
+                markScanned(session.week.start, item.comicBook.id)
                 UpcScanResult.CHECKED
             }
         }
+    }
+
+    private suspend fun loadUpcs(comic: ComicBook) {
+        val detail = lookUpWithRetries(comic.id)
+        scanSession.update { session ->
+            session?.withItem(comic.id) { item ->
+                when (detail) {
+                    is Result.Success -> item.copy(upcs = detail.value.allUpcs(), isLoading = false, lookupFailed = false)
+                    is Result.Failure -> item.copy(upcs = comic.allUpcs(), isLoading = false, lookupFailed = detail.error.isTransient())
+                }
+            }
+        }
+        settlePendingScans()
+    }
+
+    /** Tries again after a dropped connection or a timeout (slow shop Wi-Fi), never after a refusal. */
+    private suspend fun lookUpWithRetries(id: ComicBookId): Result<ComicBook> {
+        var result = lookupComicBookInCatalogUseCase(id)
+        for (wait in LOOKUP_RETRY_DELAYS_MS) {
+            val error = (result as? Result.Failure)?.error ?: return result
+            if (!error.isTransient()) return result
+            delay((error as? ApplicationError.RateLimited)?.retryAfterSeconds?.times(MILLIS_PER_SECOND) ?: wait)
+            result = lookupComicBookInCatalogUseCase(id)
+        }
+        return result
+    }
+
+    /** Matches every queued read against the UPCs loaded so far, and drops those nothing can match any more. */
+    private fun settlePendingScans() {
+        val session = scanSession.value ?: return
+        if (session.pendingScans.isEmpty()) return
+        val stillLoading = session.items.any { it.isLoading }
+        val waiting = session.pendingScans.filter { read ->
+            // Against the latest state, so two reads for issues sharing a main code don't both take the first.
+            val item = scanSession.value!!.match(read)
+            when {
+                item == null && stillLoading -> true
+
+                item == null -> {
+                    queuedOutcomes.tryEmit(QueuedScanOutcome.NotFound)
+                    false
+                }
+
+                else -> {
+                    // A copy scanned meanwhile already checked it off; the queued read adds nothing.
+                    if (!item.isScanned) {
+                        markScanned(session.week.start, item.comicBook.id)
+                        queuedOutcomes.tryEmit(QueuedScanOutcome.CheckedOff(item.comicBook))
+                    }
+                    false
+                }
+            }
+        }
+        scanSession.update { it?.copy(pendingScans = waiting) }
+    }
+
+    private fun markScanned(
+        weekStart: CalendarDate,
+        comicBookId: ComicBookId,
+    ) {
+        scanSession.update { current -> current?.withItem(comicBookId) { it.copy(isScanned = true) } }
+        viewModelScope.launch { checkOff(weekStart, comicBookId) }
+    }
+
+    private fun cancelScanJobs() {
+        scanLookups?.cancel()
+        lookupRetries.forEach { it.cancel() }
+        lookupRetries.clear()
     }
 
     /** Checks [comicBookId] off, leaving it checked if another device already did. */
@@ -270,4 +381,14 @@ class PullListViewModel(
             is Result.Failure -> Loadable.Failed(result.error.toUiMessage())
         }
     }
+
+    private companion object {
+        /** Waits before each retry of a UPC lookup that couldn't reach the catalog: three tries in all. */
+        val LOOKUP_RETRY_DELAYS_MS = listOf(2_000L, 5_000L)
+        const val MILLIS_PER_SECOND = 1_000L
+        const val QUEUED_OUTCOME_BUFFER = 16
+    }
 }
+
+/** Worth trying again: the request may get through next time. Never a refusal such as bad credentials. */
+private fun ApplicationError.isTransient(): Boolean = this is ApplicationError.Offline || this is ApplicationError.RateLimited

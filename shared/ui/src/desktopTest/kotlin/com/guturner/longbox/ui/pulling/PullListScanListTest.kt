@@ -19,8 +19,10 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
+import com.guturner.longbox.presentation.pulling.states.PendingScan
 import com.guturner.longbox.presentation.pulling.states.PullListScanItem
 import com.guturner.longbox.presentation.pulling.states.PullListScanState
+import com.guturner.longbox.presentation.pulling.views.QueuedScanOutcome
 import com.guturner.longbox.presentation.pulling.views.UpcScanResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -109,6 +111,39 @@ class PullListScanListTest {
         assertEquals("Checked off!", UpcScanResult.CHECKED.message())
         assertEquals("Already scanned", UpcScanResult.ALREADY_SCANNED.message())
         assertEquals("Not on your pull list this week", UpcScanResult.NOT_FOUND.message())
-        assertEquals("Still loading your pull list…", UpcScanResult.NOT_READY.message())
+        assertEquals("Got it! It'll be checked off once its UPC loads", UpcScanResult.QUEUED.message())
+        assertEquals("Couldn't load your pull list", UpcScanResult.NOT_READY.message())
+        assertEquals("Checked off Batman (2016) #1!", QueuedScanOutcome.CheckedOff(comic(1, "Batman")).message())
+        assertEquals("A comic you scanned earlier isn't on your pull list this week", QueuedScanOutcome.NotFound.message())
+    }
+
+    @Test
+    fun testShowsHowManyScansAreWaitingForUpcs() = runComposeUiTest {
+        // Given
+        var current by mutableStateOf(session.copy(pendingScans = listOf(PendingScan("759606095582", "00311"))))
+        setContent { PullListScanList(session = current, message = null, onDone = {}) }
+
+        // Then
+        onNodeWithText("1 scan waiting for UPCs to load").assertIsDisplayed()
+
+        // When
+        current = session.copy(pendingScans = listOf(PendingScan("759606095582", "00311"), PendingScan("759606095582", "00411")))
+
+        // Then
+        onNodeWithText("2 scans waiting for UPCs to load").assertIsDisplayed()
+    }
+
+    @Test
+    fun testTappingAFailedLookupRetriesIt() = runComposeUiTest {
+        // Given: the catalog couldn't be reached for Flash's UPC
+        val failed = session.copy(items = listOf(PullListScanItem(comic(4, "Flash"), isLoading = false, lookupFailed = true)))
+        val retried = mutableListOf<ComicBookId>()
+        setContent { PullListScanList(session = failed, message = null, onDone = {}, onRetryLookup = { retried += it }) }
+
+        // When
+        onNodeWithText("Couldn't load UPC. Tap to retry").assertIsDisplayed().performClick()
+
+        // Then
+        assertEquals(listOf(ComicBookId(4)), retried)
     }
 }

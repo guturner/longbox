@@ -63,6 +63,9 @@ class MockComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList
     /** Applies to every by-id lookup (comic, creator, story arc). */
     var lookupError: ApplicationError? = null
 
+    /** Errors for the next by-id lookups, one each, before [lookupError] applies. */
+    val lookupErrors = ArrayDeque<ApplicationError>()
+
     /** Holds every by-id lookup (comic, creator, story arc) in flight. */
     var lookupGate: CompletableDeferred<Unit>? = null
 
@@ -123,6 +126,7 @@ class MockComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList
 
     private suspend fun <T : Any> lookUp(find: () -> T?): Result<T> {
         lookupGate?.await()
+        lookupErrors.removeFirstOrNull()?.let { return Result.Failure(it) }
         lookupError?.let { return Result.Failure(it) }
         return find()?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
     }
