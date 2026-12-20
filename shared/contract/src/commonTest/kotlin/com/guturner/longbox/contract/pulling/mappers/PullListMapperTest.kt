@@ -7,12 +7,19 @@ import com.guturner.longbox.contract.pulling.dtos.PullListMarkDto
 import com.guturner.longbox.contract.pulling.dtos.PullListMarkKind
 import com.guturner.longbox.contract.pulling.dtos.PullListResponse
 import com.guturner.longbox.contract.pulling.dtos.SeriesExclusionDto
+import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.pulling.entities.PullList
+import com.guturner.longbox.domain.pulling.entities.PullListChange
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
+import com.guturner.longbox.domain.pulling.entities.PullListMark
 import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import com.guturner.longbox.domain.pulling.constants.PullListMarkKind as DomainMarkKind
 
 class PullListMapperTest {
 
@@ -68,5 +75,41 @@ class PullListMapperTest {
     fun testEmptyResponseDecodes() {
         // Then
         assertEquals(PullListResponse(), Json.decodeFromString(PullListResponse.serializer(), "{}"))
+    }
+
+    @Test
+    fun testPullListsRoundTrip() {
+        // Given
+        val pullList = PullList(listOf(dcWithoutBatman, sagaRun), listOf(PullListMark(CalendarDate(2024, 10, 2), ComicBookId(7), DomainMarkKind.SKIPPED)))
+
+        // When
+        val dto = PullListMapper.asPullListResponse(pullList)
+
+        // Then
+        assertEquals(listOf(PullListMarkDto("2024-10-02", 7, PullListMarkKind.SKIPPED)), dto.marks)
+        assertEquals(pullList, PullListMapper.asPullList(dto))
+    }
+
+    @Test
+    fun testChangesRoundTrip() {
+        // Given
+        val changes = listOf(
+            PullListChange.AddEntry(sagaRun),
+            PullListChange.RemoveEntry(dcWithoutBatman),
+            PullListChange.Mark(PullListMark(CalendarDate(2024, 10, 2), ComicBookId(7), DomainMarkKind.PICKED_UP), marked = false),
+        )
+
+        // Then
+        assertEquals(changes, changes.map { PullListMapper.asPullListChange(PullListMapper.asPullListChangeDto(it)) })
+    }
+
+    @Test
+    fun testAMarkWhoseWeekIsntADateDoesNotMap() {
+        // Given
+        val mark = PullListMarkDto("next week", 7, PullListMarkKind.PICKED_UP)
+
+        // Then
+        assertNull(PullListMapper.asPullListChange(PullListChangeDto.Mark(mark, marked = true)))
+        assertNull(PullListMapper.asPullList(PullListResponse(marks = listOf(mark))))
     }
 }

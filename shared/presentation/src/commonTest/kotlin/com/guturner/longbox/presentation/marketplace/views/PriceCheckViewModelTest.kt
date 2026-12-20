@@ -5,10 +5,12 @@ import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.marketplace.entities.ComicBookGrade
 import com.guturner.longbox.domain.marketplace.entities.MarketplaceListings
+import com.guturner.longbox.domain.marketplace.entities.MarketplaceSearch
 import com.guturner.longbox.domain.marketplace.entities.PreferredListing
 import com.guturner.longbox.domain.marketplace.entities.PriceCheck
 import com.guturner.longbox.domain.marketplace.entities.SellerLookup
 import com.guturner.longbox.domain.marketplace.entities.SlabPreference
+import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceRepository
 import com.guturner.longbox.domain.marketplace.usecases.PriceCheckComicBookUseCase
 import com.guturner.longbox.presentation.Fixtures
@@ -49,6 +51,14 @@ class PriceCheckViewModelTest {
         },
     )
 
+    private val links = object : ComicBookMarketplaceLinkRepository {
+        override val name = "eBay"
+
+        override fun searchLink(search: MarketplaceSearch) = "https://ebay.test/search?q=${search.keywords}"
+
+        override fun soldListingsLink(search: MarketplaceSearch) = "https://ebay.test/sold?q=${search.keywords}"
+    }
+
     /** Series 1 #1 (the presentation fixture), scanned as a second printing: add-on 00112. */
     private val entry = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e1"), Fixtures.comicBook(1, Fixtures.dcComicBookPublisher))
         .copy(scannedBarcode = "76194131581200112")
@@ -66,7 +76,7 @@ class PriceCheckViewModelTest {
     @Test
     fun testStartsFromTheBarcodeAndAsksNothingYet() = runTest {
         // Given / When
-        val vm = PriceCheckViewModel(useCase, entry)
+        val vm = PriceCheckViewModel(useCase, entry, links)
 
         // Then
         val state = vm.state.value
@@ -79,7 +89,7 @@ class PriceCheckViewModelTest {
     @Test
     fun testCheckSendsTheChosenDetails() = runTest {
         // Given
-        val vm = PriceCheckViewModel(useCase, entry)
+        val vm = PriceCheckViewModel(useCase, entry, links)
         vm.setGrade(ComicBookGrade.VERY_FINE)
         vm.setSlab(SlabPreference.RAW)
 
@@ -94,7 +104,7 @@ class PriceCheckViewModelTest {
     @Test
     fun testChangingTheQuestionClearsOldListings() = runTest {
         // Given
-        val vm = PriceCheckViewModel(useCase, entry)
+        val vm = PriceCheckViewModel(useCase, entry, links)
         vm.check()
 
         // When
@@ -111,7 +121,7 @@ class PriceCheckViewModelTest {
         val coverC = entry.copy(scannedBarcode = "76194131581200132")
 
         // When
-        val vm = PriceCheckViewModel(useCase, coverC)
+        val vm = PriceCheckViewModel(useCase, coverC, links)
 
         // Then
         assertEquals(CoverChoice.Lettered("C"), vm.state.value.coverChoice)
@@ -124,7 +134,7 @@ class PriceCheckViewModelTest {
         val ratio = entry.copy(scannedBarcode = "76194131581200192", ownedCoverName = "1:25 Ratio")
 
         // When
-        val vm = PriceCheckViewModel(useCase, ratio)
+        val vm = PriceCheckViewModel(useCase, ratio, links)
 
         // Then
         assertEquals(CoverChoice.Variant, vm.state.value.coverChoice)
@@ -135,7 +145,7 @@ class PriceCheckViewModelTest {
     @Test
     fun testVariantNeedsItsNameBeforeChecking() = runTest {
         // Given
-        val vm = PriceCheckViewModel(useCase, entry)
+        val vm = PriceCheckViewModel(useCase, entry, links)
 
         // When: Variant picked, no name yet
         vm.setCoverChoice(CoverChoice.Variant)
@@ -153,7 +163,7 @@ class PriceCheckViewModelTest {
     @Test
     fun testLetteredCoverReplacesAVariantName() = runTest {
         // Given
-        val vm = PriceCheckViewModel(useCase, entry)
+        val vm = PriceCheckViewModel(useCase, entry, links)
         vm.setCoverChoice(CoverChoice.Variant)
         vm.setVariantName("Virgin Foil")
 
@@ -169,7 +179,7 @@ class PriceCheckViewModelTest {
     fun testAnswerForAnOldQuestionIsDropped() = runTest {
         // Given: eBay is slow
         gate = CompletableDeferred()
-        val vm = PriceCheckViewModel(useCase, entry)
+        val vm = PriceCheckViewModel(useCase, entry, links)
         vm.check()
 
         // When: the user changes the grade before it answers
@@ -184,12 +194,22 @@ class PriceCheckViewModelTest {
     fun testFailureShowsTheServersMessage() = runTest {
         // Given
         answer = Result.Failure(ApplicationError.InvalidInput("Price Check isn't set up on the server yet."))
-        val vm = PriceCheckViewModel(useCase, entry)
+        val vm = PriceCheckViewModel(useCase, entry, links)
 
         // When
         vm.check()
 
         // Then
         assertEquals(Loadable.Failed(ApplicationError.InvalidInput("Price Check isn't set up on the server yet.").toUiMessage()), vm.state.value.listings)
+    }
+
+    @Test
+    fun testTheMarketplaceLinksComeFromTheViewModel() = runTest {
+        // Given
+        val vm = PriceCheckViewModel(useCase, entry, links)
+
+        // Then: the dialog shows the name and opens the sold listings without knowing the marketplace
+        assertEquals("eBay", vm.marketplaceName)
+        assertEquals(links.soldListingsLink(vm.state.value.priceCheck.search), vm.soldListingsLink())
     }
 }

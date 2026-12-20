@@ -3,8 +3,8 @@ package com.guturner.longbox.server.session.services
 import com.guturner.longbox.server.common.AuthConfig
 import com.guturner.longbox.server.session.entities.AppUser
 import com.guturner.longbox.server.session.entities.GoogleIdentityVerifier
-import com.guturner.longbox.server.session.persistence.AuthStore
-import com.guturner.longbox.server.session.persistence.TokenKind
+import com.guturner.longbox.server.session.ports.AuthStore
+import com.guturner.longbox.server.session.ports.TokenKind
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant

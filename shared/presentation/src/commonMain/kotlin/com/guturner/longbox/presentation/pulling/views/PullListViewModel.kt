@@ -9,6 +9,8 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.marketplace.usecases.FindOnMarketplaceUseCase
+import com.guturner.longbox.domain.pulling.constants.PullListMarkKind
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
@@ -17,7 +19,10 @@ import com.guturner.longbox.domain.pulling.entities.publisherNames
 import com.guturner.longbox.domain.pulling.entities.withoutPublisherOf
 import com.guturner.longbox.domain.pulling.entities.withoutSeriesOf
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
+import com.guturner.longbox.domain.pulling.usecases.AddToPullListUseCase
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
+import com.guturner.longbox.domain.pulling.usecases.MarkPullListComicUseCase
+import com.guturner.longbox.domain.pulling.usecases.RemoveFromPullListUseCase
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.pulling.states.PendingScan
@@ -82,7 +87,18 @@ class PullListViewModel(
     private val lookupWeeklyPullListUseCase: LookupWeeklyPullListUseCase,
     clock: Clock,
     private val lookupComicBookInCatalogUseCase: LookupComicBookInCatalogUseCase,
+    /** Changes to the pull list go through use cases; [pullListRepository] is only read. */
+    private val addToPullListUseCase: AddToPullListUseCase = AddToPullListUseCase(pullListRepository),
+    private val removeFromPullListUseCase: RemoveFromPullListUseCase = RemoveFromPullListUseCase(pullListRepository),
+    private val markPullListComicUseCase: MarkPullListComicUseCase = MarkPullListComicUseCase(pullListRepository),
+    /** Find on eBay (FEAT-42): the preferred sellers' listing, else a search; null hides it. */
+    private val findOnMarketplaceUseCase: FindOnMarketplaceUseCase? = null,
+    /** The marketplace Find on goes to, for the menu ("Find on eBay"); null with [findOnMarketplaceUseCase]. */
+    val marketplaceName: String? = null,
 ) : ViewModel() {
+
+    /** Where Find on [marketplaceName] opens for a comic; null when it's hidden. */
+    val findOnMarketplace: (suspend (ComicBook) -> String)? = findOnMarketplaceUseCase?.let { find -> { comic -> find(comic) } }
 
     private val week = MutableStateFlow(ComicBookReleaseWeek.containing(clock.today()))
     private val loadedComicBooks = MutableStateFlow<Loadable<List<ComicBook>>>(Loadable.Loading)
@@ -149,11 +165,11 @@ class PullListViewModel(
     }
 
     fun addSeries(entry: PullListEntry.BySeries) {
-        viewModelScope.launch { pullListRepository.addToPullList(entry) }
+        viewModelScope.launch { addToPullListUseCase(entry) }
     }
 
     fun remove(entry: PullListEntry) {
-        viewModelScope.launch { pullListRepository.removeFromPullList(entry) }
+        viewModelScope.launch { removeFromPullListUseCase(entry) }
     }
 
     /** Stops pulling [comicBook]'s series. Returns the edit for an undo, or null if nothing on the list changed. */
@@ -173,24 +189,24 @@ class PullListViewModel(
         exclusion: SeriesExclusion,
     ) {
         viewModelScope.launch {
-            pullListRepository.removeFromPullList(entry)
-            pullListRepository.addToPullList(entry.copy(excludedSeries = entry.excludedSeries - exclusion))
+            removeFromPullListUseCase(entry)
+            addToPullListUseCase(entry.copy(excludedSeries = entry.excludedSeries - exclusion))
         }
     }
 
     fun undo(edit: PullListEdit) {
         viewModelScope.launch {
-            edit.added.forEach { pullListRepository.removeFromPullList(it) }
-            edit.removed.forEach { pullListRepository.addToPullList(it) }
+            edit.added.forEach { removeFromPullListUseCase(it) }
+            edit.removed.forEach { addToPullListUseCase(it) }
         }
     }
 
     fun toggleCheck(comicId: ComicBookId) {
-        viewModelScope.launch { pullListRepository.togglePickedUp(week.value.start, comicId) }
+        viewModelScope.launch { markPullListComicUseCase(week.value.start, comicId, PullListMarkKind.PICKED_UP) }
     }
 
     fun toggleSkip(comicId: ComicBookId) {
-        viewModelScope.launch { pullListRepository.toggleSkipped(week.value.start, comicId) }
+        viewModelScope.launch { markPullListComicUseCase(week.value.start, comicId, PullListMarkKind.SKIPPED) }
     }
 
     /**
@@ -357,7 +373,7 @@ class PullListViewModel(
         comicBookId: ComicBookId,
     ) {
         if (comicBookId !in pullListRepository.observeThisWeekPickUps(weekStart).first()) {
-            pullListRepository.togglePickedUp(weekStart, comicBookId)
+            markPullListComicUseCase(weekStart, comicBookId, PullListMarkKind.PICKED_UP)
         }
     }
 
@@ -366,8 +382,8 @@ class PullListViewModel(
         val after = change(before)
         val edit = PullListEdit(removed = before - after.toSet(), added = after - before.toSet())
         if (edit.removed.isEmpty() && edit.added.isEmpty()) return null
-        edit.removed.forEach { pullListRepository.removeFromPullList(it) }
-        edit.added.forEach { pullListRepository.addToPullList(it) }
+        edit.removed.forEach { removeFromPullListUseCase(it) }
+        edit.added.forEach { addToPullListUseCase(it) }
         return edit
     }
 

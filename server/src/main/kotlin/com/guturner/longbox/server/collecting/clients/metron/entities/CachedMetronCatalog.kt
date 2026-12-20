@@ -1,11 +1,5 @@
 package com.guturner.longbox.server.collecting.clients.metron.entities
 
-import com.guturner.longbox.contract.collecting.dtos.ComicBookDto
-import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper
-import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
-import com.guturner.longbox.contract.crediting.mappers.ComicBookCreatorMapper
-import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
-import com.guturner.longbox.contract.sorting.mappers.StoryArcMapper
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
@@ -36,12 +30,12 @@ import com.guturner.longbox.server.collecting.clients.metron.MetronClient
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronArc
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssue
 import com.guturner.longbox.server.collecting.clients.metron.mappers.MetronMapper
+import com.guturner.longbox.server.collecting.persistence.CatalogRecords
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.instant
 import com.guturner.longbox.server.common.prepare
 import com.guturner.longbox.server.common.querySingle
 import com.guturner.longbox.server.common.update
-import kotlinx.serialization.json.Json
 import java.sql.Connection
 import java.time.Duration
 import java.time.Instant
@@ -54,7 +48,6 @@ import java.util.concurrent.ConcurrentHashMap
 class CachedMetronCatalog(
     private val db: Database,
     private val metron: MetronClient,
-    private val json: Json = Json { ignoreUnknownKeys = true },
     private val now: () -> Instant = Instant::now,
 ) : ComicBookCatalogRepository,
     ComicBookCatalogSearchRepository,
@@ -103,7 +96,7 @@ class CachedMetronCatalog(
 
     override suspend fun findComicBookById(id: ComicBookId): Result<ComicBook> {
         val cached = readPayload("catalog_issue", id.value)
-        val comic = cached?.let { ComicBookMapper.asComicBook(json.decodeFromString(ComicBookDto.serializer(), it.first)) }
+        val comic = cached?.let { CatalogRecords.decodeComicBook(it.first) }
         if (cached != null && comic != null && cached.second.isAfter(now().minus(issueTtl(comic)))) return Result.Success(comic)
 
         return when (val fresh = fetchAndStoreIssue(id.value)) {
@@ -118,8 +111,8 @@ class CachedMetronCatalog(
         table = "catalog_creator",
         id = id.value,
         ttl = REFERENCE_TTL,
-        decode = { ComicBookCreatorMapper.asComicBookCreator(json.decodeFromString(ComicBookCreatorDto.serializer(), it)) },
-        encode = { json.encodeToString(ComicBookCreatorDto.serializer(), ComicBookCreatorMapper.asComicBookCreatorDto(it)) },
+        decode = CatalogRecords::decodeComicBookCreator,
+        encode = CatalogRecords::encodeComicBookCreator,
         fetch = { metron.creator(id.value).map { dto -> dto?.let(MetronMapper::asCreator) } },
     )
 
@@ -130,8 +123,8 @@ class CachedMetronCatalog(
             table = "catalog_arc",
             id = id.value,
             ttl = REFERENCE_TTL,
-            decode = { StoryArcMapper.asStoryArc(json.decodeFromString(StoryArcDto.serializer(), it)) },
-            encode = { json.encodeToString(StoryArcDto.serializer(), StoryArcMapper.asStoryArcDto(it)) },
+            decode = CatalogRecords::decodeStoryArc,
+            encode = CatalogRecords::encodeStoryArc,
             fetch = { metron.arc(id.value).map { dto -> dto?.also { fetched = it }?.let(MetronMapper::asStoryArc) } },
         )
         fetched?.let { dto -> db.transaction { recordCrossReferences("catalog_arc", id.value, dto.cvId) } }
@@ -192,7 +185,7 @@ class CachedMetronCatalog(
 
             is Result.Success -> {
                 val dto = fresh.value ?: return Result.Success(null)
-                val payload = json.encodeToString(StoryArcDto.serializer(), StoryArcMapper.asStoryArcDto(MetronMapper.asStoryArc(dto)))
+                val payload = CatalogRecords.encodeStoryArc(MetronMapper.asStoryArc(dto))
                 db.transaction {
                     upsertPayload("catalog_arc", id.value, payload)
                     recordCrossReferences("catalog_arc", id.value, dto.cvId)
@@ -330,7 +323,7 @@ class CachedMetronCatalog(
 
         is Result.Success -> {
             result.value?.let { issue ->
-                val payload = json.encodeToString(ComicBookDto.serializer(), ComicBookMapper.asComicBookDto(MetronMapper.asComicBook(issue)))
+                val payload = CatalogRecords.encodeComicBook(MetronMapper.asComicBook(issue))
                 db.transaction {
                     upsertPayload("catalog_issue", id, payload)
                     recordCrossReferences("catalog_issue", id, issue.cvId)

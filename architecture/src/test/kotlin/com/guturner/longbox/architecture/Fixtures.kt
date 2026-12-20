@@ -5,6 +5,10 @@ import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.core.importer.ImportOption
+import com.tngtech.archunit.core.importer.Location
+import com.tngtech.archunit.core.importer.Locations
+import java.nio.file.Path
+import java.nio.file.Paths
 
 const val DOMAIN = "com.guturner.longbox.domain.."
 const val CONTRACT = "com.guturner.longbox.contract.."
@@ -13,12 +17,23 @@ const val PRESENTATION = "com.guturner.longbox.presentation.."
 const val UI = "com.guturner.longbox.ui.."
 const val SERVER = "com.guturner.longbox.server.."
 const val DESKTOP = "com.guturner.longbox.desktop.."
+const val ANDROID = "com.guturner.longbox.android.."
 
-/** The production classes of every module on this classpath; imported once and shared by all the tests. */
+/** Where the build put the Android app's compiled classes (see build.gradle.kts). */
+val androidClassesDir: Path = Paths.get(
+    checkNotNull(System.getProperty("longbox.androidClasses")) {
+        "Run through Gradle, which compiles the Android app first"
+    },
+)
+
+/**
+ * The production classes of every module on this classpath, and of the Android app from its build directory;
+ * imported once and shared by all the tests.
+ */
 val longboxClasses: JavaClasses by lazy {
     ClassFileImporter()
         .withImportOption(ImportOption.DoNotIncludeTests())
-        .importPackages("com.guturner.longbox")
+        .importLocations(Locations.ofPackage("com.guturner.longbox") + Location.of(androidClassesDir))
 }
 
 /**

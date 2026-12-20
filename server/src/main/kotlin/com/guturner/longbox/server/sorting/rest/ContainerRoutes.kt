@@ -4,6 +4,7 @@ import com.guturner.longbox.contract.collecting.mappers.ComicBookCollectionEntry
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.sorting.dtos.ContainerListResponse
 import com.guturner.longbox.contract.sorting.dtos.CreateContainerRequest
+import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
 import com.guturner.longbox.contract.sorting.dtos.LibrarySortDto
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.MoveComicBookDividerRequest
@@ -20,11 +21,15 @@ import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
+import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.server.common.API_RATE_LIMIT
 import com.guturner.longbox.server.common.SESSION_AUTH
 import com.guturner.longbox.server.common.respondError
 import com.guturner.longbox.server.common.userId
+import com.guturner.longbox.server.common.uuidOrNull
+import com.guturner.longbox.server.common.uuidParameter
 import com.guturner.longbox.server.sorting.services.ContainerService
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -57,16 +62,16 @@ fun Route.containerRoutes(containers: ContainerService) {
 
                 // FIX-99: the whole library's order, the same on every device.
                 put("library-sort") {
-                    val request = call.receive<LibrarySortDto>()
-                    when (val result = containers.updateLibrarySort(call.userId(), request.levels)) {
+                    val sort = call.receive<LibrarySortDto>().levels.asSort() ?: return@put call.respondError(UNKNOWN_SORT_FIELD)
+                    when (val result = containers.updateLibrarySort(call.userId(), sort)) {
                         is Result.Success -> call.respond(LibrarySortDto(ContainerMapper.asEntrySortDtos(result.value)))
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }
 
                 put("order") {
-                    val request = call.receive<ReorderContainersRequest>()
-                    when (val result = containers.reorderContainers(call.userId(), request.containerIds)) {
+                    val ids = call.receive<ReorderContainersRequest>().containerIds.map { uuidOrNull(it) ?: return@put call.respondError(NO_LONGER_EXISTS) }
+                    when (val result = containers.reorderContainers(call.userId(), ids)) {
                         is Result.Success -> call.respond(HttpStatusCode.NoContent)
                         is Result.Failure -> call.respondError(result.error)
                     }
@@ -74,7 +79,8 @@ fun Route.containerRoutes(containers: ContainerService) {
 
                 put("layout") {
                     val request = call.receive<UpdateContainerLayoutRequest>()
-                    when (val result = containers.updateLayout(call.userId(), request.slots, request.onlyIfUnarranged)) {
+                    val slots = request.slots.map { slot -> slot?.let { uuidOrNull(it) ?: return@put call.respondError(NO_LONGER_EXISTS) } }
+                    when (val result = containers.updateLayout(call.userId(), slots, request.onlyIfUnarranged)) {
                         is Result.Success -> call.respond(ContainerListResponse(result.value.map(ContainerMapper::asContainerDto)))
                         is Result.Failure -> call.respondError(result.error)
                     }
@@ -91,14 +97,16 @@ fun Route.containerRoutes(containers: ContainerService) {
                 }
 
                 patch("{id}") {
+                    val id = call.uuidParameter("id") ?: return@patch call.respondError(ApplicationError.NotFound)
                     val request = call.receive<RenameContainerRequest>()
-                    when (val result = containers.rename(call.userId(), call.parameters["id"].orEmpty(), request.name)) {
+                    when (val result = containers.rename(call.userId(), id, request.name)) {
                         is Result.Success -> call.respond(ContainerMapper.asContainerDto(result.value))
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }
 
                 patch("{id}/label") {
+                    val id = call.uuidParameter("id") ?: return@patch call.respondError(ApplicationError.NotFound)
                     val request = call.receive<UpdateContainerLabelRequest>()
                     val logo = request.logo?.let { slug ->
                         ContainerLabelLogo.entries.firstOrNull { it.name == slug }
@@ -114,37 +122,42 @@ fun Route.containerRoutes(containers: ContainerService) {
                             showInQr = request.showInQr,
                         )
                     }
-                    when (val result = containers.updateLabel(call.userId(), call.parameters["id"].orEmpty(), label)) {
+                    when (val result = containers.updateLabel(call.userId(), id, label)) {
                         is Result.Success -> call.respond(ContainerMapper.asContainerDto(result.value))
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }
 
                 delete("{id}") {
-                    when (val result = containers.delete(call.userId(), call.parameters["id"].orEmpty())) {
+                    val id = call.uuidParameter("id") ?: return@delete call.respondError(ApplicationError.NotFound)
+                    when (val result = containers.delete(call.userId(), id)) {
                         is Result.Success -> call.respond(HttpStatusCode.NoContent)
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }
 
                 put("{id}/entry-sort") {
-                    val request = call.receive<UpdateContainerEntrySortRequest>()
-                    when (val result = containers.updateEntrySort(call.userId(), call.parameters["id"].orEmpty(), request.levels)) {
+                    val id = call.uuidParameter("id") ?: return@put call.respondError(ApplicationError.NotFound)
+                    val sort = call.receive<UpdateContainerEntrySortRequest>().levels.asSort() ?: return@put call.respondError(UNKNOWN_SORT_FIELD)
+                    when (val result = containers.updateEntrySort(call.userId(), id, sort)) {
                         is Result.Success -> call.respond(ContainerMapper.asContainerDto(result.value))
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }
 
                 post("{containerId}/entries") {
-                    val request = call.receive<MoveComicBookCollectionEntryToContainerRequest>()
-                    when (val result = containers.moveComicBookCollectionEntry(call.userId(), request.entryId, call.parameters["containerId"].orEmpty())) {
+                    val entryId = uuidOrNull(call.receive<MoveComicBookCollectionEntryToContainerRequest>().entryId)
+                        ?: return@post call.respondError(ApplicationError.NotFound)
+                    val containerId = call.uuidParameter("containerId") ?: return@post call.respondError(ApplicationError.NotFound)
+                    when (val result = containers.moveComicBookCollectionEntry(call.userId(), entryId, containerId)) {
                         is Result.Success -> call.respond(ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(result.value))
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }
 
                 delete("{containerId}/entries/{id}") {
-                    when (val result = containers.removeComicBookCollectionEntryFromContainer(call.userId(), call.parameters["id"].orEmpty())) {
+                    val entryId = call.uuidParameter("id") ?: return@delete call.respondError(ApplicationError.NotFound)
+                    when (val result = containers.removeComicBookCollectionEntryFromContainer(call.userId(), entryId)) {
                         is Result.Success -> call.respond(HttpStatusCode.NoContent)
                         is Result.Failure -> call.respondError(result.error)
                     }
@@ -152,27 +165,33 @@ fun Route.containerRoutes(containers: ContainerService) {
 
                 // Dividers between a box's comics (FEAT-47); each change answers the box as it now stands.
                 post("{id}/dividers") {
+                    val id = call.uuidParameter("id") ?: return@post call.respondError(ApplicationError.NotFound)
                     val request = call.receive<SaveComicBookDividerRequest>()
-                    when (val result = containers.addDivider(call.userId(), call.parameters["id"].orEmpty(), request)) {
+                    val draft = request.asDraft() ?: return@post call.respondError(UNKNOWN_DIVIDER_COLOR)
+                    when (val result = containers.addDivider(call.userId(), id, draft, request.position)) {
                         is Result.Success -> call.respond(HttpStatusCode.Created, ContainerMapper.asContainerDto(result.value))
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }
 
                 put("{id}/dividers/{dividerId}") {
-                    val request = call.receive<SaveComicBookDividerRequest>()
-                    val result = containers.updateDivider(call.userId(), call.parameters["id"].orEmpty(), call.parameters["dividerId"].orEmpty(), request)
-                    call.respondContainer(result)
+                    val id = call.uuidParameter("id") ?: return@put call.respondError(ApplicationError.NotFound)
+                    val dividerId = call.uuidParameter("dividerId") ?: return@put call.respondError(ApplicationError.NotFound)
+                    val draft = call.receive<SaveComicBookDividerRequest>().asDraft() ?: return@put call.respondError(UNKNOWN_DIVIDER_COLOR)
+                    call.respondContainer(containers.updateDivider(call.userId(), id, dividerId, draft))
                 }
 
                 put("{id}/dividers/{dividerId}/position") {
+                    val id = call.uuidParameter("id") ?: return@put call.respondError(ApplicationError.NotFound)
+                    val dividerId = call.uuidParameter("dividerId") ?: return@put call.respondError(ApplicationError.NotFound)
                     val request = call.receive<MoveComicBookDividerRequest>()
-                    val containerId = call.parameters["id"].orEmpty()
-                    call.respondContainer(containers.moveDivider(call.userId(), containerId, call.parameters["dividerId"].orEmpty(), request.position))
+                    call.respondContainer(containers.moveDivider(call.userId(), id, dividerId, request.position))
                 }
 
                 delete("{id}/dividers/{dividerId}") {
-                    call.respondContainer(containers.removeDivider(call.userId(), call.parameters["id"].orEmpty(), call.parameters["dividerId"].orEmpty()))
+                    val id = call.uuidParameter("id") ?: return@delete call.respondError(ApplicationError.NotFound)
+                    val dividerId = call.uuidParameter("dividerId") ?: return@delete call.respondError(ApplicationError.NotFound)
+                    call.respondContainer(containers.removeDivider(call.userId(), id, dividerId))
                 }
             }
         }
@@ -183,3 +202,15 @@ private suspend fun ApplicationCall.respondContainer(result: Result<Container>) 
     is Result.Success -> respond(ContainerMapper.asContainerDto(result.value))
     is Result.Failure -> respondError(result.error)
 }
+
+/** The levels as a sort; null when one names a field this server doesn't know. */
+private fun List<EntrySortLevelDto>.asSort(): ComicBookCollectionSortSpec? = ContainerMapper.asEntrySort(this).takeIf { it.levels.size == size }
+
+/** The divider as sent; null when its colour isn't one the app knows. */
+private fun SaveComicBookDividerRequest.asDraft(): ComicBookDividerDraft? = ContainerMapper.asComicBookDividerDraft(this)
+
+private val UNKNOWN_SORT_FIELD = ApplicationError.InvalidInput("Unknown sort field.")
+
+private val UNKNOWN_DIVIDER_COLOR = ApplicationError.InvalidInput("That isn't one of the divider colours.")
+
+private val NO_LONGER_EXISTS = ApplicationError.InvalidInput("One of those containers no longer exists.")

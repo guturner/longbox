@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.marketplace.entities.SellerNames
 import com.guturner.longbox.domain.marketplace.repositories.PreferredSellerRepository
+import com.guturner.longbox.domain.marketplace.usecases.SavePreferredSellersUseCase
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toLoadable
@@ -20,7 +21,10 @@ import kotlinx.coroutines.launch
  * Settings → Marketplace (FEAT-42): the account's preferred eBay sellers in priority order. Adding, removing and
  * finishing a drag save the whole list; if the server refuses, the list goes back to what it last saved.
  */
-class PreferredSellersViewModel(private val preferredSellerRepository: PreferredSellerRepository) : ViewModel() {
+class PreferredSellersViewModel(
+    private val preferredSellerRepository: PreferredSellerRepository,
+    private val savePreferredSellersUseCase: SavePreferredSellersUseCase = SavePreferredSellersUseCase(preferredSellerRepository),
+) : ViewModel() {
 
     private val mutableState = MutableStateFlow(PreferredSellersState())
     val state: StateFlow<PreferredSellersState> = mutableState.asStateFlow()
@@ -84,7 +88,7 @@ class PreferredSellersViewModel(private val preferredSellerRepository: Preferred
     private fun save(sellers: List<String>) {
         mutableState.update { it.copy(sellers = Loadable.Ready(sellers), message = null) }
         viewModelScope.launch {
-            when (val result = preferredSellerRepository.save(sellers)) {
+            when (val result = savePreferredSellersUseCase(sellers)) {
                 is Result.Success -> {
                     saved = result.value
                     mutableState.update { it.copy(sellers = Loadable.Ready(result.value)) }

@@ -13,7 +13,7 @@ import io.ktor.http.takeFrom
 
 /** The server's outside API usage, for the API Monitor (FEAT-40). Live only: there's nothing to show offline. */
 class LongboxApiUsageRepository(private val apiClient: LongboxApiClient) : ApiUsageRepository {
-    override suspend fun usage(range: ApiUsageRange): Result<ApiUsageReport> {
+    override suspend fun findUsage(range: ApiUsageRange): Result<ApiUsageReport> {
         val response = apiClient.get<ApiUsageResponse> {
             url.takeFrom("$API_V1/api-usage")
             url.parameters.append("range", range.key)

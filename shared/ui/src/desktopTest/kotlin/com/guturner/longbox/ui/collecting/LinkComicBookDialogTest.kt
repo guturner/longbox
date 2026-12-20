@@ -19,6 +19,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
+import com.guturner.longbox.domain.collecting.usecases.LinkComicBookUseCase
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
@@ -233,7 +234,7 @@ class LinkComicBookDialogTest {
             ownedCoverName = null,
             addedAtEpochMillis = 0,
         )
-        val viewModel = LinkComicBookViewModel(entry, search, links, searchDebounceMillis = 0)
+        val viewModel = LinkComicBookViewModel(entry, search, LinkComicBookUseCase(links), searchDebounceMillis = 0)
         setContent { LinkComicBookDialog(viewModel, onDismiss = { calls += "dismiss" }) }
 
         // When

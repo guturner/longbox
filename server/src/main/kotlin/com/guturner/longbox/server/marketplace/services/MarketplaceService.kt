@@ -9,7 +9,7 @@ import com.guturner.longbox.domain.marketplace.entities.SellerLookup
 import com.guturner.longbox.domain.marketplace.entities.SellerNames
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceRepository
 import com.guturner.longbox.domain.marketplace.repositories.MarketplaceSellerRepository
-import com.guturner.longbox.server.marketplace.persistence.PreferredSellerStore
+import com.guturner.longbox.server.marketplace.ports.PreferredSellerStore
 import org.slf4j.LoggerFactory
 import java.util.UUID
 

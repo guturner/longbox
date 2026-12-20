@@ -13,6 +13,8 @@ import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.givenUser
+import com.guturner.longbox.server.tagging.ports.SaveArcResult
+import com.guturner.longbox.server.tagging.ports.SavedCatalogArc
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import java.time.Instant

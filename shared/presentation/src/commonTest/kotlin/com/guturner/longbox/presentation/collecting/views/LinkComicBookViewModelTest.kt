@@ -2,6 +2,7 @@ package com.guturner.longbox.presentation.collecting.views
 
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.collecting.usecases.LinkComicBookUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
@@ -52,7 +53,7 @@ class LinkComicBookViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel() = LinkComicBookViewModel(entry, search, links, searchDebounceMillis = 0)
+    private fun viewModel() = LinkComicBookViewModel(entry, search, LinkComicBookUseCase(links), searchDebounceMillis = 0)
 
     @Test
     fun testStartsOnTheSeriesStepWithTheBarcodesIssueNumber() = runTest {
@@ -74,7 +75,7 @@ class LinkComicBookViewModelTest {
         val newsstand = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e2"), scannedBarcode = "07148602498902")
 
         // When
-        val vm = LinkComicBookViewModel(newsstand, search, links, searchDebounceMillis = 0)
+        val vm = LinkComicBookViewModel(newsstand, search, LinkComicBookUseCase(links), searchDebounceMillis = 0)
 
         // Then: listed straight away, with no issue number to guess from the month
         val state = vm.state.value
@@ -95,7 +96,7 @@ class LinkComicBookViewModelTest {
         // Given
         search.searchError = ApplicationError.Offline
         val newsstand = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e2"), scannedBarcode = "07148602498902")
-        val vm = LinkComicBookViewModel(newsstand, search, links, searchDebounceMillis = 0)
+        val vm = LinkComicBookViewModel(newsstand, search, LinkComicBookUseCase(links), searchDebounceMillis = 0)
         assertIs<Loadable.Failed>(vm.state.value.barcodeMatches)
 
         // When
@@ -120,7 +121,7 @@ class LinkComicBookViewModelTest {
     @Test
     fun testWithoutAnAddOnTheIssueNumberStartsBlank() = runTest {
         // When
-        val vm = LinkComicBookViewModel(entry.copy(scannedBarcode = "759606095582"), search, links, searchDebounceMillis = 0)
+        val vm = LinkComicBookViewModel(entry.copy(scannedBarcode = "759606095582"), search, LinkComicBookUseCase(links), searchDebounceMillis = 0)
 
         // Then
         assertEquals("", vm.state.value.issueNumber)
@@ -179,7 +180,7 @@ class LinkComicBookViewModelTest {
     @Test
     fun testFindIssuesNeedsASeriesAndANumber() = runTest {
         // Given
-        val vm = LinkComicBookViewModel(entry.copy(scannedBarcode = "759606095582"), search, links, searchDebounceMillis = 0)
+        val vm = LinkComicBookViewModel(entry.copy(scannedBarcode = "759606095582"), search, LinkComicBookUseCase(links), searchDebounceMillis = 0)
 
         // When
         vm.findIssues()

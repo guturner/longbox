@@ -38,7 +38,7 @@ class LongboxApiUsageRepositoryTest {
     @Test
     fun testAsksForTheRangeAndReadsTheReport() = runTest {
         // When
-        val result = repository.usage(ApiUsageRange.WEEK)
+        val result = repository.findUsage(ApiUsageRange.WEEK)
 
         // Then
         val report = assertIs<Result.Success<*>>(result).value as com.guturner.longbox.domain.monitoring.entities.ApiUsageReport
@@ -55,7 +55,7 @@ class LongboxApiUsageRepositoryTest {
         body = """{"range":"year"}"""
 
         // When / Then
-        assertIs<Result.Failure>(repository.usage(ApiUsageRange.DAY))
+        assertIs<Result.Failure>(repository.findUsage(ApiUsageRange.DAY))
     }
 
     @Test
@@ -65,6 +65,6 @@ class LongboxApiUsageRepositoryTest {
         body = """{"code":"internal","message":"Something went wrong"}"""
 
         // When / Then
-        assertIs<Result.Failure>(repository.usage(ApiUsageRange.DAY))
+        assertIs<Result.Failure>(repository.findUsage(ApiUsageRange.DAY))
     }
 }

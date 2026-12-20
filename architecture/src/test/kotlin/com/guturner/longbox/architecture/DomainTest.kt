@@ -55,4 +55,17 @@ class DomainTest {
             .should().dependOnClassesThat().resideInAPackage("com.guturner.longbox.domain..repositories..")
             .check(longboxClasses)
     }
+
+    @Test
+    fun testDomainHasNoMutableGlobalsOrDispatchers() {
+        // Then: Flow and suspend functions only; who holds state and on which thread is the outer rings' choice
+        noClasses().that().resideInAPackage(DOMAIN)
+            .and().resideOutsideOfPackage("com.guturner.longbox.domain.logging..")
+            .should().dependOnClassesThat().haveFullyQualifiedName("kotlinx.coroutines.flow.MutableStateFlow")
+            .orShould().dependOnClassesThat().haveFullyQualifiedName("kotlinx.coroutines.flow.MutableSharedFlow")
+            .orShould().dependOnClassesThat().haveFullyQualifiedName("kotlinx.coroutines.Dispatchers")
+            .orShould().dependOnClassesThat().haveFullyQualifiedName("kotlinx.coroutines.GlobalScope")
+            .because("AppLogger (domain.logging) is the one known exception, to move out of the domain")
+            .check(longboxClasses)
+    }
 }

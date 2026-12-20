@@ -68,7 +68,7 @@ class ApiMonitorViewModel(private val repository: ApiUsageRepository) : ViewMode
             if (current.report is Loadable.Ready) current.copy(isRefreshing = true, refreshError = null) else current.copy(report = Loadable.Loading)
         }
         loadJob = viewModelScope.launch {
-            val result = repository.usage(range)
+            val result = repository.findUsage(range)
             mutableState.update { current ->
                 val failedOverOld = result is Result.Failure && current.report is Loadable.Ready && current.report.value.range == range
                 current.copy(

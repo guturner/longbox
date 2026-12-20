@@ -49,7 +49,6 @@ import com.guturner.longbox.presentation.collecting.views.LinkComicBookViewModel
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
 import com.guturner.longbox.presentation.marketplace.views.PreferredSellersViewModel
 import com.guturner.longbox.presentation.marketplace.views.PriceCheckViewModel
-import com.guturner.longbox.presentation.monitoring.views.ApiMonitorViewModel
 import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
@@ -57,6 +56,7 @@ import com.guturner.longbox.presentation.scanning.constants.ScanMode
 import com.guturner.longbox.presentation.scanning.views.ScanViewModel
 import com.guturner.longbox.presentation.session.constants.SessionPhase
 import com.guturner.longbox.presentation.session.views.SessionViewModel
+import com.guturner.longbox.presentation.settings.views.DisplaySettingsViewModel
 import com.guturner.longbox.presentation.sorting.states.ContainerState
 import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
@@ -68,6 +68,7 @@ import com.guturner.longbox.ui.collecting.ComicDetailOrigin
 import com.guturner.longbox.ui.collecting.LinkComicBookDialog
 import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
+import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.LocalCoverImageLoader
 import com.guturner.longbox.ui.components.WindowFrame
 import com.guturner.longbox.ui.crediting.CreatorScreen
@@ -81,6 +82,7 @@ import com.guturner.longbox.ui.scanning.ManualEntryDialog
 import com.guturner.longbox.ui.scanning.ScanScreen
 import com.guturner.longbox.ui.session.SignInScreen
 import com.guturner.longbox.ui.sorting.ContainersScreen
+import com.guturner.longbox.ui.sorting.ShelfZoom
 import com.guturner.longbox.ui.sorting.StoryArcScreen
 import com.guturner.longbox.ui.tagging.StoryArcsScreen
 import kotlinx.serialization.Serializable
@@ -136,7 +138,9 @@ fun LongboxApp(
     pendingContainerId: String? = null,
     onContainerNavConsumed: () -> Unit = {},
 ) {
-    val themeMode by graph.themeMode.collectAsStateWithLifecycle()
+    val display: DisplaySettingsViewModel = viewModel { graph.newDisplaySettingsViewModel() }
+    val displaySettings by display.state.collectAsStateWithLifecycle()
+    val themeMode = ThemeMode.entries.firstOrNull { it.name == displaySettings.themeMode } ?: ThemeMode.SYSTEM
     val isDark = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
@@ -147,7 +151,7 @@ fun LongboxApp(
     CompositionLocalProvider(LocalPlatform provides platform, LocalCoverImageLoader provides coverImageLoader) {
         LongboxTheme(isDark = isDark) {
             WindowFrame(platform.windowControls) {
-                val session = viewModel { SessionViewModel(graph.sessionRepository) }
+                val session = viewModel { graph.newSessionViewModel() }
                 when (session.phase.collectAsStateWithLifecycle().value) {
                     SessionPhase.RESTORING -> CenteredMessage("Opening your longbox…")
 
@@ -158,7 +162,7 @@ fun LongboxApp(
                         platform,
                         themeMode,
                         onSignOut = session::signOut,
-                        onThemeModeChange = graph::setThemeMode,
+                        onThemeModeChange = { display.setThemeMode(it.name) },
                         pendingContainerId = pendingContainerId,
                         onContainerNavConsumed = onContainerNavConsumed,
                     )
@@ -182,43 +186,13 @@ private fun SignedInApp(
     val nav = rememberNavController()
     val navigator = remember(nav) { LongboxNavigator(nav) }
     // Activity/window-scoped so filters survive navigating into details and back.
-    val comicBookCollectionViewModel: ComicBookCollectionViewModel = viewModel {
-        ComicBookCollectionViewModel(
-            graph.viewComicBookCollection,
-            graph.refreshComicBookCollection,
-            graph.removeComicBookFromCollection,
-            graph.syncRepository,
-            graph.containerRepository,
-            graph.checkContainerRoom,
-            graph.arcAliases,
-            graph.saveComicBookDivider,
-        )
-    }
-    val containersVm: ContainerViewModel = viewModel {
-        ContainerViewModel(graph.containerRepository, graph.collectionRepository.observeComicBookCollectionEntries(), graph.arcAliases)
-    }
+    val comicBookCollectionViewModel: ComicBookCollectionViewModel = viewModel { graph.newComicBookCollectionViewModel() }
+    val containersVm: ContainerViewModel = viewModel { graph.newContainerViewModel() }
     val containersState: ContainerState by containersVm.state.collectAsStateWithLifecycle()
-    val pullListVm: PullListViewModel = viewModel {
-        PullListViewModel(graph.pullList, graph.lookupWeeklyPullList, graph.clock, graph.lookupComicBookInCatalog)
-    }
+    val pullListVm: PullListViewModel = viewModel { graph.newPullListViewModel() }
     // Activity/window-scoped: the library, comic detail and arcs screens share the arcs list (FEAT-33).
-    val storyArcsVm: UserStoryArcsViewModel = viewModel {
-        UserStoryArcsViewModel(
-            graph.userStoryArcRepository,
-            graph.collectionRepository,
-            graph.toggleUserStoryArc,
-            graph.refreshComicBookCollection,
-        )
-    }
-    val manualScan: ScanViewModel = viewModel(key = "manual-scan") {
-        ScanViewModel(
-            graph.queueComicBookScan,
-            graph.checkComicBookOwnership,
-            graph.nowMillis,
-            containerRepository = graph.containerRepository,
-            checkContainerRoomUseCase = graph.checkContainerRoom,
-        )
-    }
+    val storyArcsVm: UserStoryArcsViewModel = viewModel { graph.newUserStoryArcsViewModel() }
+    val manualScan: ScanViewModel = viewModel(key = "manual-scan") { graph.newScanViewModel() }
     var showManualEntry by remember { mutableStateOf(false) }
     var activeContainer by remember { mutableStateOf<Container?>(null) }
 
@@ -226,8 +200,12 @@ private fun SignedInApp(
     var priceCheck by remember { mutableStateOf<Pair<ComicBookCollectionEntry, Long>?>(null) }
     var linkingByHand by remember { mutableStateOf<Pair<ComicBookCollectionEntry, Long>?>(null) }
     val libraryHistory = remember { LibraryHistory() }
-    val coverSize by graph.coverSize.collectAsStateWithLifecycle()
-    val shelfZoom by graph.shelfZoom.collectAsStateWithLifecycle()
+    // The same instance as LongboxApp's: one per window.
+    val display: DisplaySettingsViewModel = viewModel { graph.newDisplaySettingsViewModel() }
+    val displaySettings by display.state.collectAsStateWithLifecycle()
+    val coverSize = CoverSize.entries.firstOrNull { it.name == displaySettings.coverSize } ?: CoverSize.MEDIUM
+    val shelfZoom = ShelfZoom.entries.firstOrNull { it.name == displaySettings.shelfZoom } ?: ShelfZoom.DEFAULT
+    val setCoverSize: (CoverSize) -> Unit = { display.setCoverSize(it.name) }
 
     // Opens a new library screen showing [view]; back returns to the screen it was opened from (FIX-74).
     val openLibrary: (LibraryView) -> Unit = { view ->
@@ -273,9 +251,9 @@ private fun SignedInApp(
                     openLibrary(LibraryView(container, ComicBookCollectionQueryFilter(containerIds = setOf(container.id))))
                 },
                 coverSize = coverSize,
-                onCoverSizeChange = graph::setCoverSize,
+                onCoverSizeChange = setCoverSize,
                 shelfZoom = shelfZoom,
-                onShelfZoomChange = graph::setShelfZoom,
+                onShelfZoomChange = { display.setShelfZoom(it.name) },
                 onBrowseAll = { openLibrary(LibraryView()) },
                 onOpenReleases = { nav.navigate(ReleasesRoute) },
                 onOpenPullList = { nav.navigate(PullListRoute) },
@@ -285,7 +263,7 @@ private fun SignedInApp(
                 themeMode = themeMode,
                 onThemeModeChange = onThemeModeChange,
                 onScanSearch = platform.scanner?.let { { nav.navigate(SearchScanRoute) } },
-                newPreferredSellersViewModel = { PreferredSellersViewModel(graph.preferredSellerRepository) },
+                newPreferredSellersViewModel = graph::newPreferredSellersViewModel,
             )
         }
         composable<LibraryRoute> {
@@ -298,7 +276,7 @@ private fun SignedInApp(
                 onScan = platform.scanner?.let { { nav.navigate(ScanRoute(check = false, containerId = activeContainer?.id?.value)) } },
                 onAddManually = { showManualEntry = true },
                 coverSize = coverSize,
-                onCoverSizeChange = graph::setCoverSize,
+                onCoverSizeChange = setCoverSize,
                 containers = containersState.containers,
                 nowMillis = graph.nowMillis,
                 storyArcs = storyArcsVm,
@@ -308,31 +286,19 @@ private fun SignedInApp(
             )
             priceCheck?.let { (entry, openedAt) ->
                 // Keyed by when it opened, so each Price Check starts fresh rather than showing an old answer.
-                val vm = viewModel(key = "price-check-${entry.id.value}-$openedAt") { PriceCheckViewModel(graph.priceCheckComicBook, entry) }
-                PriceCheckDialog(vm, graph.marketplaceLinks, onDismiss = { priceCheck = null })
+                val vm = viewModel(key = "price-check-${entry.id.value}-$openedAt") { graph.newPriceCheckViewModel(entry) }
+                PriceCheckDialog(vm, onDismiss = { priceCheck = null })
             }
             linkingByHand?.let { (entry, openedAt) ->
                 // Keyed by when it opened, so each link starts fresh (FIX-93).
-                val vm = viewModel(key = "link-${entry.id.value}-$openedAt") {
-                    LinkComicBookViewModel(entry, graph.catalogSearchRepository, graph.collectionLinkRepository)
-                }
+                val vm = viewModel(key = "link-${entry.id.value}-$openedAt") { graph.newLinkComicBookViewModel(entry) }
                 LinkComicBookDialog(vm, onDismiss = { linkingByHand = null })
             }
         }
         composable<ComicRoute> { entry ->
             val route = entry.toRoute<ComicRoute>()
             val id = ComicBookId(route.id)
-            val vm = viewModel(key = "comic-${id.value}") {
-                ComicBookDetailViewModel(
-                    id,
-                    graph.lookupComicBookInCatalog,
-                    graph.collectionRepository,
-                    graph.pullList,
-                    graph.lookupStoryArcInCatalog,
-                    graph.collectionLinkRepository,
-                    graph.saveComicBookAlias,
-                )
-            }
+            val vm = viewModel(key = "comic-${id.value}") { graph.newComicBookDetailViewModel(id) }
             ComicBookDetailScreen(
                 viewModel = vm,
                 onBack = navigator::back,
@@ -353,7 +319,7 @@ private fun SignedInApp(
         }
         composable<CreatorRoute> { entry ->
             val id = ComicBookCreatorId(entry.toRoute<CreatorRoute>().id)
-            val vm = viewModel(key = "creator-${id.value}") { CreatorViewModel(id, graph.lookupComicBookCreatorInCatalog) }
+            val vm = viewModel(key = "creator-${id.value}") { graph.newCreatorViewModel(id) }
             CreatorScreen(
                 viewModel = vm,
                 onBack = navigator::back,
@@ -365,7 +331,7 @@ private fun SignedInApp(
         composable<StoryArcRoute> { entry ->
             val route = entry.toRoute<StoryArcRoute>()
             val id = StoryArcId.of(route.id, route.source)
-            val vm = viewModel(key = "arc-${id.source}-${id.value}") { StoryArcViewModel(id, graph.lookupStoryArcInCatalog) }
+            val vm = viewModel(key = "arc-${id.source}-${id.value}") { graph.newStoryArcViewModel(id) }
             StoryArcScreen(
                 viewModel = vm,
                 onBack = navigator::back,
@@ -374,26 +340,18 @@ private fun SignedInApp(
             )
         }
         composable<ReleasesRoute> {
-            val vm = viewModel { ComicBookReleaseWeekViewModel(graph.streamWeeklyReleases, graph.collectionRepository, graph.clock) }
+            val vm = viewModel { graph.newComicBookReleaseWeekViewModel() }
             ReleasesScreen(
                 vm,
                 onBack = navigator::back,
                 onGoHome = navigator::goHome,
                 coverSize = coverSize,
-                onCoverSizeChange = graph::setCoverSize,
+                onCoverSizeChange = setCoverSize,
                 onOpenComic = { nav.navigate(ComicRoute(it.value, ComicDetailOrigin.NEW_RELEASES.name)) },
             )
         }
         composable<StoryArcsRoute> {
-            val builderVm = viewModel {
-                StoryArcBuilderViewModel(
-                    graph.catalogSearchRepository,
-                    graph.lookupStoryArcInCatalog,
-                    graph.saveUserStoryArc,
-                    graph.userStoryArcRepository,
-                    graph.collectionRepository,
-                )
-            }
+            val builderVm = viewModel { graph.newStoryArcBuilderViewModel() }
             StoryArcsScreen(
                 viewModel = storyArcsVm,
                 builderViewModel = builderVm,
@@ -403,7 +361,7 @@ private fun SignedInApp(
             )
         }
         composable<PullListRoute> {
-            val builderVm = viewModel { PullListBuilderViewModel(graph.catalogSearchRepository, graph.pullList, graph.collectionRepository) }
+            val builderVm = viewModel { graph.newPullListBuilderViewModel() }
             PullListScreen(
                 viewModel = pullListVm,
                 builderViewModel = builderVm,
@@ -411,8 +369,8 @@ private fun SignedInApp(
                 onGoHome = navigator::goHome,
                 onScan = platform.scanner?.let { { nav.navigate(PullListScanRoute) } },
                 onOpenComic = { nav.navigate(ComicRoute(it.value, ComicDetailOrigin.PULL_LIST.name)) },
-                marketplaceName = graph.marketplaceLinks.name,
-                findOnMarketplace = { comic -> graph.findOnMarketplace(comic) },
+                marketplaceName = pullListVm.marketplaceName,
+                findOnMarketplace = pullListVm.findOnMarketplace,
             )
         }
         composable<PullListScanRoute> {
@@ -420,7 +378,7 @@ private fun SignedInApp(
             PullListScanScreen(pullListVm, scanner, onClose = navigator::back)
         }
         composable<ApiMonitorRoute> {
-            val vm = viewModel { ApiMonitorViewModel(graph.apiUsageRepository) }
+            val vm = viewModel { graph.newApiMonitorViewModel() }
             ApiMonitorScreen(vm, onBack = navigator::back, onGoHome = navigator::goHome)
         }
         composable<HelpRoute> {
@@ -450,15 +408,7 @@ private fun SignedInApp(
             val route = entry.toRoute<ScanRoute>()
             val initialContainerId = route.containerId?.let { ContainerId(it) }
             val vm = viewModel(key = "scan-${route.check}-${route.containerId}") {
-                ScanViewModel(
-                    graph.queueComicBookScan,
-                    graph.checkComicBookOwnership,
-                    graph.nowMillis,
-                    if (route.check) ScanMode.CHECK else ScanMode.ADD,
-                    graph.containerRepository,
-                    initialContainerId,
-                    graph.checkContainerRoom,
-                )
+                graph.newScanViewModel(if (route.check) ScanMode.CHECK else ScanMode.ADD, initialContainerId)
             }
             ScanScreen(vm, scanner, onClose = navigator::back)
         }

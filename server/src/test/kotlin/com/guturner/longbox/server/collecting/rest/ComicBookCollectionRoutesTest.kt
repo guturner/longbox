@@ -58,6 +58,7 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ComicBookCollectionRoutesTest {
@@ -554,5 +555,38 @@ class ComicBookCollectionRoutesTest {
         // When / Then
         assertEquals(HttpStatusCode.NotFound, client.get("$API_V1/arcs/6?source=marvel").status)
         assertEquals(HttpStatusCode.NotFound, client.get("$API_V1/arcs/6?source=Not%20A%20Name").status)
+    }
+
+    @Test
+    fun testIdsThatArentIdsAreNotFound() = testApplication {
+        // Given: the routes parse ids, so the service never sees one that can't exist
+        api()
+        val client = signedIn()
+
+        // When
+        val responses = listOf(
+            client.delete("$API_V1/collection/not-a-uuid"),
+            client.put("$API_V1/collection/not-a-uuid/link") { jsonBody(LinkEntryRequest(42)) },
+            client.delete("$API_V1/collection/nope/link"),
+            client.put("$API_V1/collection/comics/not-a-number/alias") { jsonBody(ComicBookAliasDto("Detective")) },
+        )
+
+        // Then
+        responses.forEach { assertEquals(HttpStatusCode.NotFound, it.status, it.call.request.url.encodedPath) }
+        assertTrue(events.recorded.isEmpty())
+    }
+
+    @Test
+    fun testAScanForAContainerIdThatIsntOneIsStillAdded() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When
+        val response = client.post("$API_V1/collection/scans") { jsonBody(ScanRequest("759606095582", "00111", targetContainerId = "not-a-uuid")) }
+
+        // Then: best effort, the scan lands unsorted rather than being lost
+        assertEquals(HttpStatusCode.Accepted, response.status)
+        assertNull(response.body<ComicBookCollectionEntryDto>().containerId)
     }
 }

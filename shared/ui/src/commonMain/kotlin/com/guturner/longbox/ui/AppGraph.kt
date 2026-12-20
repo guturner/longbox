@@ -9,21 +9,23 @@ import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCata
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCollectionLinkRepository
 import com.guturner.longbox.data.collecting.repositories.OfflineFirstComicBookCollectionRepository
 import com.guturner.longbox.data.common.clients.LongboxApiClient
-import com.guturner.longbox.data.common.constants.LocalStoreKeys
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.KeyValueStore
-import com.guturner.longbox.data.marketplace.EbayMarketplaceLinks
-import com.guturner.longbox.data.marketplace.LongboxApiMarketplaceRepository
-import com.guturner.longbox.data.marketplace.LongboxApiPreferredSellerRepository
+import com.guturner.longbox.data.marketplace.repositories.EbayMarketplaceLinks
+import com.guturner.longbox.data.marketplace.repositories.LongboxApiMarketplaceRepository
+import com.guturner.longbox.data.marketplace.repositories.LongboxApiPreferredSellerRepository
 import com.guturner.longbox.data.monitoring.repositories.LongboxApiUsageRepository
 import com.guturner.longbox.data.pulling.repositories.OfflineFirstPullListRepository
 import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
+import com.guturner.longbox.data.settings.repositories.KeyValueStoreDisplaySettingsRepository
 import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
 import com.guturner.longbox.data.tagging.repositories.OfflineFirstUserStoryArcRepository
 import com.guturner.longbox.domain.collecting.entities.Clock
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
+import com.guturner.longbox.domain.collecting.usecases.LinkComicBookUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
@@ -33,35 +35,74 @@ import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollec
 import com.guturner.longbox.domain.collecting.usecases.RemoveFailedLookupsUseCase
 import com.guturner.longbox.domain.collecting.usecases.SaveComicBookAliasUseCase
 import com.guturner.longbox.domain.collecting.usecases.ToggleUserStoryArcUseCase
+import com.guturner.longbox.domain.collecting.usecases.UnlinkComicBookUseCase
+import com.guturner.longbox.domain.common.ComicBookCreatorId
+import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
 import com.guturner.longbox.domain.marketplace.repositories.PreferredSellerRepository
 import com.guturner.longbox.domain.marketplace.usecases.FindOnMarketplaceUseCase
 import com.guturner.longbox.domain.marketplace.usecases.PriceCheckComicBookUseCase
+import com.guturner.longbox.domain.marketplace.usecases.SavePreferredSellersUseCase
+import com.guturner.longbox.domain.monitoring.repositories.ApiUsageRepository
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
+import com.guturner.longbox.domain.pulling.usecases.AddToPullListUseCase
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
+import com.guturner.longbox.domain.pulling.usecases.MarkPullListComicUseCase
+import com.guturner.longbox.domain.pulling.usecases.RemoveFromPullListUseCase
 import com.guturner.longbox.domain.pulling.usecases.StreamWeeklyReleasesUseCase
 import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseCase
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.session.repositories.SessionRepository
 import com.guturner.longbox.domain.session.repositories.SyncRepository
+import com.guturner.longbox.domain.session.usecases.RestoreSessionUseCase
+import com.guturner.longbox.domain.session.usecases.SignInWithGoogleUseCase
+import com.guturner.longbox.domain.session.usecases.SignOutUseCase
+import com.guturner.longbox.domain.settings.usecases.ChangeDisplaySettingsUseCase
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.sorting.usecases.ArrangeShelvesUseCase
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
+import com.guturner.longbox.domain.sorting.usecases.CreateContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.DeleteContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.LabelContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.MoveComicBookDividerUseCase
+import com.guturner.longbox.domain.sorting.usecases.MoveComicBookToContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.RemoveComicBookDividerUseCase
+import com.guturner.longbox.domain.sorting.usecases.RenameContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.SaveComicBookDividerUseCase
+import com.guturner.longbox.domain.sorting.usecases.SortContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.SortLibraryUseCase
+import com.guturner.longbox.domain.sorting.usecases.TakeComicBookOutOfContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
+import com.guturner.longbox.domain.tagging.usecases.DeleteUserStoryArcUseCase
 import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
-import com.guturner.longbox.ui.components.CoverSize
-import com.guturner.longbox.ui.sorting.ShelfZoom
+import com.guturner.longbox.domain.tagging.usecases.SortUserStoryArcsUseCase
+import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
+import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
+import com.guturner.longbox.presentation.collecting.views.LinkComicBookViewModel
+import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
+import com.guturner.longbox.presentation.marketplace.views.PreferredSellersViewModel
+import com.guturner.longbox.presentation.marketplace.views.PriceCheckViewModel
+import com.guturner.longbox.presentation.monitoring.views.ApiMonitorViewModel
+import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewModel
+import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
+import com.guturner.longbox.presentation.pulling.views.PullListViewModel
+import com.guturner.longbox.presentation.scanning.constants.ScanMode
+import com.guturner.longbox.presentation.scanning.views.ScanViewModel
+import com.guturner.longbox.presentation.session.views.SessionViewModel
+import com.guturner.longbox.presentation.settings.views.DisplaySettingsViewModel
+import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
+import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
+import com.guturner.longbox.presentation.tagging.views.StoryArcBuilderViewModel
+import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 /**
  * Client composition root (manual constructor injection). Each app module builds one of these
@@ -86,100 +127,195 @@ class AppGraph(
             .build()
     }
 
-    private val coverSizeState = MutableStateFlow(CoverSize.MEDIUM)
-    internal val coverSize: StateFlow<CoverSize> = coverSizeState.asStateFlow()
-
-    private val themeModeState = MutableStateFlow(ThemeMode.SYSTEM)
-    internal val themeMode: StateFlow<ThemeMode> = themeModeState.asStateFlow()
-
-    private val shelfZoomState = MutableStateFlow(ShelfZoom.DEFAULT)
-    internal val shelfZoom: StateFlow<ShelfZoom> = shelfZoomState.asStateFlow()
-
     init {
         AppLogger.nowMillis = nowMillis
-        appScope.launch {
-            localStore.read(LocalStoreKeys.COVER_SIZE)
-                ?.let { name -> CoverSize.entries.find { it.name == name } }
-                ?.let { coverSizeState.value = it }
-            localStore.read(LocalStoreKeys.THEME_MODE)
-                ?.let { name -> ThemeMode.entries.find { it.name == name } }
-                ?.let { themeModeState.value = it }
-            localStore.read(LocalStoreKeys.SHELF_ZOOM)
-                ?.let { name -> ShelfZoom.entries.find { it.name == name } }
-                ?.let { shelfZoomState.value = it }
-        }
     }
 
-    internal fun setCoverSize(size: CoverSize) {
-        coverSizeState.value = size
-        appScope.launch { localStore.write(LocalStoreKeys.COVER_SIZE, size.name) }
-    }
-
-    internal fun setShelfZoom(zoom: ShelfZoom) {
-        shelfZoomState.value = zoom
-        appScope.launch { localStore.write(LocalStoreKeys.SHELF_ZOOM, zoom.name) }
-    }
-
-    internal fun setThemeMode(mode: ThemeMode) {
-        themeModeState.value = mode
-        appScope.launch { localStore.write(LocalStoreKeys.THEME_MODE, mode.name) }
-    }
+    /** Cover size, light or dark, and shelf zoom: this device's own, by design (see DisplaySettings). */
+    private val displaySettingsRepository = KeyValueStoreDisplaySettingsRepository(localStore, appScope)
 
     private val offlineFirst = OfflineFirstComicBookCollectionRepository(api, localStore, appScope, nowMillis)
-    val collectionRepository: ComicBookCollectionRepository = offlineFirst
+    private val collectionRepository: ComicBookCollectionRepository = offlineFirst
     val syncRepository: SyncRepository = offlineFirst
-    val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis)
+    private val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis)
     private val comicBookCatalogRepository = LongboxApiComicBookCatalogRepository(api, offlineFirst)
-    val catalogSearchRepository: ComicBookCatalogSearchRepository = LongboxApiComicBookCatalogSearchRepository(api)
+    private val catalogSearchRepository: ComicBookCatalogSearchRepository = LongboxApiComicBookCatalogSearchRepository(api)
 
     /** Scans Metron couldn't match, linked to their comic by hand (FIX-93). */
-    val collectionLinkRepository: ComicBookCollectionLinkRepository = LongboxApiComicBookCollectionLinkRepository(api, offlineFirst)
+    private val collectionLinkRepository: ComicBookCollectionLinkRepository = LongboxApiComicBookCollectionLinkRepository(api, offlineFirst)
 
     /** The server's outside API usage, for the API Monitor (FEAT-40). */
-    val apiUsageRepository = LongboxApiUsageRepository(api)
+    private val apiUsageRepository: ApiUsageRepository = LongboxApiUsageRepository(api)
 
     /** The user's own titles and issue numbers for their comics, to sort and search by (FEAT-48). */
-    val saveComicBookAlias = SaveComicBookAliasUseCase(LongboxApiComicBookAliasRepository(api, offlineFirst))
-    val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport)
+    private val saveComicBookAlias = SaveComicBookAliasUseCase(LongboxApiComicBookAliasRepository(api, offlineFirst))
+    private val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport)
 
-    val viewComicBookCollection = ViewComicBookCollectionUseCase(collectionRepository)
-    val removeComicBookFromCollection = RemoveComicBookFromCollectionUseCase(collectionRepository)
+    private val viewComicBookCollection = ViewComicBookCollectionUseCase(collectionRepository)
+    private val removeComicBookFromCollection = RemoveComicBookFromCollectionUseCase(collectionRepository)
 
     /** The Android status bar's pending scan count and its Remove All (FEAT-39). */
     val observePendingScans = ObservePendingScansUseCase(collectionRepository)
     val removeFailedLookups = RemoveFailedLookupsUseCase(collectionRepository)
-    val queueComicBookScan = QueueComicBookScanUseCase(offlineFirst)
-    val checkComicBookOwnership = CheckComicBookOwnershipUseCase(collectionRepository)
-    val checkContainerRoom = CheckContainerRoomUseCase(collectionRepository, containerRepository)
+    private val queueComicBookScan = QueueComicBookScanUseCase(offlineFirst)
+    private val checkComicBookOwnership = CheckComicBookOwnershipUseCase(collectionRepository)
+    private val checkContainerRoom = CheckContainerRoomUseCase(collectionRepository, containerRepository)
 
     /** Adds and changes the dividers in a box (FEAT-47). */
-    val saveComicBookDivider = SaveComicBookDividerUseCase(containerRepository, checkContainerRoom)
-    val lookupComicBookInCatalog = LookupComicBookInCatalogUseCase(comicBookCatalogRepository)
-    val lookupComicBookCreatorInCatalog = LookupComicBookCreatorInCatalogUseCase(comicBookCatalogRepository)
-    val lookupStoryArcInCatalog = LookupStoryArcInCatalogUseCase(comicBookCatalogRepository)
-    val lookupWeeklyPullList = LookupWeeklyPullListUseCase(comicBookCatalogRepository, clock)
-    val streamWeeklyReleases = StreamWeeklyReleasesUseCase(comicBookCatalogRepository)
-    val pullList: PullListRepository = OfflineFirstPullListRepository(api, localStore, appScope)
+    private val saveComicBookDivider = SaveComicBookDividerUseCase(containerRepository, checkContainerRoom)
+    private val lookupComicBookInCatalog = LookupComicBookInCatalogUseCase(comicBookCatalogRepository)
+    private val lookupComicBookCreatorInCatalog = LookupComicBookCreatorInCatalogUseCase(comicBookCatalogRepository)
+    private val lookupStoryArcInCatalog = LookupStoryArcInCatalogUseCase(comicBookCatalogRepository)
+    private val lookupWeeklyPullList = LookupWeeklyPullListUseCase(comicBookCatalogRepository, clock)
+    private val streamWeeklyReleases = StreamWeeklyReleasesUseCase(comicBookCatalogRepository)
+    private val pullList: PullListRepository = OfflineFirstPullListRepository(api, localStore, appScope)
 
     /** Where "Find on eBay" and the sold-listings link go (FEAT-42). Plain links: no eBay keys needed. */
-    val marketplaceLinks: ComicBookMarketplaceLinkRepository = EbayMarketplaceLinks()
+    private val marketplaceLinks: ComicBookMarketplaceLinkRepository = EbayMarketplaceLinks()
 
     /** Price Check's live listings come through the server, which holds the eBay keys (FEAT-42). */
     private val marketplaceRepository = LongboxApiMarketplaceRepository(api)
-    val priceCheckComicBook = PriceCheckComicBookUseCase(marketplaceRepository)
+    private val priceCheckComicBook = PriceCheckComicBookUseCase(marketplaceRepository)
 
     /** Find on eBay on the pull list: tries the account's preferred sellers first, in order (FEAT-42). */
-    val findOnMarketplace = FindOnMarketplaceUseCase(marketplaceRepository, marketplaceLinks)
+    private val findOnMarketplace = FindOnMarketplaceUseCase(marketplaceRepository, marketplaceLinks)
 
     /** Settings → Marketplace: preferred eBay sellers for Find on eBay, kept on the server for every device (FEAT-42). */
-    val preferredSellerRepository: PreferredSellerRepository = LongboxApiPreferredSellerRepository(api)
-    val userStoryArcRepository: UserStoryArcRepository = OfflineFirstUserStoryArcRepository(api, localStore, appScope)
-    val saveUserStoryArc = SaveUserStoryArcUseCase(userStoryArcRepository)
-    val toggleUserStoryArc = ToggleUserStoryArcUseCase(userStoryArcRepository, collectionRepository)
+    private val preferredSellerRepository: PreferredSellerRepository = LongboxApiPreferredSellerRepository(api)
+    private val userStoryArcRepository: UserStoryArcRepository = OfflineFirstUserStoryArcRepository(api, localStore, appScope)
+    private val saveUserStoryArc = SaveUserStoryArcUseCase(userStoryArcRepository)
+    private val toggleUserStoryArc = ToggleUserStoryArcUseCase(userStoryArcRepository, collectionRepository)
 
     /** Also fetches the arcs list again, which the server tops up with the comics' catalog arcs (FEAT-46). */
-    val refreshComicBookCollection = RefreshComicBookCollectionUseCase(collectionRepository, userStoryArcRepository)
+    private val refreshComicBookCollection = RefreshComicBookCollectionUseCase(collectionRepository, userStoryArcRepository)
 
     /** The user's arc aliases, for sorting and searching comics by them (FEAT-46). */
-    val arcAliases: Flow<StoryArcAliases> = userStoryArcRepository.observeArcs().map { StoryArcAliases.of(it) }
+    private val arcAliases: Flow<StoryArcAliases> = userStoryArcRepository.observeArcs().map { StoryArcAliases.of(it) }
+
+    // Changes go through use cases; the ViewModels read the repositories, never write to them.
+    private val createContainer = CreateContainerUseCase(containerRepository)
+    private val moveComicBookToContainer = MoveComicBookToContainerUseCase(containerRepository)
+    private val addToPullList = AddToPullListUseCase(pullList)
+    private val removeFromPullList = RemoveFromPullListUseCase(pullList)
+
+    // The ViewModels, built here so the screens never see a repository or a use case.
+
+    internal fun newApiMonitorViewModel() = ApiMonitorViewModel(apiUsageRepository)
+
+    internal fun newDisplaySettingsViewModel() = DisplaySettingsViewModel(
+        displaySettingsRepository,
+        ChangeDisplaySettingsUseCase(displaySettingsRepository),
+    )
+
+    internal fun newSessionViewModel() = SessionViewModel(
+        sessionRepository,
+        RestoreSessionUseCase(sessionRepository),
+        SignInWithGoogleUseCase(sessionRepository),
+        SignOutUseCase(sessionRepository),
+    )
+
+    internal fun newComicBookCollectionViewModel() = ComicBookCollectionViewModel(
+        viewComicBookCollection,
+        refreshComicBookCollection,
+        removeComicBookFromCollection,
+        syncRepository,
+        containerRepository,
+        checkContainerRoom,
+        arcAliases,
+        saveComicBookDivider,
+        moveComicBookToContainerUseCase = moveComicBookToContainer,
+        createContainerUseCase = createContainer,
+        takeComicBookOutOfContainerUseCase = TakeComicBookOutOfContainerUseCase(containerRepository),
+        sortLibraryUseCase = SortLibraryUseCase(containerRepository),
+        sortContainerUseCase = SortContainerUseCase(containerRepository),
+        moveComicBookDividerUseCase = MoveComicBookDividerUseCase(containerRepository),
+        removeComicBookDividerUseCase = RemoveComicBookDividerUseCase(containerRepository),
+    )
+
+    internal fun newContainerViewModel() = ContainerViewModel(
+        containerRepository,
+        collectionRepository.observeComicBookCollectionEntries(),
+        arcAliases,
+        createContainerUseCase = createContainer,
+        renameContainerUseCase = RenameContainerUseCase(containerRepository),
+        deleteContainerUseCase = DeleteContainerUseCase(containerRepository),
+        labelContainerUseCase = LabelContainerUseCase(containerRepository),
+        arrangeShelvesUseCase = ArrangeShelvesUseCase(containerRepository),
+    )
+
+    internal fun newPullListViewModel() = PullListViewModel(
+        pullList,
+        lookupWeeklyPullList,
+        clock,
+        lookupComicBookInCatalog,
+        addToPullListUseCase = addToPullList,
+        removeFromPullListUseCase = removeFromPullList,
+        markPullListComicUseCase = MarkPullListComicUseCase(pullList),
+        findOnMarketplaceUseCase = findOnMarketplace,
+        marketplaceName = marketplaceLinks.name,
+    )
+
+    internal fun newPullListBuilderViewModel() = PullListBuilderViewModel(
+        catalogSearchRepository,
+        pullList,
+        collectionRepository,
+        addToPullListUseCase = addToPullList,
+        removeFromPullListUseCase = removeFromPullList,
+    )
+
+    internal fun newUserStoryArcsViewModel() = UserStoryArcsViewModel(
+        userStoryArcRepository,
+        collectionRepository,
+        toggleUserStoryArc,
+        refreshComicBookCollection,
+        deleteUserStoryArcUseCase = DeleteUserStoryArcUseCase(userStoryArcRepository),
+        sortUserStoryArcsUseCase = SortUserStoryArcsUseCase(userStoryArcRepository),
+    )
+
+    internal fun newStoryArcBuilderViewModel() = StoryArcBuilderViewModel(
+        catalogSearchRepository,
+        lookupStoryArcInCatalog,
+        saveUserStoryArc,
+        userStoryArcRepository,
+        collectionRepository,
+    )
+
+    internal fun newScanViewModel(
+        mode: ScanMode = ScanMode.ADD,
+        initialContainerId: ContainerId? = null,
+    ) = ScanViewModel(
+        queueComicBookScan,
+        checkComicBookOwnership,
+        nowMillis,
+        mode,
+        containerRepository,
+        initialContainerId,
+        checkContainerRoom,
+        moveComicBookToContainerUseCase = moveComicBookToContainer,
+    )
+
+    internal fun newComicBookDetailViewModel(id: ComicBookId) = ComicBookDetailViewModel(
+        id,
+        lookupComicBookInCatalog,
+        collectionRepository,
+        pullList,
+        lookupStoryArcInCatalog,
+        UnlinkComicBookUseCase(collectionLinkRepository),
+        saveComicBookAlias,
+        addToPullListUseCase = addToPullList,
+        removeFromPullListUseCase = removeFromPullList,
+    )
+
+    internal fun newLinkComicBookViewModel(entry: ComicBookCollectionEntry) =
+        LinkComicBookViewModel(entry, catalogSearchRepository, LinkComicBookUseCase(collectionLinkRepository))
+
+    internal fun newPriceCheckViewModel(entry: ComicBookCollectionEntry) = PriceCheckViewModel(priceCheckComicBook, entry, marketplaceLinks)
+
+    internal fun newPreferredSellersViewModel() = PreferredSellersViewModel(preferredSellerRepository, SavePreferredSellersUseCase(preferredSellerRepository))
+
+    internal fun newCreatorViewModel(id: ComicBookCreatorId) = CreatorViewModel(id, lookupComicBookCreatorInCatalog)
+
+    internal fun newStoryArcViewModel(id: StoryArcId) = StoryArcViewModel(id, lookupStoryArcInCatalog)
+
+    internal fun newComicBookReleaseWeekViewModel() = ComicBookReleaseWeekViewModel(streamWeeklyReleases, collectionRepository, clock)
 }

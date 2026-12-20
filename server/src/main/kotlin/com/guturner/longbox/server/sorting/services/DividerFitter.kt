@@ -1,7 +1,7 @@
 package com.guturner.longbox.server.sorting.services
 
 import com.guturner.longbox.server.collecting.services.ContainerContentsListener
-import com.guturner.longbox.server.sorting.persistence.ContainerStore
+import com.guturner.longbox.server.sorting.ports.ContainerStore
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 import java.util.UUID

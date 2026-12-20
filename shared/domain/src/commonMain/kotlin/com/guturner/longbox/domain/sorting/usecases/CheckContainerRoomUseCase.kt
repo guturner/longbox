@@ -38,7 +38,7 @@ class CheckContainerRoomUseCase(
         val alreadyIn = entries.filter { it.containerId == containerId }.map { it.id }.toSet()
         val occupied = maxOf(alreadyIn.size, container.entryCount)
         val incoming = movingEntryIds.toSet().count { it !in alreadyIn } + newComics
-        if (incoming == 0 || occupied + incoming <= capacity) return ContainerRoom.Fits
+        if (incoming == 0 || container.hasRoomFor(incoming, occupied)) return ContainerRoom.Fits
 
         return ContainerRoom.Full(
             container = container.copy(entryCount = occupied),

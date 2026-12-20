@@ -7,8 +7,8 @@ import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
-import com.guturner.longbox.server.collecting.persistence.ComicBookCollectionStore
-import com.guturner.longbox.server.collecting.persistence.QueuedScan
+import com.guturner.longbox.server.collecting.ports.ComicBookCollectionStore
+import com.guturner.longbox.server.collecting.ports.QueuedScan
 import com.guturner.longbox.server.collecting.services.ContainerContentsListener
 import com.guturner.longbox.server.collecting.services.ScanWorker
 import kotlinx.coroutines.CoroutineScope

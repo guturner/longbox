@@ -524,4 +524,48 @@ class ContainerRoutesTest {
         // Then
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
+
+    @Test
+    fun testContainerAndEntryIdsThatArentIdsAreNotFound() = testApplication {
+        // Given: the routes parse ids, so the service never sees one that can't exist
+        api()
+        val (client, userId) = signedIn()
+        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
+
+        // When
+        val responses = listOf(
+            client.patch("$API_V1/containers/not-a-uuid") { jsonBody(RenameContainerRequest("New Name")) },
+            client.patch("$API_V1/containers/not-a-uuid/label") { jsonBody(UpdateContainerLabelRequest(logo = null)) },
+            client.delete("$API_V1/containers/not-a-uuid"),
+            client.put("$API_V1/containers/not-a-uuid/entry-sort") { jsonBody(UpdateContainerEntrySortRequest(emptyList())) },
+            client.post("$API_V1/containers/not-a-uuid/entries") { jsonBody(MoveComicBookCollectionEntryToContainerRequest(UUID.randomUUID().toString())) },
+            client.post("$API_V1/containers/${box.id.value}/entries") { jsonBody(MoveComicBookCollectionEntryToContainerRequest("not-a-uuid")) },
+            client.delete("$API_V1/containers/${box.id.value}/entries/not-a-uuid"),
+            client.post("$API_V1/containers/not-a-uuid/dividers") { jsonBody(SaveComicBookDividerRequest("", "BLACK", 0)) },
+            client.put("$API_V1/containers/${box.id.value}/dividers/nor-this") { jsonBody(SaveComicBookDividerRequest("", "BLACK", 0)) },
+            client.put("$API_V1/containers/not-a-uuid/dividers/${UUID.randomUUID()}/position") { jsonBody(MoveComicBookDividerRequest(0)) },
+            client.delete("$API_V1/containers/not-a-uuid/dividers/nor-this"),
+        )
+
+        // Then
+        responses.forEach { assertEquals(HttpStatusCode.NotFound, it.status, it.call.request.url.encodedPath) }
+        assertTrue(store.moves.isEmpty())
+        assertTrue(store.containers.getValue(UUID.fromString(box.id.value)).dividers.isEmpty())
+    }
+
+    @Test
+    fun testADividerInAColourTheAppDoesntKnowIsABadRequest() = testApplication {
+        // Given
+        api()
+        val (client, userId) = signedIn()
+        val box = store.givenContainer(userId, "Box", ContainerKind.SHORT_BOX)
+
+        // When
+        val response = client.post("$API_V1/containers/${box.id.value}/dividers") { jsonBody(SaveComicBookDividerRequest("", "TEAL", 0)) }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("That isn't one of the divider colours.", response.body<ApplicationErrorDto>().message)
+        assertTrue(store.containers.getValue(UUID.fromString(box.id.value)).dividers.isEmpty())
+    }
 }

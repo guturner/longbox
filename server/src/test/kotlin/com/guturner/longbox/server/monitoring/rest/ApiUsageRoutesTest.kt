@@ -9,8 +9,8 @@ import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.common.MonitoredProvider
 import com.guturner.longbox.server.jsonClient
 import com.guturner.longbox.server.longboxApi
-import com.guturner.longbox.server.monitoring.persistence.ApiUsageRow
-import com.guturner.longbox.server.monitoring.persistence.ApiUsageStore
+import com.guturner.longbox.server.monitoring.ports.ApiUsageRow
+import com.guturner.longbox.server.monitoring.ports.ApiUsageStore
 import com.guturner.longbox.server.monitoring.services.ApiUsageService
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body

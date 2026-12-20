@@ -14,8 +14,8 @@ import com.guturner.longbox.domain.monitoring.entities.ApiWindowSeries
 import com.guturner.longbox.server.common.ApiUsageRecorder
 import com.guturner.longbox.server.common.MonitoredProvider
 import com.guturner.longbox.server.common.ReportedUsage
-import com.guturner.longbox.server.monitoring.persistence.ApiUsageRow
-import com.guturner.longbox.server.monitoring.persistence.ApiUsageStore
+import com.guturner.longbox.server.monitoring.ports.ApiUsageRow
+import com.guturner.longbox.server.monitoring.ports.ApiUsageStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

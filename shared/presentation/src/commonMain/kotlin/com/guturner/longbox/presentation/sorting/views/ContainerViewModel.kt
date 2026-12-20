@@ -7,11 +7,16 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.CollectionSearch
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.sorting.usecases.ArrangeShelvesUseCase
+import com.guturner.longbox.domain.sorting.usecases.CreateContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.DeleteContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.LabelContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.RenameContainerUseCase
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
-import com.guturner.longbox.presentation.sorting.search.CollectionSearch
 import com.guturner.longbox.presentation.sorting.states.ContainerState
 import com.guturner.longbox.presentation.sorting.states.SearchState
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +34,12 @@ class ContainerViewModel(
     observeComicBookCollectionEntries: Flow<List<ComicBookCollectionEntry>>,
     /** The user's arc aliases, which the search matches too (FEAT-46). */
     arcAliases: Flow<StoryArcAliases> = flowOf(StoryArcAliases.NONE),
+    /** Changes to the shelves go through use cases; [containersRepository] is only read. */
+    private val createContainerUseCase: CreateContainerUseCase = CreateContainerUseCase(containersRepository),
+    private val renameContainerUseCase: RenameContainerUseCase = RenameContainerUseCase(containersRepository),
+    private val deleteContainerUseCase: DeleteContainerUseCase = DeleteContainerUseCase(containersRepository),
+    private val labelContainerUseCase: LabelContainerUseCase = LabelContainerUseCase(containersRepository),
+    private val arrangeShelvesUseCase: ArrangeShelvesUseCase = ArrangeShelvesUseCase(containersRepository),
 ) : ViewModel() {
 
     private val transient = MutableStateFlow(Transient(isLoading = true))
@@ -90,7 +101,7 @@ class ContainerViewModel(
     ) {
         viewModelScope.launch {
             transient.update { it.copy(isLoading = true) }
-            val result = containersRepository.createContainer(name, kind)
+            val result = createContainerUseCase(name, kind)
             transient.update { it.copy(isLoading = false, message = (result as? Result.Failure)?.error?.toUiMessage()) }
         }
     }
@@ -100,14 +111,14 @@ class ContainerViewModel(
         newName: String,
     ) {
         viewModelScope.launch {
-            val result = containersRepository.renameContainer(id, newName)
+            val result = renameContainerUseCase(id, newName)
             if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
         }
     }
 
     fun deleteContainer(id: ContainerId) {
         viewModelScope.launch {
-            val result = containersRepository.deleteContainer(id)
+            val result = deleteContainerUseCase(id)
             if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
         }
     }
@@ -124,7 +135,7 @@ class ContainerViewModel(
         val displaced = mutable[targetSlot]
         mutable[targetSlot] = id
         if (sourceSlot < mutable.size) mutable[sourceSlot] = displaced
-        viewModelScope.launch { containersRepository.updateContainerSlotMap(mutable.map { it?.value }) }
+        viewModelScope.launch { arrangeShelvesUseCase(mutable.map { it?.value }) }
     }
 
     fun updateLabel(
@@ -132,7 +143,7 @@ class ContainerViewModel(
         label: ContainerLabel?,
     ) {
         viewModelScope.launch {
-            val result = containersRepository.updateContainerLabel(id, label)
+            val result = labelContainerUseCase(id, label)
             if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
         }
     }

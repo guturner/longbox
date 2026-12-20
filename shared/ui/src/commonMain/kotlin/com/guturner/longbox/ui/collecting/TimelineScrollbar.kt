@@ -38,7 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.guturner.longbox.presentation.sorting.timeline.CollectionTimeline
+import com.guturner.longbox.presentation.sorting.states.CollectionTimeline
 import com.guturner.longbox.ui.LongboxRainbow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

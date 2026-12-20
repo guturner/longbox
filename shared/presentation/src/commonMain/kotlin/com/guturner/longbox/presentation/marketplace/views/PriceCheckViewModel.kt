@@ -6,6 +6,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.marketplace.entities.ComicBookGrade
 import com.guturner.longbox.domain.marketplace.entities.PriceCheck
 import com.guturner.longbox.domain.marketplace.entities.SlabPreference
+import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
 import com.guturner.longbox.domain.marketplace.usecases.PriceCheckComicBookUseCase
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toLoadable
@@ -25,7 +26,15 @@ import kotlinx.coroutines.launch
 class PriceCheckViewModel(
     private val priceCheckComicBookUseCase: PriceCheckComicBookUseCase,
     entry: ComicBookCollectionEntry,
+    /** Where the links go (FEAT-42); the view shows its name and opens its sold listings. */
+    private val marketplaceLinks: ComicBookMarketplaceLinkRepository,
 ) : ViewModel() {
+
+    /** The marketplace's name, for the buttons ("Check eBay"). */
+    val marketplaceName: String get() = marketplaceLinks.name
+
+    /** What copies like the one being checked sold for, on the marketplace's own site. */
+    fun soldListingsLink(): String = marketplaceLinks.soldListingsLink(mutableState.value.priceCheck.search)
 
     private val start: PriceCheck = requireNotNull(priceCheckComicBookUseCase.startingPoint(entry)) {
         "Only copies the catalog has identified can be price checked"

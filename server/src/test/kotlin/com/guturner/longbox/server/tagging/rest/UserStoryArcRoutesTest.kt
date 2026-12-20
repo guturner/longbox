@@ -248,4 +248,41 @@ class UserStoryArcRoutesTest {
         // Then: an error, not the list without the user's order
         assertEquals(HttpStatusCode.BadGateway, response.status)
     }
+
+    @Test
+    fun testArcAndComicIdsThatArentIdsAreRefused() = testApplication {
+        // Given: the routes parse ids, so the service never sees one that can't exist
+        api()
+        val client = signedIn()
+        val arc = client.create()
+
+        // When
+        val notFound = listOf(
+            client.put("$API_V1/story-arcs/not-a-uuid") { jsonBody(knightfall) },
+            client.delete("$API_V1/story-arcs/not-a-uuid"),
+            client.post("$API_V1/story-arcs/nope/entries") { jsonBody(AttachUserStoryArcRequest(listOf(UUID.randomUUID().toString()))) },
+            client.delete("$API_V1/story-arcs/nope/entries/${UUID.randomUUID()}"),
+            client.delete("$API_V1/story-arcs/${arc.id}/entries/nope"),
+        )
+        val unsynced = client.post("$API_V1/story-arcs/${arc.id}/entries") { jsonBody(AttachUserStoryArcRequest(listOf("local-123"))) }
+
+        // Then: a comic that hasn't synced has only a device id, so it can't be attached yet
+        notFound.forEach { assertEquals(HttpStatusCode.NotFound, it.status, it.call.request.url.encodedPath) }
+        assertEquals(HttpStatusCode.BadRequest, unsynced.status)
+        assertEquals("One of those comics hasn't synced yet.", unsynced.body<ApplicationErrorDto>().message)
+    }
+
+    @Test
+    fun testAnArcInAColourTheAppDoesntKnowIsABadRequest() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When
+        val response = client.post("$API_V1/story-arcs") { jsonBody(knightfall.copy(color = "TEAL")) }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("That isn't one of the arc colours.", response.body<ApplicationErrorDto>().message)
+    }
 }

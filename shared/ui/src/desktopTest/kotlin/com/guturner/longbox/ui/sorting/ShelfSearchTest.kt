@@ -14,8 +14,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import com.guturner.longbox.domain.common.ContainerId
-import com.guturner.longbox.presentation.sorting.search.SearchResult
-import com.guturner.longbox.presentation.sorting.search.SearchSuggestion
+import com.guturner.longbox.domain.sorting.entities.SearchResult
+import com.guturner.longbox.domain.sorting.entities.SearchSuggestion
 import com.guturner.longbox.presentation.sorting.states.SearchState
 import kotlin.test.Test
 import kotlin.test.assertEquals

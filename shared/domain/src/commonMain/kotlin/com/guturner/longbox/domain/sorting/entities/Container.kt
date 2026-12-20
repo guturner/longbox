@@ -22,7 +22,20 @@ data class Container(
     val dividers: List<ComicBookDivider> = emptyList(),
 ) {
     /** How many comics it holds when full: each divider takes the room of one (FEAT-47). Null for no limit. */
-    val capacity: Int? get() = kind.capacity?.let { (it - dividers.size).coerceAtLeast(0) }
+    val capacity: Int? get() = kind.capacityWith(dividers.size)
+
+    /** Whether [incoming] more comics fit beside [occupied] (by default, the ones it holds); see [ContainerKind.hasRoomFor]. */
+    fun hasRoomFor(
+        incoming: Int,
+        occupied: Int = entryCount,
+    ): Boolean = kind.hasRoomFor(incoming, occupied, dividers.size)
+
+    companion object {
+        const val MAX_NAME_LENGTH = 100
+
+        /** Why [name] can't be a container's name, as a message for the user; null if it can. Blank names it from its titles (FEAT-37). */
+        fun nameProblem(name: String): String? = "Names can be up to $MAX_NAME_LENGTH characters.".takeIf { name.trim().length > MAX_NAME_LENGTH }
+    }
 
     /** How close to full it is, for the fill label's colour; a box its dividers leave no room in is full. */
     val fillLevel: ContainerFillLevel

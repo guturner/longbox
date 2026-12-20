@@ -6,7 +6,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
-import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
+import com.guturner.longbox.domain.collecting.usecases.LinkComicBookUseCase
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 class LinkComicBookViewModel(
     private val entry: ComicBookCollectionEntry,
     private val catalogSearchRepository: ComicBookCatalogSearchRepository,
-    private val linkRepository: ComicBookCollectionLinkRepository,
+    private val linkComicBookUseCase: LinkComicBookUseCase,
     private val searchDebounceMillis: Long = SEARCH_DEBOUNCE_MILLIS,
 ) : ViewModel() {
 
@@ -102,7 +102,7 @@ class LinkComicBookViewModel(
         if (mutableState.value.isLinking) return
         mutableState.update { it.copy(isLinking = true, error = null) }
         viewModelScope.launch {
-            when (val result = linkRepository.linkComicBookCollectionEntry(entry.id, comicBook.id)) {
+            when (val result = linkComicBookUseCase(entry.id, comicBook.id)) {
                 is Result.Success -> mutableState.update { it.copy(isLinking = false, isLinked = true) }
                 is Result.Failure -> mutableState.update { it.copy(isLinking = false, error = result.error.toUiMessage()) }
             }

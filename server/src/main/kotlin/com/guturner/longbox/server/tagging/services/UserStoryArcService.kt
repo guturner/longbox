@@ -1,15 +1,13 @@
 package com.guturner.longbox.server.tagging.services
 
-import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
-import com.guturner.longbox.contract.tagging.dtos.UserStoryArcSortDto
-import com.guturner.longbox.contract.tagging.mappers.UserStoryArcMapper
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
-import com.guturner.longbox.server.tagging.persistence.SaveArcResult
-import com.guturner.longbox.server.tagging.persistence.UserStoryArcStore
+import com.guturner.longbox.server.tagging.ports.SaveArcResult
+import com.guturner.longbox.server.tagging.ports.UserStoryArcStore
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 import java.util.UUID
@@ -28,50 +26,41 @@ class UserStoryArcService(
 
     suspend fun saveSort(
         userId: UUID,
-        request: UserStoryArcSortDto,
-    ): Result<UserStoryArcSort> {
-        val sort = UserStoryArcMapper.asUserStoryArcSort(request) ?: return invalid("Arcs can be sorted by name or alias.")
-        return attempt("save sort") {
-            store.saveSort(userId, sort)
-            Result.Success(sort)
-        }
+        sort: UserStoryArcSort,
+    ): Result<UserStoryArcSort> = attempt("save sort") {
+        store.saveSort(userId, sort)
+        Result.Success(sort)
     }
 
     suspend fun create(
         userId: UUID,
-        request: SaveUserStoryArcRequest,
+        draft: UserStoryArcDraft,
     ): Result<UserStoryArc> {
-        val draft = draftOf(request) ?: return invalid(problemWith(request))
-        return attempt("create") { asResult(store.insert(userId, newId(), draft)) }
+        draft.problem?.let { return invalid(it) }
+        return attempt("create") { asResult(store.insert(userId, newId(), draft.trimmed())) }
     }
 
     suspend fun update(
         userId: UUID,
-        arcId: String,
-        request: SaveUserStoryArcRequest,
+        arcId: UUID,
+        draft: UserStoryArcDraft,
     ): Result<UserStoryArc> {
-        val id = uuidOf(arcId) ?: return Result.Failure(ApplicationError.NotFound)
-        val draft = draftOf(request) ?: return invalid(problemWith(request))
-        return attempt("update") { asResult(store.update(userId, id, draft)) }
+        draft.problem?.let { return invalid(it) }
+        return attempt("update") { asResult(store.update(userId, arcId, draft.trimmed())) }
     }
 
     suspend fun delete(
         userId: UUID,
-        arcId: String,
-    ): Result<Unit> {
-        val id = uuidOf(arcId) ?: return Result.Failure(ApplicationError.NotFound)
-        return attempt("delete") { found(store.delete(userId, id)) }
-    }
+        arcId: UUID,
+    ): Result<Unit> = attempt("delete") { found(store.delete(userId, arcId)) }
 
     suspend fun attach(
         userId: UUID,
-        arcId: String,
-        entryIds: List<String>,
+        arcId: UUID,
+        entryIds: List<UUID>,
     ): Result<Unit> {
-        val id = uuidOf(arcId) ?: return Result.Failure(ApplicationError.NotFound)
         if (entryIds.isEmpty() || entryIds.size > MAX_ENTRIES_PER_ATTACH) return invalid("Attach an arc to 1 to $MAX_ENTRIES_PER_ATTACH comics at a time.")
-        val entries = entryIds.map { uuidOf(it) ?: return invalid("One of those comics hasn't synced yet.") }
-        return attempt("attach") { found(store.attach(userId, id, entries.distinct())) }
+        return attempt("attach") { found(store.attach(userId, arcId, entryIds.distinct())) }
     }
 
     /**
@@ -96,19 +85,9 @@ class UserStoryArcService(
 
     suspend fun detach(
         userId: UUID,
-        arcId: String,
-        entryId: String,
-    ): Result<Unit> {
-        val id = uuidOf(arcId) ?: return Result.Failure(ApplicationError.NotFound)
-        val entry = uuidOf(entryId) ?: return Result.Failure(ApplicationError.NotFound)
-        return attempt("detach") { found(store.detach(userId, id, entry)) }
-    }
-
-    /** The checked, trimmed fields, or null when the client sent something the app wouldn't. */
-    private fun draftOf(request: SaveUserStoryArcRequest) = UserStoryArcMapper.asUserStoryArcDraft(request)?.takeIf { it.problem == null }?.trimmed()
-
-    private fun problemWith(request: SaveUserStoryArcRequest): String =
-        UserStoryArcMapper.asUserStoryArcDraft(request)?.problem ?: "That isn't one of the arc colours."
+        arcId: UUID,
+        entryId: UUID,
+    ): Result<Unit> = attempt("detach") { found(store.detach(userId, arcId, entryId)) }
 
     private fun asResult(saved: SaveArcResult): Result<UserStoryArc> = when (saved) {
         is SaveArcResult.Saved -> Result.Success(saved.arc)
@@ -119,8 +98,6 @@ class UserStoryArcService(
     private fun found(isUsers: Boolean): Result<Unit> = if (isUsers) Result.Success(Unit) else Result.Failure(ApplicationError.NotFound)
 
     private fun invalid(message: String) = Result.Failure(ApplicationError.InvalidInput(message))
-
-    private fun uuidOf(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()
 
     private suspend fun <T> attempt(
         action: String,

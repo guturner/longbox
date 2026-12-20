@@ -9,5 +9,5 @@ import com.guturner.longbox.domain.monitoring.entities.ApiUsageReport
  * The server's own, shared by everyone on it; read-only, and only from the server.
  */
 interface ApiUsageRepository {
-    suspend fun usage(range: ApiUsageRange): Result<ApiUsageReport>
+    suspend fun findUsage(range: ApiUsageRange): Result<ApiUsageReport>
 }

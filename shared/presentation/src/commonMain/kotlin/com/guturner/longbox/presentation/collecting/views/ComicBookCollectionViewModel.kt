@@ -19,6 +19,7 @@ import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.BoxContents
 import com.guturner.longbox.domain.sorting.entities.BoxItem
+import com.guturner.longbox.domain.sorting.entities.CollectionSearch
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
@@ -30,14 +31,20 @@ import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.results.ContainerRoom
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
+import com.guturner.longbox.domain.sorting.usecases.CreateContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.MoveComicBookDividerUseCase
+import com.guturner.longbox.domain.sorting.usecases.MoveComicBookToContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.RemoveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.SaveComicBookDividerUseCase
+import com.guturner.longbox.domain.sorting.usecases.SortContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.SortLibraryUseCase
+import com.guturner.longbox.domain.sorting.usecases.TakeComicBookOutOfContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.presentation.collecting.states.ComicBookCollectionState
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
-import com.guturner.longbox.presentation.sorting.search.CollectionSearch
+import com.guturner.longbox.presentation.sorting.states.CollectionTimeline
 import com.guturner.longbox.presentation.sorting.states.SearchState
-import com.guturner.longbox.presentation.sorting.timeline.CollectionTimeline
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -66,6 +73,14 @@ class ComicBookCollectionViewModel(
     arcAliases: Flow<StoryArcAliases> = flowOf(StoryArcAliases.NONE),
     /** Adds and changes the dividers in a box (FEAT-47); null leaves dividers out. */
     private val saveComicBookDividerUseCase: SaveComicBookDividerUseCase? = null,
+    /** Changes to the containers go through use cases; [containerRepository] is only read. Null where it's null. */
+    private val moveComicBookToContainerUseCase: MoveComicBookToContainerUseCase? = containerRepository?.let(::MoveComicBookToContainerUseCase),
+    private val createContainerUseCase: CreateContainerUseCase? = containerRepository?.let(::CreateContainerUseCase),
+    private val takeComicBookOutOfContainerUseCase: TakeComicBookOutOfContainerUseCase? = containerRepository?.let(::TakeComicBookOutOfContainerUseCase),
+    private val sortLibraryUseCase: SortLibraryUseCase? = containerRepository?.let(::SortLibraryUseCase),
+    private val sortContainerUseCase: SortContainerUseCase? = containerRepository?.let(::SortContainerUseCase),
+    private val moveComicBookDividerUseCase: MoveComicBookDividerUseCase? = containerRepository?.let(::MoveComicBookDividerUseCase),
+    private val removeComicBookDividerUseCase: RemoveComicBookDividerUseCase? = containerRepository?.let(::RemoveComicBookDividerUseCase),
 ) : ViewModel() {
 
     private val query = MutableStateFlow(ComicBookCollectionQuery())
@@ -234,7 +249,7 @@ class ComicBookCollectionViewModel(
     ) {
         viewModelScope.launch {
             if (refusedForRoom(containerId, listOf(comicBookCollectionEntryId))) return@launch
-            val result = containerRepository?.moveComicBookCollectionEntryToContainer(comicBookCollectionEntryId, containerId)
+            val result = moveComicBookToContainerUseCase?.invoke(comicBookCollectionEntryId, containerId)
             if (result is Result.Failure) {
                 transient.update { it.copy(message = result.error.toUiMessage()) }
             } else {
@@ -250,16 +265,16 @@ class ComicBookCollectionViewModel(
         comicBookCollectionEntryId: ComicBookCollectionEntryId,
     ) {
         viewModelScope.launch {
-            val created = containerRepository?.createContainer(name, kind) ?: return@launch
+            val created = createContainerUseCase?.invoke(name, kind) ?: return@launch
             if (created is Result.Failure) {
                 transient.update { it.copy(message = created.error.toUiMessage()) }
                 return@launch
             }
-            val moved = containerRepository.moveComicBookCollectionEntryToContainer(comicBookCollectionEntryId, (created as Result.Success).value.id)
+            val moved = moveComicBookToContainerUseCase?.invoke(comicBookCollectionEntryId, (created as Result.Success).value.id)
             if (moved is Result.Failure) {
                 transient.update { it.copy(message = moved.error.toUiMessage()) }
             } else {
-                containerRepository.refreshContainers()
+                containerRepository?.refreshContainers()
                 refreshComicBookCollectionUseCase()
             }
         }
@@ -267,7 +282,7 @@ class ComicBookCollectionViewModel(
 
     fun removeFromContainer(comicBookCollectionEntryId: ComicBookCollectionEntryId) {
         viewModelScope.launch {
-            val result = containerRepository?.removeComicBookCollectionEntryFromContainer(comicBookCollectionEntryId)
+            val result = takeComicBookOutOfContainerUseCase?.invoke(comicBookCollectionEntryId)
             if (result is Result.Failure) {
                 transient.update { it.copy(message = result.error.toUiMessage()) }
             } else {
@@ -283,14 +298,15 @@ class ComicBookCollectionViewModel(
      */
     fun applyUserSort(spec: ComicBookCollectionSortSpec?) {
         val containerId = containerWithOwnOrder(query.value)
-        val repository = containerRepository
-        if (repository == null) {
+        val sortLibrary = sortLibraryUseCase
+        val sortContainer = sortContainerUseCase
+        if (containerRepository == null || sortLibrary == null || sortContainer == null) {
             selectedUserSort.value = spec ?: ComicBookCollectionSortSpec()
             return
         }
         if (containerId == null) {
             viewModelScope.launch {
-                val result = repository.updateLibrarySort(spec ?: ComicBookCollectionSortSpec())
+                val result = sortLibrary(spec ?: ComicBookCollectionSortSpec())
                 if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
             }
             return
@@ -298,7 +314,7 @@ class ComicBookCollectionViewModel(
         val unsaved = containerId to (spec ?: ComicBookCollectionSortSpec())
         unsavedContainerSort.value = unsaved
         viewModelScope.launch {
-            val result = repository.updateContainerEntrySort(unsaved.first, unsaved.second)
+            val result = sortContainer(unsaved.first, unsaved.second)
             if (result is Result.Failure) transient.update { it.copy(message = result.error.toUiMessage()) }
             // Saved, it now comes from the container; a newer pick stays until that one is saved.
             unsavedContainerSort.update { if (it == unsaved) null else it }
@@ -340,7 +356,7 @@ class ComicBookCollectionViewModel(
     ) = changeDividers { box, save -> save(box.id, draft, 0, dividerId) }
 
     /** Takes a divider out of the box in view. */
-    fun removeDivider(dividerId: ComicBookDividerId) = changeDividers { box, _ -> containerRepository?.removeDivider(box.id, dividerId) }
+    fun removeDivider(dividerId: ComicBookDividerId) = changeDividers { box, _ -> removeComicBookDividerUseCase?.invoke(box.id, dividerId) }
 
     /** Drops a divider at [position] in the box in view. It shows there at once; if the save fails, it goes back. */
     fun moveDivider(
@@ -350,7 +366,7 @@ class ComicBookCollectionViewModel(
         transient.update { it.copy(pendingDividerMoves = it.pendingDividerMoves + (dividerId to position)) }
         changeDividers(
             done = { transient.update { it.copy(pendingDividerMoves = it.pendingDividerMoves - dividerId) } },
-        ) { box, _ -> containerRepository?.moveDivider(box.id, dividerId, position) }
+        ) { box, _ -> moveComicBookDividerUseCase?.invoke(box.id, dividerId, position) }
     }
 
     private fun changeDividers(
@@ -406,7 +422,7 @@ class ComicBookCollectionViewModel(
             }
             val results = toMove.map { entryId ->
                 async {
-                    val result = containerRepository?.moveComicBookCollectionEntryToContainer(entryId, containerId)
+                    val result = moveComicBookToContainerUseCase?.invoke(entryId, containerId)
                     transient.update { t -> t.copy(pendingMoves = t.pendingMoves - entryId) }
                     result
                 }
