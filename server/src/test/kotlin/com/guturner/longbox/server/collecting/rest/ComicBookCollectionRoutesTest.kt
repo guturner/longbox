@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.collecting.rest
 
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
+import com.guturner.longbox.contract.collecting.dtos.ComicBookAliasDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookDto
 import com.guturner.longbox.contract.collecting.dtos.LinkEntryRequest
@@ -197,6 +198,76 @@ class ComicBookCollectionRoutesTest {
         val id = UUID.fromString(entry.id)
         store.rows[id] = store.rows.getValue(id).copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED)
         return entry
+    }
+
+    /** A scan the catalog matched to [comicId]. */
+    private suspend fun HttpClient.copyOf(comicId: Long): ComicBookCollectionEntryDto {
+        val entry = scan().body<ComicBookCollectionEntryDto>()
+        val id = UUID.fromString(entry.id)
+        store.rows[id] = store.rows.getValue(id).copy(state = ComicBookCollectionEntryLifecycleState.IN_STACK, comicBook = Fixtures.comicBook(comicId))
+        return entry
+    }
+
+    @Test
+    fun testSaveAnAliasAndItComesWithTheCollection() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+        client.copyOf(42)
+
+        // When
+        val response = client.put("$API_V1/collection/comics/42/alias") { jsonBody(ComicBookAliasDto(" Detective ", "0.5")) }
+
+        // Then: saved trimmed, and on the copy as the collection lists it (FEAT-48)
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(ComicBookAliasDto("Detective", "0.5"), response.body<ComicBookAliasDto>())
+        val listed = client.get("$API_V1/collection").body<CollectionResponse>().entries.single()
+        assertEquals(ComicBookAliasDto("Detective", "0.5"), listed.alias)
+    }
+
+    @Test
+    fun testTakeAnAliasOff() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+        client.copyOf(42)
+        client.put("$API_V1/collection/comics/42/alias") { jsonBody(ComicBookAliasDto("Detective")) }
+
+        // When
+        val response = client.put("$API_V1/collection/comics/42/alias") { jsonBody(ComicBookAliasDto()) }
+
+        // Then
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(null, client.get("$API_V1/collection").body<CollectionResponse>().entries.single().alias)
+    }
+
+    @Test
+    fun testAnAliasTooLongIsABadRequest() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+        client.copyOf(42)
+
+        // When
+        val response = client.put("$API_V1/collection/comics/42/alias") { jsonBody(ComicBookAliasDto("x".repeat(101))) }
+
+        // Then
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun testCantAliasAComicOnlyAnotherUserHas() = testApplication {
+        // Given: the friend has issue 42; the owner doesn't
+        api()
+        signedIn(FRIEND_GOOGLE_TOKEN).copyOf(42)
+        val owner = signedIn()
+
+        // When
+        val response = owner.put("$API_V1/collection/comics/42/alias") { jsonBody(ComicBookAliasDto("Detective")) }
+
+        // Then: as if it weren't there, and the friend's copy keeps no alias
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertTrue(store.aliases.isEmpty())
     }
 
     @Test

@@ -71,6 +71,7 @@ data class CollectionTimeline(
         /** Names read as letters; issue numbers and dates, and the library's own order without a field, as a range. */
         fun styleOf(field: ComicBookCollectionSortField?): Style = when (field) {
             ComicBookCollectionSortField.ISSUE_NUMBER,
+            ComicBookCollectionSortField.ISSUE_NUMBER_ALIAS,
             ComicBookCollectionSortField.RELEASE_DATE,
             ComicBookCollectionSortField.COVER_DATE,
             null,
@@ -122,7 +123,7 @@ data class CollectionTimeline(
         private const val MILLIS_PER_DAY = 86_400_000L
         private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
-        /** What [entry] is filed under by [field]: an initial, an issue number or a year. */
+        /** What [entry] is filed under by [field]: an initial, an issue number or a year, by its aliases for the alias fields. */
         internal fun labelOf(
             entry: ComicBookCollectionEntry,
             field: ComicBookCollectionSortField,
@@ -131,7 +132,9 @@ data class CollectionTimeline(
             val comic = entry.comicBook ?: return null
             return when (field) {
                 ComicBookCollectionSortField.TITLE -> initialOf(comic.series.sortName)
+                ComicBookCollectionSortField.TITLE_ALIAS -> entry.aliasedTitle?.let(::initialOf)
                 ComicBookCollectionSortField.ISSUE_NUMBER -> comic.issueNumber.raw.trim().ifEmpty { null }
+                ComicBookCollectionSortField.ISSUE_NUMBER_ALIAS -> entry.aliasedIssueNumber?.raw?.trim()?.ifEmpty { null }
                 ComicBookCollectionSortField.WRITER -> comic.writers.firstOrNull()?.name?.let(::initialOf)
                 ComicBookCollectionSortField.ARTIST -> comic.artists.firstOrNull()?.name?.let(::initialOf)
                 ComicBookCollectionSortField.EVENT -> comic.storyArcs.firstOrNull()?.name?.let(::initialOf)

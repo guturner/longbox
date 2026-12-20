@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.collecting.persistence
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
@@ -516,6 +517,82 @@ class JdbcCollectionStoreTest {
 
         // Then
         assertEquals(stranger, claimed?.userId)
+    }
+
+    /** A copy of [issueId] in [userId]'s collection, matched by the catalog. */
+    private suspend fun givenCopy(
+        userId: UUID,
+        issueId: Long,
+        code: String = BARCODE,
+    ): UUID {
+        val (entryId, _) = store.insertPending(userId, code, addedAt, clientMutationId = null)
+        store.markResolved(entryId, issueId, ownedCoverName = null)
+        return entryId
+    }
+
+    @Test
+    fun testAnAliasComesWithEveryCopyOfItsIssue() = runTest {
+        // Given: two copies of issue 7, one of issue 8 (FEAT-48)
+        db.givenCatalogIssue(Fixtures.comicBook(id = 7))
+        db.givenCatalogIssue(Fixtures.comicBook(id = 8))
+        val first = givenCopy(owner, 7, BARCODE)
+        val second = givenCopy(owner, 7, OTHER_BARCODE)
+        val other = givenCopy(owner, 8, "761941385497")
+
+        // When
+        store.saveAlias(owner, 7, ComicBookAlias("Detective", "0.5"))
+
+        // Then: listed, found and moved copies all carry it; the other issue doesn't
+        val byId = store.list(owner).associateBy { UUID.fromString(it.id.value) }
+        assertEquals(ComicBookAlias("Detective", "0.5"), byId.getValue(first).alias)
+        assertEquals(ComicBookAlias("Detective", "0.5"), byId.getValue(second).alias)
+        assertEquals(ComicBookAlias.NONE, byId.getValue(other).alias)
+        assertEquals(ComicBookAlias("Detective", "0.5"), store.find(owner, first)?.alias)
+        assertEquals(setOf(first, second), store.copiesOf(owner, 7).map { UUID.fromString(it.id.value) }.toSet())
+    }
+
+    @Test
+    fun testSavingAnAliasAgainReplacesIt() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 7))
+        val copy = givenCopy(owner, 7)
+        store.saveAlias(owner, 7, ComicBookAlias("Detective", "0.5"))
+
+        // When
+        store.saveAlias(owner, 7, ComicBookAlias(issueNumber = "0"))
+
+        // Then
+        assertEquals(ComicBookAlias(issueNumber = "0"), store.find(owner, copy)?.alias)
+    }
+
+    @Test
+    fun testAnEmptyAliasTakesItOff() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 7))
+        val copy = givenCopy(owner, 7)
+        store.saveAlias(owner, 7, ComicBookAlias("Detective"))
+
+        // When
+        store.saveAlias(owner, 7, ComicBookAlias.NONE)
+
+        // Then
+        assertEquals(ComicBookAlias.NONE, store.find(owner, copy)?.alias)
+        assertEquals(0, db.rowCount("comic_book_alias"))
+    }
+
+    @Test
+    fun testAnAliasIsTheAccountsOwn() = runTest {
+        // Given: both have issue 7; only the owner gives it an alias
+        db.givenCatalogIssue(Fixtures.comicBook(id = 7))
+        givenCopy(owner, 7)
+        val strangersCopy = givenCopy(stranger, 7)
+
+        // When
+        store.saveAlias(owner, 7, ComicBookAlias("Detective"))
+
+        // Then
+        assertEquals(ComicBookAlias.NONE, store.find(stranger, strangersCopy)?.alias)
+        assertTrue(store.copiesOf(owner, 8).isEmpty())
     }
 
     private companion object {

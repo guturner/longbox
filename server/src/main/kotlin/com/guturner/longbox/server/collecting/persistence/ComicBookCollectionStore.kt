@@ -4,6 +4,7 @@ import com.guturner.longbox.contract.collecting.dtos.ComicBookDto
 import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
@@ -102,6 +103,22 @@ interface ComicBookCollectionStore {
         entryId: UUID,
     ): List<UUID>?
 
+    /** The user's copies of the catalog issue [issueId] (FEAT-48); empty when they have none. */
+    suspend fun copiesOf(
+        userId: UUID,
+        issueId: Long,
+    ): List<ComicBookCollectionEntry>
+
+    /**
+     * Saves [alias] as the user's own title and issue number for [issueId], on every copy of it (FEAT-48). An empty
+     * one takes the alias off.
+     */
+    suspend fun saveAlias(
+        userId: UUID,
+        issueId: Long,
+        alias: ComicBookAlias,
+    )
+
     suspend fun markNotFound(
         entryId: UUID,
         retryAt: Instant,
@@ -127,9 +144,11 @@ class JdbcCollectionStore(
         prepare(
             """
             select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
-                   e.container_id, c.name as container_name, i.payload::text as payload
+                   e.container_id, c.name as container_name, i.payload::text as payload,
+                   a.title_alias, a.issue_number_alias
             from collection_entry e
             left join catalog_issue i on i.id = e.issue_id
+            left join comic_book_alias a on a.user_id = e.user_id and a.issue_id = e.issue_id
             left join container c on c.id = e.container_id
             where e.user_id = ?
             order by e.added_at
@@ -176,15 +195,61 @@ class JdbcCollectionStore(
         prepare(
             """
             select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
-                   e.container_id, c.name as container_name, i.payload::text as payload
+                   e.container_id, c.name as container_name, i.payload::text as payload,
+                   a.title_alias, a.issue_number_alias
             from collection_entry e
             left join catalog_issue i on i.id = e.issue_id
+            left join comic_book_alias a on a.user_id = e.user_id and a.issue_id = e.issue_id
             left join container c on c.id = e.container_id
             where e.user_id = ? and e.id = ?
             """.trimIndent(),
             userId,
             entryId,
         ).querySingle { asComicBookCollectionEntry(json, it) }
+    }
+
+    override suspend fun copiesOf(
+        userId: UUID,
+        issueId: Long,
+    ): List<ComicBookCollectionEntry> = db.transaction {
+        prepare(
+            """
+            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
+                   e.container_id, c.name as container_name, i.payload::text as payload,
+                   a.title_alias, a.issue_number_alias
+            from collection_entry e
+            left join catalog_issue i on i.id = e.issue_id
+            left join comic_book_alias a on a.user_id = e.user_id and a.issue_id = e.issue_id
+            left join container c on c.id = e.container_id
+            where e.user_id = ? and e.issue_id = ?
+            order by e.added_at
+            """.trimIndent(),
+            userId,
+            issueId,
+        ).queryList { asComicBookCollectionEntry(json, it) }
+    }
+
+    override suspend fun saveAlias(
+        userId: UUID,
+        issueId: Long,
+        alias: ComicBookAlias,
+    ) = db.transaction {
+        if (alias.isEmpty) {
+            prepare("delete from comic_book_alias where user_id = ? and issue_id = ?", userId, issueId).update()
+        } else {
+            prepare(
+                """
+                insert into comic_book_alias (user_id, issue_id, title_alias, issue_number_alias) values (?, ?, ?, ?)
+                on conflict (user_id, issue_id) do update
+                    set title_alias = excluded.title_alias, issue_number_alias = excluded.issue_number_alias, updated_at = now()
+                """.trimIndent(),
+                userId,
+                issueId,
+                alias.title,
+                alias.issueNumber,
+            ).update()
+        }
+        Unit
     }
 
     /**

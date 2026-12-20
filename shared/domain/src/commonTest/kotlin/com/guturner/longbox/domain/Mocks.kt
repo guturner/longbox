@@ -2,10 +2,12 @@ package com.guturner.longbox.domain
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.collecting.repositories.ComicBookAliasRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.repositories.IssueDetailsRepository
 import com.guturner.longbox.domain.collecting.repositories.StoryArcCatalogRepository
@@ -216,6 +218,21 @@ class MockUserStoryArcRepository(initial: List<UserStoryArc> = emptyList()) : Us
     }
     override fun observeSort(): Flow<UserStoryArcSort> = error("not used")
     override suspend fun saveSort(sort: UserStoryArcSort): Result<Unit> = error("not used")
+}
+
+/** The user's comic aliases in memory (FEAT-48); records what was saved. Set [failure] to fail every save. */
+class MockComicBookAliasRepository : ComicBookAliasRepository {
+    val saved = mutableListOf<Pair<ComicBookId, ComicBookAlias>>()
+    var failure: ApplicationError? = null
+
+    override suspend fun saveAlias(
+        comicBookId: ComicBookId,
+        alias: ComicBookAlias,
+    ): Result<Unit> {
+        failure?.let { return Result.Failure(it) }
+        saved += comicBookId to alias
+        return Result.Success(Unit)
+    }
 }
 
 /** One provider of summaries and arcs: [known] is its cache, [lookups] what asking it finds (FEAT-45). */

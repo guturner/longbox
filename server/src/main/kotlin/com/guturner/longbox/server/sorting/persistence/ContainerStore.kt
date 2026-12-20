@@ -607,9 +607,11 @@ class JdbcContainerStore(
         return prepare(
             """
             select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
-                   e.container_id, c.name as container_name, i.payload::text as payload
+                   e.container_id, c.name as container_name, i.payload::text as payload,
+                   a.title_alias, a.issue_number_alias
             from collection_entry e
             left join catalog_issue i on i.id = e.issue_id
+            left join comic_book_alias a on a.user_id = e.user_id and a.issue_id = e.issue_id
             left join container c on c.id = e.container_id
             where e.id = ?
             """.trimIndent(),
@@ -641,9 +643,11 @@ class JdbcContainerStore(
         prepare(
             """
             select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
-                   e.container_id, null as container_name, i.payload::text as payload
+                   e.container_id, null as container_name, i.payload::text as payload,
+                   a.title_alias, a.issue_number_alias
             from collection_entry e
             left join catalog_issue i on i.id = e.issue_id
+            left join comic_book_alias a on a.user_id = e.user_id and a.issue_id = e.issue_id
             where e.id = ?
             """.trimIndent(),
             entryId,

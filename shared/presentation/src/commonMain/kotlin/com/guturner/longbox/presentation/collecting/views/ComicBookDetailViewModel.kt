@@ -3,18 +3,21 @@ package com.guturner.longbox.presentation.collecting.views
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
+import com.guturner.longbox.domain.collecting.usecases.SaveComicBookAliasUseCase
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.PullListTracking
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
+import com.guturner.longbox.presentation.collecting.states.ComicBookAliasEditorState
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toLoadable
@@ -40,6 +43,8 @@ class ComicBookDetailViewModel(
     private val lookupStoryArcInCatalogUseCase: LookupStoryArcInCatalogUseCase? = null,
     /** Undoes a link made by hand (FIX-93); null hides Unlink. */
     private val linkRepository: ComicBookCollectionLinkRepository? = null,
+    /** Saves the user's own title and issue number for the comic (FEAT-48); null hides the pencil. */
+    private val saveComicBookAliasUseCase: SaveComicBookAliasUseCase? = null,
 ) : ViewModel() {
 
     private val comicBookState = MutableStateFlow<Loadable<ComicBook>>(Loadable.Loading)
@@ -55,6 +60,19 @@ class ComicBookDetailViewModel(
         val loaded = (comic as? Loadable.Ready)?.value
         if (loaded == null || pullList == null) null else PullListTracking.of(loaded, pullList)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The user's own title and issue number for this comic (FEAT-48), as their copies have it; none without copies. */
+    val alias: StateFlow<ComicBookAlias> = ownedCopies
+        .map { copies -> copies.firstOrNull { !it.alias.isEmpty }?.alias ?: ComicBookAlias.NONE }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ComicBookAlias.NONE)
+
+    /** Whether the alias can be changed here: it goes with the user's copies, so only of a comic they own. */
+    val canEditAlias: Boolean get() = saveComicBookAliasUseCase != null
+
+    private val aliasEditorState = MutableStateFlow<ComicBookAliasEditorState?>(null)
+
+    /** The alias editor while it's open (FEAT-48); null when closed. */
+    val aliasEditor: StateFlow<ComicBookAliasEditorState?> = aliasEditorState.asStateFlow()
 
     private val storyArcsState = MutableStateFlow<Map<StoryArcId, Loadable<StoryArc>>>(emptyMap())
 
@@ -107,6 +125,40 @@ class ComicBookDetailViewModel(
         viewModelScope.launch {
             val found = lookUp(id).toLoadable()
             storyArcsState.update { it + (id to found) }
+        }
+    }
+
+    /** Opens the alias editor on the alias as it stands. */
+    fun editAlias() {
+        if (saveComicBookAliasUseCase == null) return
+        aliasEditorState.value = ComicBookAliasEditorState.of(alias.value)
+    }
+
+    fun setAliasTitle(title: String) = aliasEditorState.update { it?.copy(title = title, message = null) }
+
+    fun setAliasIssueNumber(issueNumber: String) = aliasEditorState.update { it?.copy(issueNumber = issueNumber, message = null) }
+
+    fun closeAliasEditor() {
+        aliasEditorState.value = null
+    }
+
+    /** Saves the alias as typed for every device; the editor closes once it's saved, or says why it couldn't be. */
+    fun saveAlias() = saveAlias { it.alias }
+
+    /** Takes the alias off, so the comic sorts by the catalog's title and number again. */
+    fun clearAlias() = saveAlias { ComicBookAlias.NONE }
+
+    private fun saveAlias(aliasOf: (ComicBookAliasEditorState) -> ComicBookAlias) {
+        val save = saveComicBookAliasUseCase ?: return
+        val editor = aliasEditorState.value ?: return
+        val comic = (comicBook.value as? Loadable.Ready)?.value ?: return
+        if (editor.isSaving) return
+        aliasEditorState.value = editor.copy(isSaving = true, message = null)
+        viewModelScope.launch {
+            when (val result = save(comic, aliasOf(editor))) {
+                is Result.Success -> aliasEditorState.value = null
+                is Result.Failure -> aliasEditorState.update { it?.copy(isSaving = false, message = result.error.toUiMessage()) }
+            }
         }
     }
 

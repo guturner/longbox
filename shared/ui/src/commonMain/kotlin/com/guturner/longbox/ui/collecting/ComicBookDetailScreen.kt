@@ -81,10 +81,14 @@ fun ComicBookDetailScreen(
     val copies by viewModel.ownedCopies.collectAsStateWithLifecycle()
     val tracking by viewModel.pullListTracking.collectAsStateWithLifecycle()
     val arcDetails by viewModel.storyArcs.collectAsStateWithLifecycle()
+    val alias by viewModel.alias.collectAsStateWithLifecycle()
+    val aliasEditor by viewModel.aliasEditor.collectAsStateWithLifecycle()
     var moveEntry by remember { mutableStateOf<ComicBookCollectionEntryId?>(null) }
     val arcsState = storyArcs?.state?.collectAsStateWithLifecycle()?.value
     // Arcs attach to copies on this device's list; ones still in the outbox aren't on the server yet.
     val editableCopies = copies.filterNot { it.isQueuedOnDevice }.map { it.id }
+    // An alias goes with the user's copies on the server, so it's set where they're managed (FEAT-48).
+    val canEditAlias = viewModel.canEditAlias && origin.managesCopies && editableCopies.isNotEmpty()
     // Still open after a trip to the arcs page, with what changed there (FIX-97).
     val arcSheet = rememberArcSheetVisibility(onReturnFromArcsPage = { storyArcs?.refresh() })
 
@@ -109,7 +113,7 @@ fun ComicBookDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 CoversRow(c.value, linkedByHand = copies.any { it.isLinkedByHand })
-                DetailHeader(c.value)
+                DetailHeader(c.value, alias, onEditAlias = viewModel::editAlias.takeIf { canEditAlias })
 
                 c.value.summary?.let { summary -> CollapsibleSection(title = "Issue Summary") { ExpandableText(summary) } }
 
@@ -165,6 +169,21 @@ fun ComicBookDetailScreen(
             },
             onDismiss = arcSheet::close,
         )
+    }
+
+    val aliasComic = (comic as? Loadable.Ready)?.value
+    aliasEditor?.let { editor ->
+        if (aliasComic != null) {
+            ComicBookAliasDialog(
+                comic = aliasComic,
+                state = editor,
+                onTitleChange = viewModel::setAliasTitle,
+                onIssueNumberChange = viewModel::setAliasIssueNumber,
+                onSave = viewModel::saveAlias,
+                onClear = viewModel::clearAlias,
+                onDismiss = viewModel::closeAliasEditor,
+            )
+        }
     }
 
     // Unlinking needs the server; say so when it couldn't be reached (FIX-93).

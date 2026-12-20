@@ -3,6 +3,7 @@ package com.guturner.longbox.server.sorting.mappers
 import com.guturner.longbox.contract.collecting.dtos.ComicBookDto
 import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ContainerId
@@ -26,5 +27,6 @@ object ComicBookCollectionEntryMapper {
         containerId = rs.getString("container_id")?.let { ContainerId(it) },
         containerName = rs.getString("container_name"),
         isLinkedByHand = rs.getBoolean("linked_by_hand"),
+        alias = ComicBookAlias(rs.getString("title_alias"), rs.getString("issue_number_alias")),
     )
 }

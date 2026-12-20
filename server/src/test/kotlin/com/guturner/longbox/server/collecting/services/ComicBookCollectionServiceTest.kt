@@ -1,6 +1,7 @@
 package com.guturner.longbox.server.collecting.services
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
@@ -793,5 +794,103 @@ class ComicBookCollectionServiceTest {
 
         // Then
         assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(result).error)
+    }
+
+    /** A copy of the catalog's comic [comicId] in the user's collection. */
+    private suspend fun givenCopy(
+        comicId: Long,
+        code: String = "761941385480",
+        owner: UUID = userId,
+    ): UUID {
+        val (id, _) = store.insertPending(owner, code, now, clientMutationId = null)
+        store.rows[id] = store.rows.getValue(id).copy(state = ComicBookCollectionEntryLifecycleState.IN_STACK, comicBook = Fixtures.comicBook(comicId))
+        return id
+    }
+
+    /** Records which comics it was told changed. */
+    private class RecordingContents : ContainerContentsListener {
+        val changed = mutableListOf<UUID>()
+
+        override suspend fun containerOf(
+            userId: UUID,
+            entryId: UUID,
+        ): UUID? = null
+
+        override suspend fun contentsChanged(
+            userId: UUID,
+            containerId: UUID?,
+        ) = Unit
+
+        override suspend fun entryChanged(entryId: UUID) {
+            changed += entryId
+        }
+    }
+
+    @Test
+    fun testSaveAliasSavesItTrimmedForEveryCopy() = runTest {
+        // Given: two copies of issue 42 (a Cover A and a variant), and a third of another issue
+        val first = givenCopy(42, "761941385480")
+        val second = givenCopy(42, "761941385497")
+        givenCopy(43, "761941385503")
+        val contents = RecordingContents()
+        val service = ComicBookCollectionService(store, consumer, events, containerContents = contents)
+
+        // When
+        val result = service.saveAlias(userId, "42", ComicBookAlias("  Detective ", " 0.5 "))
+
+        // Then: on both copies, whose containers may need a new name for their new order
+        assertEquals(Result.Success(ComicBookAlias("Detective", "0.5")), result)
+        assertEquals(ComicBookAlias("Detective", "0.5"), store.aliases[userId to 42L])
+        assertEquals(listOf(ComicBookAlias("Detective", "0.5")), store.copiesOf(userId, 42).map { it.alias }.distinct())
+        assertEquals(setOf(first, second), contents.changed.toSet())
+    }
+
+    @Test
+    fun testSaveAliasTheSameAsTheCatalogsTakesItOff() = runTest {
+        // Given
+        givenCopy(42)
+        store.aliases[userId to 42L] = ComicBookAlias("Detective")
+
+        // When: the fixture's own title and number
+        val result = buildService().saveAlias(userId, "42", ComicBookAlias("Batman", "1"))
+
+        // Then
+        assertEquals(Result.Success(ComicBookAlias.NONE), result)
+        assertFalse((userId to 42L) in store.aliases)
+    }
+
+    @Test
+    fun testSaveAliasTooLongIsRefused() = runTest {
+        // Given
+        givenCopy(42)
+
+        // When
+        val result = buildService().saveAlias(userId, "42", ComicBookAlias(issueNumber = "1".repeat(21)))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.InvalidInput("Issue number aliases are up to 20 characters.")), result)
+        assertTrue(store.aliases.isEmpty())
+    }
+
+    @Test
+    fun testSaveAliasForAComicNotInTheCollectionReturnsNotFound() = runTest {
+        // Given: only another user has a copy
+        givenCopy(42, owner = otherUserId)
+
+        // When
+        val result = buildService().saveAlias(userId, "42", ComicBookAlias("Detective"))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
+        assertTrue(store.aliases.isEmpty())
+    }
+
+    @Test
+    fun testSaveAliasMalformedIdReturnsNotFound() = runTest {
+        // When
+        val result = buildService().saveAlias(userId, "not-a-number", ComicBookAlias("Detective"))
+
+        // Then
+        assertEquals(Result.Failure(ApplicationError.NotFound), result)
     }
 }

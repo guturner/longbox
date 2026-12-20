@@ -13,6 +13,7 @@ import com.guturner.longbox.domain.Fixtures.penciller
 import com.guturner.longbox.domain.Fixtures.snyderComicBookCreator
 import com.guturner.longbox.domain.Fixtures.writer
 import com.guturner.longbox.domain.Fixtures.xMenComicBookSeries
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.CalendarDate
@@ -179,6 +180,53 @@ class ComicBookCollectionSortSpecTest {
         assertEquals(listOf("e1", "e3", "e2"), byAlias)
         assertEquals(listOf("e3", "e1", "e2"), byAliasDescending)
         assertEquals(listOf("e3", "e1", "e2"), entries.sortedBy(spec(ComicBookCollectionSortField.EVENT to true)))
+    }
+
+    @Test
+    fun testTitleAliasSortsByTheAliasElseTheTitle() {
+        // Given: X-Men aliased to file before Batman; Absolute Batman without one goes by its own title
+        val entries = listOf(
+            comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1"), addedAtMillis = 1),
+            comicBookCollectionEntry(comicBook(2, xMenComicBookSeries, "1"), addedAtMillis = 2).copy(alias = ComicBookAlias(title = "aardvark")),
+            comicBookCollectionEntry(comicBook(3, absoluteBatmanComicBookSeries, "1"), addedAtMillis = 3),
+            comicBookCollectionEntry(null, addedAtMillis = 4),
+        )
+
+        // When / Then: case doesn't matter, unresolved scans last both ways, and Title still ignores the alias
+        assertEquals(listOf("e2", "e3", "e1", "e4"), entries.sortedBy(spec(ComicBookCollectionSortField.TITLE_ALIAS to true)))
+        assertEquals(listOf("e1", "e3", "e2", "e4"), entries.sortedBy(spec(ComicBookCollectionSortField.TITLE_ALIAS to false)))
+        assertEquals(listOf("e3", "e1", "e2", "e4"), entries.sortedBy(spec(ComicBookCollectionSortField.TITLE to true)))
+    }
+
+    @Test
+    fun testIssueNumberAliasSortsByTheAliasElseTheNumber() {
+        // Given: a Rebirth one-shot filed as #0.5, ahead of #1, the way a longbox files numbers
+        val entries = listOf(
+            comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "2"), addedAtMillis = 1),
+            comicBookCollectionEntry(comicBook(2, batmanComicBookSeries, "1"), addedAtMillis = 2),
+            comicBookCollectionEntry(comicBook(3, batmanComicBookSeries, "1"), addedAtMillis = 3).copy(alias = ComicBookAlias(issueNumber = "0.5")),
+            comicBookCollectionEntry(null, addedAtMillis = 4),
+        )
+
+        // When / Then
+        assertEquals(listOf("e3", "e2", "e1", "e4"), entries.sortedBy(spec(ComicBookCollectionSortField.ISSUE_NUMBER_ALIAS to true)))
+        assertEquals(listOf("e2", "e3", "e1", "e4"), entries.sortedBy(spec(ComicBookCollectionSortField.ISSUE_NUMBER to true)))
+    }
+
+    @Test
+    fun testTitleAliasThenIssueNumberAliasFilesAnIssueInAnotherSeries() {
+        // Given: Absolute Batman #1 aliased into the Batman run as #0
+        val entries = listOf(
+            comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1"), addedAtMillis = 1),
+            comicBookCollectionEntry(comicBook(2, absoluteBatmanComicBookSeries, "1"), addedAtMillis = 2).copy(alias = ComicBookAlias("Batman", "0")),
+            comicBookCollectionEntry(comicBook(3, xMenComicBookSeries, "1"), addedAtMillis = 3),
+        )
+
+        // When
+        val sorted = entries.sortedBy(spec(ComicBookCollectionSortField.TITLE_ALIAS to true, ComicBookCollectionSortField.ISSUE_NUMBER_ALIAS to true))
+
+        // Then
+        assertEquals(listOf("e2", "e1", "e3"), sorted)
     }
 
     @Test

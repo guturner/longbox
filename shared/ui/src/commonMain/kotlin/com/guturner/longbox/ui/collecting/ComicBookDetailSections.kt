@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
@@ -56,6 +57,8 @@ import com.guturner.longbox.ui.tagging.ArcDot
 internal const val DETAIL_SUMMARY_TAG = "detail-summary"
 internal const val DETAIL_SHOW_MORE_TAG = "detail-show-more"
 internal const val DETAIL_EDIT_ARCS_TAG = "detail-edit-arcs"
+internal const val DETAIL_EDIT_ALIAS_TAG = "detail-edit-alias"
+internal const val DETAIL_ALIAS_TAG = "detail-alias"
 internal const val DETAIL_CHARACTERS_TAG = "detail-characters"
 internal const val DETAIL_TRACK_SERIES_TAG = "detail-track-series"
 internal const val DETAIL_TRACK_ISSUE_TAG = "detail-track-issue"
@@ -63,12 +66,34 @@ internal const val DETAIL_TRACK_ISSUE_TAG = "detail-track-issue"
 /** Summaries longer than this many lines are cut, with "Show more". */
 internal const val SUMMARY_PREVIEW_LINES = 6
 
-/** Title, story title, "Publisher · year", and the dates as badges. */
+/**
+ * Title, story title, "Publisher · year", and the dates as badges. The user's [alias] for the issue shows under the
+ * title (FEAT-48), and [onEditAlias], when given, puts a pencil beside it to change the alias.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DetailHeader(comic: ComicBook) {
+internal fun DetailHeader(
+    comic: ComicBook,
+    alias: ComicBookAlias = ComicBookAlias.NONE,
+    onEditAlias: (() -> Unit)? = null,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(comic.displayTitle, style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(comic.displayTitle, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            onEditAlias?.let { edit ->
+                IconButton(onClick = edit, modifier = Modifier.testTag(DETAIL_EDIT_ALIAS_TAG)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit alias")
+                }
+            }
+        }
+        if (!alias.isEmpty) {
+            Text(
+                "Alias: ${alias.title ?: comic.series.name} #${alias.issueNumber ?: comic.issueNumber.raw}",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag(DETAIL_ALIAS_TAG),
+            )
+        }
         comic.title?.let { Text("“$it”", style = MaterialTheme.typography.titleMedium) }
         Text(comic.publisher.name, style = MaterialTheme.typography.bodyMedium)
         val dates = listOfNotNull(comic.storeDate?.let { "Released $it" }, comic.coverDate?.let { "Cover $it" })

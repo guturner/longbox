@@ -1,6 +1,7 @@
 package com.guturner.longbox.presentation.sorting.timeline
 
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
@@ -223,9 +224,28 @@ class CollectionTimelineTest {
     }
 
     @Test
+    fun testAliasFieldsReadByTheAliasElseTheCatalogs() {
+        // Given: one comic with the user's own title and number (FEAT-48), one without
+        val aliased = entry(comic(sortName = "Batman", issue = "1")).copy(alias = ComicBookAlias("Detective", "0.5"))
+        val plain = entry(comic(sortName = "Batman", issue = "7"))
+
+        // When
+        val byTitle = CollectionTimeline.of(listOf(aliased, plain), sortBy(ComicBookCollectionSortField.TITLE_ALIAS))!!
+        val byIssue = CollectionTimeline.of(listOf(aliased, plain), sortBy(ComicBookCollectionSortField.ISSUE_NUMBER_ALIAS))!!
+
+        // Then: titles as letters, issue numbers as a range
+        assertEquals(listOf("D", "B"), byTitle.labels)
+        assertEquals(CollectionTimeline.Style.LETTERS, byTitle.style)
+        assertEquals(listOf("0.5", "7"), byIssue.labels)
+        assertEquals(CollectionTimeline.Style.RANGE, byIssue.style)
+        assertNull(CollectionTimeline.labelOf(entry(null), ComicBookCollectionSortField.TITLE_ALIAS, StoryArcAliases.NONE))
+    }
+
+    @Test
     fun testEverySortFieldHasAStyle() {
         val ranges = setOf(
             ComicBookCollectionSortField.ISSUE_NUMBER,
+            ComicBookCollectionSortField.ISSUE_NUMBER_ALIAS,
             ComicBookCollectionSortField.RELEASE_DATE,
             ComicBookCollectionSortField.COVER_DATE,
         )

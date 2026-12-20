@@ -2,10 +2,12 @@ package com.guturner.longbox.presentation
 
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
+import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.collecting.repositories.ComicBookAliasRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
@@ -590,6 +592,23 @@ class MockUserStoryArcRepository : UserStoryArcRepository {
     ): Result<Unit> {
         error?.let { return Result.Failure(it) }
         detached += id to entryId
+        return Result.Success(Unit)
+    }
+}
+
+/** The user's comic aliases (FEAT-48); records what was saved. [gate] holds saves back, [error] fails them. */
+class MockComicBookAliasRepository : ComicBookAliasRepository {
+    val saved = mutableListOf<Pair<ComicBookId, ComicBookAlias>>()
+    var error: ApplicationError? = null
+    var gate: CompletableDeferred<Unit>? = null
+
+    override suspend fun saveAlias(
+        comicBookId: ComicBookId,
+        alias: ComicBookAlias,
+    ): Result<Unit> {
+        gate?.await()
+        error?.let { return Result.Failure(it) }
+        saved += comicBookId to alias
         return Result.Success(Unit)
     }
 }
