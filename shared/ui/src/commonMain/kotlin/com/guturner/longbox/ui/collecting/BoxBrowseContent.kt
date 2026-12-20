@@ -91,7 +91,8 @@ private const val PEEK_COVER_WIDTH_DP = 44
  * shows the tops of all covers in order (like comics standing up in a box), with the
  * current page highlighted and the strip auto-scrolling to keep it visible.
  *
- * Long-pressing the main card triggers [onMoveEntry] (move-to-container sheet).
+ * Long-pressing the main card triggers [onMoveEntry] (move-to-container sheet). On desktop and web, where there's no
+ * swipe, the mouse wheel flips through the box one comic per notch (FIX-89).
  *
  * Dividers stand among the comics (FEAT-47). Tapping one edits it; long-pressing it, on the main card or its top in
  * the peek strip, picks it up: the box closes up behind it and an "End of box" page is added, the user browses to
@@ -178,7 +179,13 @@ internal fun BoxBrowseContent(
         if (kotlin.math.abs(delta) > 0.5f) peekListState.animateScrollBy(delta)
     }
 
-    Column(modifier.fillMaxSize()) {
+    Column(
+        modifier.fillMaxSize().boxWheelPaging { step ->
+            // From the page it's heading to, so quick notches add up instead of landing on the same page.
+            val target = (pagerState.targetPage + step).coerceIn(0, latestPages.lastIndex)
+            scope.launch { pagerState.animateScrollToPage(target) }
+        },
+    ) {
         // ── Main pager ─────────────────────────────────────────────────────────
         HorizontalPager(
             state = pagerState,
