@@ -30,10 +30,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.github.javakeyring.Keyring
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.entities.StoredTokens
 import com.guturner.longbox.data.common.stores.KeyValueStore
@@ -43,6 +39,7 @@ import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.ui.AppGraph
 import com.guturner.longbox.ui.LongboxApp
 import com.guturner.longbox.ui.PlatformServices
+import com.guturner.longbox.ui.QrLabelOutput
 import com.guturner.longbox.ui.ScannerContent
 import com.guturner.longbox.ui.components.WindowControls
 import io.ktor.client.engine.okhttp.OkHttp
@@ -51,18 +48,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
-import java.awt.Color
 import java.awt.Desktop
-import java.awt.RenderingHints
-import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 import java.util.Properties
-import javax.imageio.ImageIO
 
 // APP_VERSION is generated into Version.kt at build time from the DESKTOP_VERSION env var.
 private const val RELEASES_API = "https://api.github.com/repos/guturner/longbox/releases/latest"
@@ -93,47 +85,9 @@ fun main() {
                     sizePx: Int,
                     logoBytes: ByteArray?,
                     centerText: String?,
-                ): ImageBitmap? = runCatching {
-                    val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H)
-                    val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
-                    val img = BufferedImage(sizePx, sizePx, BufferedImage.TYPE_INT_RGB)
-                    for (x in 0 until sizePx) {
-                        for (y in 0 until sizePx) {
-                            img.setRGB(x, y, if (bits[x, y]) Color.BLACK.rgb else Color.WHITE.rgb)
-                        }
-                    }
-                    if (logoBytes != null || centerText != null) {
-                        val g = img.createGraphics()
-                        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
-                        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-                        val fontSize = (sizePx * 0.052).toInt()
-                        g.font = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, fontSize)
-                        val fm = g.fontMetrics
-                        val logoSize = (sizePx * 0.18).toInt()
-                        val padding = (sizePx * 0.03).toInt()
-                        val textLineH = if (centerText != null) fm.height else 0
-                        val padW = logoSize + padding * 2
-                        val padH = logoSize + padding * 2 + (if (centerText != null) padding + textLineH else 0)
-                        val padLeft = (sizePx - padW) / 2
-                        val padTop = (sizePx - padH) / 2
-                        g.color = Color.WHITE
-                        g.fillRect(padLeft, padTop, padW, padH)
-                        if (logoBytes != null) {
-                            val logoImg = ImageIO.read(ByteArrayInputStream(logoBytes))
-                            if (logoImg != null) {
-                                g.drawImage(logoImg, (sizePx - logoSize) / 2, padTop + padding, logoSize, logoSize, null)
-                            }
-                        }
-                        if (centerText != null) {
-                            val textX = (sizePx - fm.stringWidth(centerText)) / 2
-                            val textY = padTop + padding + logoSize + padding + fm.ascent
-                            g.color = Color.BLACK
-                            g.drawString(centerText, textX, textY)
-                        }
-                        g.dispose()
-                    }
-                    img.toComposeImageBitmap()
-                }.getOrNull()
+                    textAbove: Boolean,
+                ): ImageBitmap? = runCatching { drawQrLabel(content, sizePx, logoBytes, centerText, textAbove).toComposeImageBitmap() }.getOrNull()
+                override val qrLabelOutput: QrLabelOutput = QrLabelPrinter
                 override val onOpenSettings: () -> Unit = { showSettings = true }
                 override val onQuit: () -> Unit = ::exitApplication
             }

@@ -1,7 +1,6 @@
 package com.guturner.longbox.android
 
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,12 +16,9 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.lifecycleScope
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.guturner.longbox.ui.LongboxApp
 import com.guturner.longbox.ui.PlatformServices
+import com.guturner.longbox.ui.QrLabelOutput
 import com.guturner.longbox.ui.ScannerContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,6 +28,9 @@ class MainActivity : ComponentActivity() {
 
     private val app get() = application as LongboxApplication
     private var updateCheckDone = false
+
+    // Registered here, before the activity starts, as Android requires of result launchers.
+    private val qrLabelSaver = QrLabelSaver(this)
 
     // Holds a pending deep-link container UUID (longbox://containers/{uuid}) so it survives recomposition.
     private val pendingContainerId = mutableStateOf<String?>(null)
@@ -72,50 +71,9 @@ class MainActivity : ComponentActivity() {
                 sizePx: Int,
                 logoBytes: ByteArray?,
                 centerText: String?,
-            ): ImageBitmap? = runCatching {
-                val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H)
-                val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
-                val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                for (x in 0 until sizePx) {
-                    for (y in 0 until sizePx) {
-                        bmp.setPixel(x, y, if (bits[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
-                    }
-                }
-                if (logoBytes != null || centerText != null) {
-                    val canvas = android.graphics.Canvas(bmp)
-                    val whitePaint = android.graphics.Paint().apply { color = android.graphics.Color.WHITE }
-                    val textPaint = android.graphics.Paint().apply {
-                        color = android.graphics.Color.BLACK
-                        textAlign = android.graphics.Paint.Align.CENTER
-                        textSize = sizePx * 0.052f
-                        isAntiAlias = true
-                        typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    }
-                    val logoSize = (sizePx * 0.18f).toInt()
-                    val padding = (sizePx * 0.03f).toInt()
-                    val fm = textPaint.fontMetrics
-                    val textLineH = if (centerText != null) (fm.descent - fm.ascent).toInt() else 0
-                    val padW = logoSize + padding * 2
-                    val padH = logoSize + padding * 2 + (if (centerText != null) padding + textLineH else 0)
-                    val padLeft = (sizePx - padW) / 2f
-                    val padTop = (sizePx - padH) / 2f
-                    canvas.drawRect(padLeft, padTop, padLeft + padW, padTop + padH, whitePaint)
-                    if (logoBytes != null) {
-                        val logoBmp = android.graphics.BitmapFactory.decodeByteArray(logoBytes, 0, logoBytes.size)
-                        if (logoBmp != null) {
-                            val scaled = Bitmap.createScaledBitmap(logoBmp, logoSize, logoSize, true)
-                            canvas.drawBitmap(scaled, (sizePx - logoSize) / 2f, padTop + padding, null)
-                            scaled.recycle()
-                            logoBmp.recycle()
-                        }
-                    }
-                    if (centerText != null) {
-                        val textBaseline = padTop + padding + logoSize + padding - fm.ascent
-                        canvas.drawText(centerText, sizePx / 2f, textBaseline, textPaint)
-                    }
-                }
-                bmp.asImageBitmap()
-            }.getOrNull()
+                textAbove: Boolean,
+            ): ImageBitmap? = runCatching { drawQrLabel(content, sizePx, logoBytes, centerText, textAbove).asImageBitmap() }.getOrNull()
+            override val qrLabelOutput: QrLabelOutput = qrLabelSaver
         }
         setContent {
             LongboxApp(

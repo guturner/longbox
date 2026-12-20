@@ -110,6 +110,7 @@ import com.guturner.longbox.ui.ThemeMode
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.RainbowStripe
 import com.guturner.longbox.ui.logging.LogViewerDialog
+import com.guturner.longbox.ui.qrLabelFileName
 import com.guturner.longbox.ui.rainbowFor
 import com.guturner.longbox.ui.settings.AppSettingsDialog
 import kotlinx.coroutines.Dispatchers
@@ -901,9 +902,10 @@ private fun ContainerLabelDialog(
             null
         }
     }
-    val qr by produceState<ImageBitmap?>(null, deepLink, logoBytes, labelText, textPosition) {
-        val centerText = if (logoBytes != null && textPosition != ContainerLabelTextPosition.NONE && labelText.isNotEmpty()) labelText else null
-        value = withContext(Dispatchers.Default) { platform.generateQrCode(deepLink, 512, logoBytes, centerText) }
+    val centerText = if (logoBytes != null && textPosition != ContainerLabelTextPosition.NONE && labelText.isNotEmpty()) labelText else null
+    val textAbove = textPosition == ContainerLabelTextPosition.ABOVE
+    val qr by produceState<ImageBitmap?>(null, deepLink, logoBytes, centerText, textAbove) {
+        value = withContext(Dispatchers.Default) { platform.generateQrCode(deepLink, 512, logoBytes, centerText, textAbove) }
     }
 
     AlertDialog(
@@ -1038,6 +1040,14 @@ private fun ContainerLabelDialog(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        platform.qrLabelOutput?.let { output ->
+                            Spacer(Modifier.height(8.dp))
+                            QrLabelOutputButton(
+                                output = output,
+                                fileName = qrLabelFileName(container.name),
+                                render = { platform.generateQrCode(deepLink, QR_LABEL_OUTPUT_PX, logoBytes, centerText, textAbove) },
+                            )
+                        }
                     }
                 } else if (!platform.supportsQrCode) {
                     Text(
