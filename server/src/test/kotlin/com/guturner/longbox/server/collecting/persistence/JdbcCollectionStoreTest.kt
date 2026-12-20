@@ -73,6 +73,29 @@ class JdbcCollectionStoreTest {
     }
 
     @Test
+    fun testInsertPendingKeepsAPeriodicalCode() = runTest {
+        // When: a 1970s-80s newsstand scan, 12 digits and the 2-digit month (FIX-101)
+        val (entryId, _) = store.insertPending(owner, PERIODICAL_BARCODE, addedAt, clientMutationId = null)
+
+        // Then: the database takes 14 digits, as it takes 12 and 17
+        assertEquals(PERIODICAL_BARCODE, assertNotNull(store.find(owner, entryId)).scannedBarcode)
+    }
+
+    @Test
+    fun testLinkByHandKeepsAPeriodicalCode() = runTest {
+        // Given: a newsstand scan Metron has no UPC for, as with every Conan the Barbarian (1970) issue (FIX-101)
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val (entryId, _) = store.insertPending(owner, PERIODICAL_BARCODE, addedAt, clientMutationId = null)
+        store.markNotFound(entryId, retryAt = later)
+
+        // When
+        store.linkByHand(owner, entryId, issueId = 140_000, ownedCoverName = null)
+
+        // Then
+        assertEquals(BarcodeLink(140_000, null), store.barcodeLink(owner, PERIODICAL_BARCODE))
+    }
+
+    @Test
     fun testInsertPendingReplayedMutationReturnsTheOriginalEntry() = runTest {
         // Given
         val (first, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-1")
@@ -598,5 +621,6 @@ class JdbcCollectionStoreTest {
     private companion object {
         const val BARCODE = "761941385480"
         const val OTHER_BARCODE = "75960609558200111"
+        const val PERIODICAL_BARCODE = "07148602498902"
     }
 }

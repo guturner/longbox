@@ -53,7 +53,6 @@ class ScannedPhotoResolutionTest {
     )
 
     private val batmanSuperman2 = comic(49716, "Batman / Superman", 2013, "2")
-    private val conan131 = comic(131, "Conan the Barbarian", 1970, "131")
     private val blueAndGold2 = comic(36486, "Blue & Gold", 2021, "2")
 
     /** Metron's `upc` filter as it answered for these books: only the first printing, and two Cover A typos. */
@@ -61,8 +60,6 @@ class ScannedPhotoResolutionTest {
         private val byUpc = mapOf(
             "76194131581200211" to batmanSuperman2,
             "76194137306550021" to blueAndGold2,
-            // FIX-101: not looked up (Metron turns this sandbox away); the 12 + 2 code, as the 12 + 5 ones are stored
-            "07148602498902" to conan131,
         )
 
         override suspend fun findComicBookByBarcode(barcode: String): Result<ComicBook?> = Result.Success(byUpc[barcode])
@@ -95,8 +92,15 @@ class ScannedPhotoResolutionTest {
     }
 
     @Test
-    fun testNewsstandTwoDigitAddOnResolvesToItsIssue() {
-        // FIX-101 (#212): Conan the Barbarian #131, Feb 1982, read with its month rather than as 12 digits alone
-        assertEquals(ResolvedBarcodeScan(conan131, ownedCoverName = null), scanAndResolve("071486024989_02_conan-the-barbarian-131-newsstand.jpg"))
+    fun testNewsstandTwoDigitAddOnIsLookedUpWithItsMonth() {
+        // FIX-101 (#212): Conan the Barbarian #131, Feb 1982, is read with its month rather than as 12 digits alone…
+        val frame = assertNotNull(BarcodePhotos.readLuma(BarcodePhotos.file("071486024989_02_conan-the-barbarian-131-newsstand.jpg")))
+        val read = assertNotNull(BarcodePhotos.decode(decoder, frame))
+        val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse(read.mainCode, read.addOn)).barcode
+        assertEquals("07148602498902", barcode.fullBarcode)
+
+        // …but Metron has no UPC on any Conan the Barbarian (1970) issue (scripts/metron-upc-probe.py, 2026-12-20), so
+        // it's left unmatched, for linking by hand
+        assertEquals(Result.Success(null), runBlocking { ResolveBarcodeUseCase(metron)(barcode) })
     }
 }
