@@ -84,6 +84,20 @@ class ScanComicBookConsumerTest {
     }
 
     @Test
+    fun testNewsstandCodeLinkedByHandBeforeStillGoesToTheCatalog() = runTest {
+        // Given: a link left on a newsstand code, which names only a month, so it was for one year's issue (FIX-101)
+        store.barcodeLinks[owner to "07148602498902"] = BarcodeLink(42, null)
+        lookup.responses["07148602498902"] = Result.Success(null)
+
+        // When
+        consumer.process(pendingScan("07148602498902"))
+
+        // Then: not filed by the old link; the catalog is asked, as scanned and as printed
+        assertTrue(store.resolved.isEmpty())
+        assertEquals(listOf("07148602498902", "0714860249802"), lookup.requested)
+    }
+
+    @Test
     fun testBarcodeLinkedByAnotherAccountStillGoesToTheCatalog() = runTest {
         // Given
         store.barcodeLinks[UUID.randomUUID() to "75960609558200111"] = BarcodeLink(99, null)

@@ -57,7 +57,7 @@ class CheckComicBookOwnershipUseCaseTest {
     }
 
     @Test
-    fun testPeriodicalCodeMatchesOnlyTheSameMonthsCode() = runTest {
+    fun testPeriodicalCodeOwnedIsOnlyTheSameCodeNotTheSameIssue() = runTest {
         // Given: a February Conan the Barbarian, and a 12-digit-only scan of another (FIX-101)
         val conan = "071486024989"
         val ownedComics = listOf(owned("${conan}02", comicBook = null), owned(conan, comicBook = null))
@@ -67,8 +67,10 @@ class CheckComicBookOwnershipUseCaseTest {
         val february = check(conan, "02")
         val august = check(conan, "08")
 
-        // Then
-        assertEquals(listOf(ownedComics.first()), assertIs<ComicBookOwnership.Owned>(february).copies)
+        // Then: February's code is in the collection, but it may be another year's February
+        val same = assertIs<ComicBookOwnership.SamePeriodicalCode>(february)
+        assertEquals(listOf(ownedComics.first()), same.copies)
+        assertEquals("07148602498902", same.barcode.fullBarcode)
         assertIs<ComicBookOwnership.NotOwned>(august)
     }
 

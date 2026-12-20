@@ -32,8 +32,8 @@ class BarcodeFormatPickerTest {
 
         // When: the dropdown is opened and 12 + 2 picked
         onNodeWithText("12 + 5").performClick()
-        onNodeWithText("12 + 5 · Direct market, most comics").assertIsDisplayed()
-        onNodeWithText("12 + 2 · 1970s–80s newsstand, such as Marvel").performClick()
+        onNodeWithText("12 + 5 · 1993–Present").assertIsDisplayed()
+        onNodeWithText("12 + 2 · 1976–1993").performClick()
 
         // Then
         assertEquals(ComicBookBarcodeFormat.UPC_WITH_2_DIGIT_ADD_ON, format)
@@ -41,7 +41,7 @@ class BarcodeFormatPickerTest {
 
         // When: back to 12 + 5
         onNodeWithText("12 + 2").performClick()
-        onNodeWithText("12 + 5 · Direct market, most comics").performClick()
+        onNodeWithText("12 + 5 · 1993–Present").performClick()
 
         // Then
         assertEquals(ComicBookBarcodeFormat.UPC_WITH_5_DIGIT_ADD_ON, format)

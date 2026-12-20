@@ -28,6 +28,22 @@ data class ComicBookBarcode(
     /** The full code Metron stores in its `upc` field: 17 digits, 14 with a periodical add-on, or 12 with none. */
     val fullBarcode: String get() = upc + (addOn ?: "")
 
+    /**
+     * A periodical code as its cover prints it, which is how Metron stores the ones it has (FIX-101): these covers leave
+     * the UPC's check digit off, so the 11 printed digits and the add-on make 13, Conan the Barbarian #101's
+     * 0714860249808 for 071486024989 08. Null without a periodical code.
+     */
+    val printedPeriodicalBarcode: String? get() = periodicalCode?.let { upc.dropLast(1) + it }
+
+    /**
+     * True for a 1976-1993 newsstand code (FIX-101): its add-on names only a month, the same every year, so the code
+     * doesn't tell one issue from the same month's in other years. Copies scanned with it are kept and linked one by one.
+     */
+    val isPeriodical: Boolean get() = periodicalCode != null
+
+    /** Every form the catalog may hold this barcode in, as scanned first: for a periodical code, also as printed. */
+    val catalogForms: List<String> get() = listOfNotNull(fullBarcode, printedPeriodicalBarcode)
+
     val issueNumberHint: Int? get() = supplement?.take(3)?.toIntOrNull()
 
     /** 1 = Cover A / regular edition, 2 = first variant, and so on. */
@@ -64,7 +80,9 @@ data class ComicBookBarcode(
          * Parses what a scanner returns. Accepts:
          *  - main symbol and add-on separately (ZXing reports the add-on as metadata),
          *  - a single 17-digit string (12 + 5) or 14-digit string (12 + 2), or
-         *  - an EAN-13 with a leading 0, which is the same number as a UPC-A.
+         *  - an EAN-13 with a leading 0, which is the same number as a UPC-A, or
+         *  - the 11 digits a 1976-1986 newsstand cover prints, which leave off the UPC-A's check digit (FIX-101: Conan the
+         *    Barbarian prints 0 71486 02498 for 071486024989), typed in by hand with the add-on given separately.
          */
         fun parse(
             main: String,
@@ -81,6 +99,7 @@ data class ComicBookBarcode(
                 (digits.length == 17 || digits.length == 14) && extra == null -> digits.substring(0, 12) to digits.substring(12)
                 digits.length == 13 && digits.startsWith('0') -> digits.substring(1) to extra
                 digits.length == 12 -> digits to extra
+                digits.length == 11 -> withCheckDigit(digits) to extra
                 else -> return ComicBookBarcodeParseResult.Invalid(ComicBookBarcodeError.INVALID_LENGTH)
             }
 
@@ -103,10 +122,15 @@ data class ComicBookBarcode(
         /** GS1 mod-10 check digit for UPC-A: odd positions x3, even positions x1. */
         fun hasValidCheckDigit(upc: String): Boolean {
             if (upc.length != 12 || upc.any { !it.isDigit() }) return false
-            val body = upc.take(11).map { it.digitToInt() }
-            val sum = body.withIndex().sumOf { (index, digit) -> if (index % 2 == 0) digit * 3 else digit }
-            val expected = (10 - sum % 10) % 10
-            return upc.last().digitToInt() == expected
+            return upc.last().digitToInt() == checkDigit(upc.take(11))
+        }
+
+        /** The UPC-A whose first 11 digits are [body]. */
+        private fun withCheckDigit(body: String): String = body + checkDigit(body)
+
+        private fun checkDigit(body: String): Int {
+            val sum = body.map { it.digitToInt() }.withIndex().sumOf { (index, digit) -> if (index % 2 == 0) digit * 3 else digit }
+            return (10 - sum % 10) % 10
         }
     }
 }

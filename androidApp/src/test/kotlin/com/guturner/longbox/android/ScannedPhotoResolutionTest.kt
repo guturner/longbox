@@ -54,12 +54,15 @@ class ScannedPhotoResolutionTest {
 
     private val batmanSuperman2 = comic(49716, "Batman / Superman", 2013, "2")
     private val blueAndGold2 = comic(36486, "Blue & Gold", 2021, "2")
+    private val conan101 = comic(101, "Conan the Barbarian", 1970, "101")
 
     /** Metron's `upc` filter as it answered for these books: only the first printing, and two Cover A typos. */
     private val metron = object : ComicBookBarcodeRepository {
         private val byUpc = mapOf(
             "76194131581200211" to batmanSuperman2,
             "76194137306550021" to blueAndGold2,
+            // FIX-101: #101 (Aug 1979) as Metron has it, 2026-12-20: the printed digits, no check digit
+            "0714860249808" to conan101,
         )
 
         override suspend fun findComicBookByBarcode(barcode: String): Result<ComicBook?> = Result.Success(byUpc[barcode])
@@ -102,5 +105,11 @@ class ScannedPhotoResolutionTest {
         // …but Metron has no UPC on any Conan the Barbarian (1970) issue (scripts/metron-upc-probe.py, 2026-12-20), so
         // it's left unmatched, for linking by hand
         assertEquals(Result.Success(null), runBlocking { ResolveBarcodeUseCase(metron)(barcode) })
+    }
+
+    @Test
+    fun testNewsstandAugustResolvesThroughItsPrintedDigits() {
+        // FIX-101 (#212): the August photo, 071486024989 08, is #101 as Metron stores it, 0714860249808
+        assertEquals(ResolvedBarcodeScan(conan101, ownedCoverName = null), scanAndResolve("071486024989_08_conan-the-barbarian-newsstand-august.jpg"))
     }
 }

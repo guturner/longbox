@@ -23,11 +23,11 @@ internal val ComicBookBarcodeFormat.label: String
         ComicBookBarcodeFormat.UPC_WITH_2_DIGIT_ADD_ON -> "12 + 2"
     }
 
-/** Which books each format is for, shown under its label in the menu. */
-internal val ComicBookBarcodeFormat.description: String
+/** The years each format was printed, shown after its label in the menu. */
+internal val ComicBookBarcodeFormat.era: String
     get() = when (this) {
-        ComicBookBarcodeFormat.UPC_WITH_5_DIGIT_ADD_ON -> "Direct market, most comics"
-        ComicBookBarcodeFormat.UPC_WITH_2_DIGIT_ADD_ON -> "1970s–80s newsstand, such as Marvel"
+        ComicBookBarcodeFormat.UPC_WITH_5_DIGIT_ADD_ON -> "1993–Present"
+        ComicBookBarcodeFormat.UPC_WITH_2_DIGIT_ADD_ON -> "1976–1993"
     }
 
 /**
@@ -55,7 +55,7 @@ internal fun BarcodeFormatPicker(
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             ComicBookBarcodeFormat.entries.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text("${option.label} · ${option.description}") },
+                    text = { Text("${option.label} · ${option.era}") },
                     onClick = {
                         onFormat(option)
                         expanded = false

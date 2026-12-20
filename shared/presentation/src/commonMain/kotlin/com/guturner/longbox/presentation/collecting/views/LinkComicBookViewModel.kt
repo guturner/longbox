@@ -27,7 +27,8 @@ import kotlinx.coroutines.launch
 /**
  * Links a scan the catalog couldn't match to its comic by hand (FIX-93): find the series, then the issue, then
  * confirm against its cover. The copy keeps the barcode scanned, and is marked as linked by hand, since the
- * catalog's data for the issue has a problem. Series searches wait for a pause in typing.
+ * catalog's data for the issue has a problem. Series searches wait for a pause in typing. A 1976-1993 newsstand
+ * code starts with the issues the catalog lists under it, one a year, since the code can't say which year (FIX-101).
  */
 class LinkComicBookViewModel(
     private val entry: ComicBookCollectionEntry,
@@ -36,8 +37,14 @@ class LinkComicBookViewModel(
     private val searchDebounceMillis: Long = SEARCH_DEBOUNCE_MILLIS,
 ) : ViewModel() {
 
+    private val barcode = (ComicBookBarcode.parse(entry.scannedBarcode) as? ComicBookBarcodeParseResult.Valid)?.barcode
+
     private val mutableState = MutableStateFlow(
-        LinkComicBookState(scannedBarcode = entry.scannedBarcode, issueNumber = issueNumberFrom(entry.scannedBarcode)),
+        LinkComicBookState(
+            scannedBarcode = entry.scannedBarcode,
+            isPeriodical = barcode?.isPeriodical == true,
+            issueNumber = barcode?.issueNumberHint?.toString().orEmpty(),
+        ),
     )
     val state: StateFlow<LinkComicBookState> = mutableState.asStateFlow()
 
@@ -46,6 +53,16 @@ class LinkComicBookViewModel(
 
     init {
         viewModelScope.launch { seriesQuery.collectLatest { runSeriesSearch(it) } }
+        if (barcode?.isPeriodical == true) loadBarcodeMatches()
+    }
+
+    /** Lists the issues the catalog has under the newsstand code again, after a failed lookup (FIX-101). */
+    fun loadBarcodeMatches() {
+        viewModelScope.launch {
+            mutableState.update { it.copy(barcodeMatches = Loadable.Loading) }
+            val matches = catalogSearchRepository.searchIssuesByBarcode(entry.scannedBarcode).toLoadable()
+            mutableState.update { it.copy(barcodeMatches = matches) }
+        }
     }
 
     fun updateSeriesQuery(query: String) {
@@ -107,9 +124,5 @@ class LinkComicBookViewModel(
     companion object {
         const val SEARCH_DEBOUNCE_MILLIS = 300L
         const val MIN_QUERY_LENGTH = 2
-
-        /** The issue number the barcode's add-on carries ("00211" is #2), as a start; blank without one. */
-        private fun issueNumberFrom(barcode: String): String =
-            ((ComicBookBarcode.parse(barcode) as? ComicBookBarcodeParseResult.Valid)?.barcode?.issueNumberHint)?.toString().orEmpty()
     }
 }

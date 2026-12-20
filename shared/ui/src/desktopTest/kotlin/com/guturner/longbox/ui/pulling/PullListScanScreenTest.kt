@@ -188,7 +188,7 @@ class PullListScanScreenTest {
 
         // When: 12 + 2 is picked from the dropdown
         onNodeWithText("12 + 5").performClick()
-        onNodeWithText("12 + 2 · 1970s–80s newsstand, such as Marvel").performClick()
+        onNodeWithText("12 + 2 · 1976–1993").performClick()
 
         // Then: the camera is told, and the field shows it
         onNodeWithText("Camera waits for UPC_WITH_2_DIGIT_ADD_ON").assertExists()

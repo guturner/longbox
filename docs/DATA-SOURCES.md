@@ -67,9 +67,20 @@ The server stores links in `barcode_link` (per user and barcode), and `collectio
 
 Direct-market comics print a **UPC-A** that identifies the *series* plus a **5-digit add-on** (EAN-5): digits 1–3 = issue number, digit 4 = cover variant (1 = Cover A), digit 5 = printing (Diamond Comic Distributors, *UPC Guide for Comics*, diamondcomics.com).
 
+| Era | Printed as | Digits | Add-on means | Sold through | Scanner format |
+|---|---|---|---|---|---|
+| 1976–1986 | 11 digits + 2-digit add-on | 13 | Cover month (01–12), recycled every year | Newsstand | 12 + 2 |
+| 1979–1993 | Blank, slash or art box | — | Nothing: no barcode to scan | Direct market | — |
+| 1987–1993 | 12-digit UPC-A + 2-digit add-on | 14 | Cover month (01–12) | Newsstand | 12 + 2 |
+| 1993–now | 12-digit UPC-A + 5-digit add-on | 17 | Issue (001), cover (1), printing (1) | Direct market and newsstand | 12 + 5 |
+
+The 1976–1986 covers print the UPC without its check digit, but the bars still encode all 12 digits (Conan the Barbarian prints `0 71486 02498`; the camera reads `071486024989`), so they scan as 12 + 2. Typed into Manual UPC Lookup, the 11 printed digits work too: the check digit is worked out.
+
 - That's why the Android scanner uses **ZXing**: it returns the add-on as `UPC_EAN_EXTENSION` metadata. Google ML Kit's barcode format list includes UPC-A and EAN-13 but not add-on codes.
 - Older newsstand books, such as 1970s–80s Marvel, print a **2-digit periodical add-on** (EAN-2) instead: the issue within its year, which on a monthly is the cover month (Conan the Barbarian #131, Feb 1982: `071486024989 02`). Pick **12 + 2** in the scanner's *Barcode format* dropdown (default **12 + 5**) and the scan keeps it, as a 14-digit code (FIX-101).
-  - Metron often has no UPC for these books: none of Conan the Barbarian (1970)'s issues has one (checked 2026-12-20 with `scripts/metron-upc-probe.py`). Those scans stay unmatched, so link them by hand (see above). A link is per code, so it also files later scans of the same month from another year; check the year on those.
-  - The add-on restarts at 01 every year, so the code tells an issue apart only from the rest of its year's. When Metron lists it on one issue, the scan files there; on several (one per year), it's left unmatched to link by hand rather than filed as the first. Two copies with the same code count as copies of one comic.
+  - Where Metron has a UPC for one, it's usually the digits as the cover prints them: these covers leave off the UPC's check digit, so Conan the Barbarian #101 (Aug 1979) is stored as `0714860249808` (`0 71486 02498` + `08`). The scan is looked up with all 14 digits, then in that 13-digit form.
+  - The add-on restarts at 01 every year, and Metron reuses the code on each year's issue of that month: `0714860249808` is on Conan the Barbarian #65, #77, #89 and #101 (August 1976–1979), and Batman's July code `0709893043007` on #277 to #325 (checked 2026-12-20 with `scripts/metron-upc-probe.py`). When Metron lists a code on one issue, the scan files there; on several, it's left unmatched rather than filed as the first.
+  - Linking one of those by hand starts with every issue Metron lists under the code, by cover and cover date, to tap the one in hand (`GET /api/v1/catalog/issues?barcode=`); the series search is still there below. Many of these books have no UPC on Metron at all (none of Conan #113–#260 or Amazing Spider-Man #200–#365, for instance), so the search is often the way.
+  - Each newsstand copy is its own: scanning the same code again adds a new entry instead of a second copy, since it may be another year's issue, and a link files only the copy it's made from, never later scans of the code. The ownership check says *You may own this* rather than *You own this*.
 - Books with no add-on at all parse as series-only, and the ownership check reports them as "not owned" unless the exact code was scanned before. Either format scans them, once the scanner has looked for an add-on long enough.
 - Variant numbering in the 4th digit isn't always consistent with the catalog's Cover B/C lettering. The resolver prefers an exact UPC match on the variant and only falls back to catalog position.

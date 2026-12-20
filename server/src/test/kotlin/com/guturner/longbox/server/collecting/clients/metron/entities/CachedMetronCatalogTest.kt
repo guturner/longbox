@@ -205,6 +205,30 @@ class CachedMetronCatalogTest {
     }
 
     @Test
+    fun testSearchIssuesByBarcodeListsEachIssueInEveryForm() = runTest {
+        // Given: Metron answers every UPC search with the issue (FIX-101)
+        val catalog = catalog()
+
+        // When: a newsstand code, tried as scanned and as printed
+        val found = catalog.searchIssuesByBarcode(PERIODICAL_BARCODE)
+
+        // Then: one issue however often it's listed, looked up in full once
+        assertEquals(listOf(ComicBookId(ISSUE_ID)), found.successValue().map { it.id })
+        assertEquals(listOf("07148602498902", "0714860249802"), requestParameters.filter { it.contains("upc") }.map { it["upc"] })
+        assertEquals(1, requests.count { it == "/api/issue/$ISSUE_ID/" })
+    }
+
+    @Test
+    fun testSearchIssuesByBarcodeThatDoesNotParseFindsNothing() = runTest {
+        // When
+        val found = catalog().searchIssuesByBarcode("12345")
+
+        // Then
+        assertEquals(emptyList(), found.successValue())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
     fun testFindByBarcodeMetronDownReturnsTheFailureAndCachesNothing() = runTest {
         // Given
         metronStatus = HttpStatusCode.InternalServerError

@@ -77,7 +77,8 @@ class ComicBookCollectionService(
         val addedAt = scannedAtEpochMillis?.let(Instant::ofEpochMilli)
             ?.takeIf { it.isBefore(now().plusSeconds(300)) && it.isAfter(now().minus(Duration.ofDays(365))) }
             ?: now()
-        val (id, isCopyIncrement) = store.insertPending(userId, barcode.fullBarcode, addedAt, clientMutationId)
+        // A newsstand code names only a month (FIX-101): another scan of it may be another year's issue, so its own copy.
+        val (id, isCopyIncrement) = store.insertPending(userId, barcode.fullBarcode, addedAt, clientMutationId, mergeSameCode = !barcode.isPeriodical)
         if (isCopyIncrement) {
             val entry = store.find(userId, id)
             val newCopyCount = entry?.copyCount ?: 1
@@ -148,7 +149,9 @@ class ComicBookCollectionService(
         }
         val barcode = (ComicBookBarcode.parse(entry.scannedBarcode) as? ComicBookBarcodeParseResult.Valid)?.barcode
         val ownedCoverName = barcode?.let { ResolveBarcodeUseCase.resolved(comic, it).ownedCoverName }
-        val filed = store.linkByHand(userId, id, comic.id.value, ownedCoverName) ?: return Result.Failure(ApplicationError.NotFound)
+        // A newsstand code's link is this copy's alone: the same code's other copies may be other years' (FIX-101).
+        val everyCopy = barcode?.isPeriodical != true
+        val filed = store.linkByHand(userId, id, comic.id.value, ownedCoverName, everyCopy) ?: return Result.Failure(ApplicationError.NotFound)
         filed.forEach { copy ->
             events.publish(ComicBookCollectionEntryEvent.LookupSucceeded(copy, now(), comic.id.value, ownedCoverName))
             // Its title is known now, so it counts toward the name of the container it's in.
@@ -163,7 +166,9 @@ class ComicBookCollectionService(
         entryId: String,
     ): Result<ComicBookCollectionEntry> {
         val id = runCatching { UUID.fromString(entryId) }.getOrNull() ?: return Result.Failure(ApplicationError.NotFound)
-        val requeued = store.unlinkByHand(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
+        val entry = store.find(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
+        val everyCopy = (ComicBookBarcode.parse(entry.scannedBarcode) as? ComicBookBarcodeParseResult.Valid)?.barcode?.isPeriodical != true
+        val requeued = store.unlinkByHand(userId, id, everyCopy) ?: return Result.Failure(ApplicationError.NotFound)
         requeued.forEach { containerContents?.entryChanged(it) }
         if (requeued.isNotEmpty()) worker.wakeUp()
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)

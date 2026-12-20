@@ -48,13 +48,15 @@ interface ComicBookCollectionStore {
 
     /**
      * Returns (entryId, isCopyIncrement). isCopyIncrement is true when the same code was
-     * already in the collection and the copy_count was bumped rather than a new row inserted.
+     * already in the collection and the copy_count was bumped rather than a new row inserted. With [mergeSameCode]
+     * false, as for a 1976-1993 newsstand code that may be another year's issue (FIX-101), it's always a new row.
      */
     suspend fun insertPending(
         userId: UUID,
         code: String,
         addedAt: Instant,
         clientMutationId: String?,
+        mergeSameCode: Boolean = true,
     ): Pair<UUID, Boolean>
     suspend fun ping(): Boolean
     suspend fun delete(
@@ -85,22 +87,26 @@ interface ComicBookCollectionStore {
     /**
      * Links the barcode of [entryId] to [issueId] for its owner, and files that entry and every other copy of theirs
      * with the barcode that the catalog hasn't matched, or that was linked by hand before (FIX-93). Their barcodes
-     * stay as scanned. Returns the copies filed, or null when [entryId] isn't the user's.
+     * stay as scanned. Returns the copies filed, or null when [entryId] isn't the user's. With [everyCopy] false, as
+     * for a 1976-1993 newsstand code (FIX-101), only [entryId] is filed and no link is kept for later scans.
      */
     suspend fun linkByHand(
         userId: UUID,
         entryId: UUID,
         issueId: Long,
         ownedCoverName: String?,
+        everyCopy: Boolean = true,
     ): List<UUID>?
 
     /**
      * Removes the link for [entryId]'s barcode: the copies filed by it go back to being looked up in the catalog,
-     * which may have been fixed meanwhile (FIX-93). Returns those copies, or null when [entryId] isn't the user's.
+     * which may have been fixed meanwhile (FIX-93). Returns those copies, or null when [entryId] isn't the user's. With
+     * [everyCopy] false (FIX-101) only [entryId] goes back.
      */
     suspend fun unlinkByHand(
         userId: UUID,
         entryId: UUID,
+        everyCopy: Boolean = true,
     ): List<UUID>?
 
     /** The user's copies of the catalog issue [issueId] (FEAT-48); empty when they have none. */
@@ -268,17 +274,22 @@ class JdbcCollectionStore(
         code: String,
         addedAt: Instant,
         clientMutationId: String?,
+        mergeSameCode: Boolean,
     ): Pair<UUID, Boolean> = db.transaction {
         if (clientMutationId != null) {
             prepare("select id from collection_entry where user_id = ? and client_mutation_id = ?", userId, clientMutationId)
                 .querySingle { it.getObject("id", UUID::class.java) }
                 ?.let { return@transaction it to false }
         }
-        val existing = prepare(
-            "select id, status from collection_entry where user_id = ? and scanned_code = ?",
-            userId,
-            code,
-        ).querySingle { it.getObject("id", UUID::class.java) to it.getString("status") }
+        val existing = if (!mergeSameCode) {
+            null
+        } else {
+            prepare(
+                "select id, status from collection_entry where user_id = ? and scanned_code = ?",
+                userId,
+                code,
+            ).querySingle { it.getObject("id", UUID::class.java) to it.getString("status") }
+        }
         if (existing != null) {
             val (existingId, existingStatus) = existing
             if (existingStatus == "LOOKUP_FAILED") {
@@ -398,8 +409,23 @@ class JdbcCollectionStore(
         entryId: UUID,
         issueId: Long,
         ownedCoverName: String?,
+        everyCopy: Boolean,
     ): List<UUID>? = db.transaction {
         val code = scannedCode(userId, entryId) ?: return@transaction null
+        if (!everyCopy) {
+            return@transaction prepare(
+                """
+                update collection_entry e
+                set status = $FILED_STATUS, issue_id = ?, owned_cover_name = ?, linked_by_hand = true
+                where e.id = ? and e.user_id = ?
+                returning e.id
+                """.trimIndent(),
+                issueId,
+                ownedCoverName,
+                entryId,
+                userId,
+            ).queryList { it.getObject("id", UUID::class.java) }
+        }
         prepare(
             """
             insert into barcode_link (user_id, code, issue_id, owned_cover_name) values (?, ?, ?, ?)
@@ -429,19 +455,22 @@ class JdbcCollectionStore(
     override suspend fun unlinkByHand(
         userId: UUID,
         entryId: UUID,
+        everyCopy: Boolean,
     ): List<UUID>? = db.transaction {
         val code = scannedCode(userId, entryId) ?: return@transaction null
-        prepare("delete from barcode_link where user_id = ? and code = ?", userId, code).update()
+        if (everyCopy) prepare("delete from barcode_link where user_id = ? and code = ?", userId, code).update()
         prepare(
             """
             update collection_entry
             set status = 'PENDING', issue_id = null, owned_cover_name = null, linked_by_hand = false,
                 attempts = 0, next_attempt_at = now()
-            where user_id = ? and scanned_code = ? and linked_by_hand
+            where user_id = ? and scanned_code = ? and linked_by_hand and (? or id = ?)
             returning id
             """.trimIndent(),
             userId,
             code,
+            everyCopy,
+            entryId,
         ).queryList { it.getObject("id", UUID::class.java) }
     }
 

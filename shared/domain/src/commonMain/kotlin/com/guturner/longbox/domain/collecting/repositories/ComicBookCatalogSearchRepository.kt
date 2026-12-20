@@ -34,4 +34,11 @@ interface ComicBookCatalogSearchRepository {
         seriesId: ComicBookSeriesId,
         issueNumber: String,
     ): Result<List<ComicBook>>
+
+    /**
+     * Every issue the catalog lists under [barcode], in each form it may hold it ([ComicBookBarcode.catalogForms]): for
+     * a 1976-1993 newsstand code, that month's issue of each year, so the one in hand can be picked (FIX-101). Empty
+     * for a code that doesn't parse.
+     */
+    suspend fun searchIssuesByBarcode(barcode: String): Result<List<ComicBook>>
 }

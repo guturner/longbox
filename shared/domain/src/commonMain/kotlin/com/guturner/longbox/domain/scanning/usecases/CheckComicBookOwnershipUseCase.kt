@@ -28,7 +28,9 @@ class CheckComicBookOwnershipUseCase(private val comicBookCollectionRepository: 
         entries: List<ComicBookCollectionEntry>,
     ): ComicBookOwnership {
         val exact = entries.filter { entry -> barcode.fullBarcode in entry.knownCodes() }
-        if (exact.isNotEmpty()) return ComicBookOwnership.Owned(exact)
+        if (exact.isNotEmpty()) {
+            return if (barcode.isPeriodical) ComicBookOwnership.SamePeriodicalCode(exact, barcode) else ComicBookOwnership.Owned(exact)
+        }
 
         val issue = barcode.issueNumberHint
         val sameIssue = if (barcode.supplement == null || issue == null) {

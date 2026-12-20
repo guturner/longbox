@@ -82,6 +82,56 @@ class JdbcCollectionStoreTest {
     }
 
     @Test
+    fun testInsertPendingWithoutMergingAddsANewEntryForTheSameCode() = runTest {
+        // Given: a newsstand code's February Conan, which may be another year's than the next one (FIX-101)
+        val (first, _) = store.insertPending(owner, PERIODICAL_BARCODE, addedAt, clientMutationId = null, mergeSameCode = false)
+
+        // When
+        val (second, isCopy) = store.insertPending(owner, PERIODICAL_BARCODE, addedAt, clientMutationId = null, mergeSameCode = false)
+
+        // Then: two entries of one copy each
+        assertFalse(isCopy)
+        assertTrue(first != second)
+        assertEquals(listOf(1, 1), listOf(first, second).map { store.find(owner, it)!!.copyCount })
+    }
+
+    @Test
+    fun testLinkByHandForOneCopyLeavesTheOthersAndKeepsNoLink() = runTest {
+        // Given: two copies with one newsstand code, both unmatched (FIX-101)
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val (mine, _) = store.insertPending(owner, PERIODICAL_BARCODE, addedAt, clientMutationId = null, mergeSameCode = false)
+        val (other, _) = store.insertPending(owner, PERIODICAL_BARCODE, addedAt, clientMutationId = null, mergeSameCode = false)
+        store.markNotFound(mine, retryAt = later)
+        store.markNotFound(other, retryAt = later)
+
+        // When
+        val filed = store.linkByHand(owner, mine, issueId = 140_000, ownedCoverName = null, everyCopy = false)
+
+        // Then
+        assertEquals(listOf(mine), filed)
+        assertTrue(store.find(owner, mine)!!.isLinkedByHand)
+        assertNull(store.find(owner, other)!!.comicBook)
+        assertNull(store.barcodeLink(owner, PERIODICAL_BARCODE))
+    }
+
+    @Test
+    fun testUnlinkByHandForOneCopyRequeuesOnlyIt() = runTest {
+        // Given: two copies with one newsstand code, each linked by hand (FIX-101)
+        db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))
+        val (mine, _) = store.insertPending(owner, PERIODICAL_BARCODE, addedAt, clientMutationId = null, mergeSameCode = false)
+        val (other, _) = store.insertPending(owner, PERIODICAL_BARCODE, addedAt, clientMutationId = null, mergeSameCode = false)
+        store.linkByHand(owner, mine, issueId = 140_000, ownedCoverName = null, everyCopy = false)
+        store.linkByHand(owner, other, issueId = 140_000, ownedCoverName = null, everyCopy = false)
+
+        // When
+        val requeued = store.unlinkByHand(owner, mine, everyCopy = false)
+
+        // Then
+        assertEquals(listOf(mine), requeued)
+        assertTrue(store.find(owner, other)!!.isLinkedByHand)
+    }
+
+    @Test
     fun testLinkByHandKeepsAPeriodicalCode() = runTest {
         // Given: a newsstand scan Metron has no UPC for, as with every Conan the Barbarian (1970) issue (FIX-101)
         db.givenCatalogIssue(Fixtures.comicBook(id = 140_000))

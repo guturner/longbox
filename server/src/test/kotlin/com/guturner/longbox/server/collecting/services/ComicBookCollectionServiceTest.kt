@@ -314,6 +314,22 @@ class ComicBookCollectionServiceTest {
     }
 
     @Test
+    fun testNewsstandCodeScannedTwiceIsTwoEntries() = runTest {
+        // Given: a February Conan the Barbarian, 071486024989 02 (FIX-101)
+        val service = buildService()
+        val first = assertIs<Result.Success<ComicBookCollectionEntry>>(service.queueAddScan(userId, "071486024989", "02")).value
+        events.recorded.clear()
+
+        // When: another February Conan, which may be another year's
+        val second = assertIs<Result.Success<ComicBookCollectionEntry>>(service.queueAddScan(userId, "071486024989", "02")).value
+
+        // Then: its own entry, not a second copy of the first
+        assertTrue(first.id != second.id)
+        assertEquals(listOf(1, 1), listOf(first, second).map { store.find(userId, UUID.fromString(it.id.value))!!.copyCount })
+        assertIs<ComicBookCollectionEntryEvent.Scanned>(events.recorded.single())
+    }
+
+    @Test
     fun testLookupFailedRescanResetsToQueueAndFiresScannedEvent() = runTest {
         // Given: first scan → the consumer couldn't find it → LOOKUP_FAILED
         val service = buildService()
@@ -688,6 +704,31 @@ class ComicBookCollectionServiceTest {
         assertEquals(entryId, event.entryId)
         assertEquals(42L, event.comicId)
         assertEquals("Cover B", event.ownedCoverName)
+    }
+
+    @Test
+    fun testLinkByHandANewsstandCopyFilesOnlyIt() = runTest {
+        // Given: two February Conans Metron can't tell apart (FIX-101)
+        val service = buildService()
+        val ids =
+            List(2) { UUID.fromString(assertIs<Result.Success<ComicBookCollectionEntry>>(service.queueAddScan(userId, "071486024989", "02")).value.id.value) }
+        ids.forEach { store.rows[it] = store.rows.getValue(it).copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED) }
+        catalog.comicBooks += Fixtures.comicBook(131)
+
+        // When: the first is linked to #131
+        service.linkByHand(userId, ids[0].toString(), comicId = 131)
+
+        // Then: only it is filed, and no link is kept for the code
+        assertEquals(listOf(MockComicBookCollectionStore.Resolved(ids[0], 131, null, linkedByHand = true)), store.resolved)
+        assertTrue(store.barcodeLinks.isEmpty())
+
+        // When: it's unlinked again
+        service.linkByHand(userId, ids[1].toString(), comicId = 131)
+        service.unlinkByHand(userId, ids[0].toString())
+
+        // Then: the other stays linked
+        assertFalse(store.find(userId, ids[0])!!.isLinkedByHand)
+        assertTrue(store.find(userId, ids[1])!!.isLinkedByHand)
     }
 
     @Test

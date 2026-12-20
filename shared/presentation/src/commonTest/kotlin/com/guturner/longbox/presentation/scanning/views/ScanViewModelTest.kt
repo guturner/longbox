@@ -424,6 +424,40 @@ class ScanViewModelTest {
     }
 
     @Test
+    fun testCheckNewsstandCodeAlreadyOwnedMayBeAnotherYear() {
+        // Given: a February Conan the Barbarian in the collection (FIX-101)
+        repo.entries.value = listOf(Fixtures.comicBookCollectionEntry(OWNED, ownedComicBook, scannedBarcode = "07148602498902"))
+        val vm = newViewModel(initialMode = ScanMode.CHECK)
+
+        // When: a February Conan is checked in a shop
+        vm.onDetected("071486024989", "02")
+
+        // Then: not "you own this", since the code repeats every year, and it can still be bought
+        val card = assertNotNull(vm.state.value.ownership)
+        assertEquals("You may own this", card.title)
+        assertEquals(
+            "You have Series 1 (2024) #1 with this barcode. Newsstand barcodes repeat every year, so check the cover date.",
+            card.detail,
+        )
+        assertFalse(card.owned)
+        assertEquals("07148602498902", card.barcode?.fullBarcode)
+    }
+
+    @Test
+    fun testAddNewsstandCodeAlreadyOwnedAddsWithoutAskingAboutACopy() {
+        // Given (FIX-101)
+        repo.entries.value = listOf(Fixtures.comicBookCollectionEntry(OWNED, ownedComicBook, scannedBarcode = "07148602498902"))
+        val vm = newViewModel(initialMode = ScanMode.ADD)
+
+        // When
+        vm.onDetected("071486024989", "02")
+
+        // Then: another year's issue isn't another copy, so it's queued as its own comic
+        assertNull(vm.state.value.duplicatePending)
+        assertEquals(1, vm.state.value.sessionCount)
+    }
+
+    @Test
     fun testCheckSingleOwnedCopyOmitsCount() {
         // Given
         repo.entries.value = listOf(Fixtures.comicBookCollectionEntry(OWNED, ownedComicBook))

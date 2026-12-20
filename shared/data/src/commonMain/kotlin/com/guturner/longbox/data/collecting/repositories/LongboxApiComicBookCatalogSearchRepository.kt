@@ -45,6 +45,11 @@ class LongboxApiComicBookCatalogSearchRepository(private val apiClient: LongboxA
         parameter("number", issueNumber.trim())
     }.map { response -> response.issues.map(ComicBookMapper::asComicBook) }
 
+    override suspend fun searchIssuesByBarcode(barcode: String): Result<List<ComicBook>> = apiClient.get<IssueSearchResponse> {
+        url.takeFrom("$API_V1/catalog/issues")
+        parameter("barcode", barcode)
+    }.map { response -> response.issues.map(ComicBookMapper::asComicBook) }
+
     override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> = apiClient.get<StoryArcSearchResponse> {
         url.takeFrom("$API_V1/catalog/arcs")
         parameter("q", query)

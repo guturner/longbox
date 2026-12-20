@@ -19,6 +19,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
@@ -83,6 +84,58 @@ class LinkComicBookDialogTest {
         onNodeWithText("75960609558200211", substring = true).assertExists()
         onNodeWithText("marked as linked by hand", substring = true).assertExists()
         onNodeWithText("Type at least 2 letters", substring = true).assertExists()
+    }
+
+    @Test
+    fun testNewsstandCodeListsItsIssuesByCoverDate() = runComposeUiTest {
+        // Given: a February Conan; Metron lists the code on #71, Feb 1977 (FIX-101)
+        val conan71 = issue.copy(id = ComicBookId(71), issueNumber = ComicBookIssueNumber("71"), coverDate = CalendarDate(1977, 2, 1), upc = "0714860249802")
+        show(LinkComicBookState(scannedBarcode = "07148602498902", isPeriodical = true, barcodeMatches = Loadable.Ready(listOf(conan71))))
+
+        // Then: why the year is unknown, and the issue with its cover date
+        onNodeWithText("on a newsstand comic the small code is only the month", substring = true).assertExists()
+        onNodeWithText("later scans of it go to the same issue", substring = true).assertDoesNotExist()
+        onNodeWithText("Cover date Feb 1977").assertExists()
+
+        // When
+        onNodeWithText("Batman (2016) #71").performClick()
+
+        // Then
+        assertEquals(listOf("link 71"), calls)
+    }
+
+    @Test
+    fun testNewsstandCodeWithNothingListedPointsToTheSearch() = runComposeUiTest {
+        // When
+        show(LinkComicBookState(scannedBarcode = "07148602498902", isPeriodical = true, barcodeMatches = Loadable.Ready(emptyList())))
+
+        // Then
+        onNodeWithText("Metron lists no issues with this barcode. Search for the title instead.").assertExists()
+    }
+
+    @Test
+    fun testNewsstandLookupFailureCanBeRetried() = runComposeUiTest {
+        // Given
+        var retries = 0
+        setContent {
+            LinkComicBookDialog(
+                state = LinkComicBookState(scannedBarcode = "07148602498902", isPeriodical = true, barcodeMatches = Loadable.Failed(UiMessage("Offline"))),
+                onSeriesQueryChange = {},
+                onSelectSeries = {},
+                onIssueNumberChange = {},
+                onFindIssues = {},
+                onLink = {},
+                onBack = {},
+                onDismiss = {},
+                onRetryBarcodeMatches = { retries++ },
+            )
+        }
+
+        // When
+        onNodeWithText("Retry").performClick()
+
+        // Then
+        assertEquals(1, retries)
     }
 
     @Test
@@ -160,6 +213,7 @@ class LinkComicBookDialogTest {
                 seriesId: ComicBookSeriesId,
                 issueNumber: String,
             ): Result<List<ComicBook>> = Result.Success(listOf(issue))
+            override suspend fun searchIssuesByBarcode(barcode: String): Result<List<ComicBook>> = Result.Success(emptyList())
         }
         val links = object : ComicBookCollectionLinkRepository {
             override suspend fun linkComicBookCollectionEntry(

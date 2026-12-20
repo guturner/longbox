@@ -135,9 +135,10 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         code: String,
         addedAt: Instant,
         clientMutationId: String?,
+        mergeSameCode: Boolean,
     ): Pair<UUID, Boolean> {
         inserts += Insert(userId, code, addedAt, clientMutationId)
-        val existingId = idsByUserAndCode[userId to code]
+        val existingId = idsByUserAndCode[userId to code]?.takeIf { mergeSameCode }
         if (existingId != null) {
             val entry = rows[existingId]!!
             if (entry.state == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED) {
@@ -213,11 +214,16 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         entryId: UUID,
         issueId: Long,
         ownedCoverName: String?,
+        everyCopy: Boolean,
     ): List<UUID>? {
         if (owners[entryId] != userId) return null
         val code = rows.getValue(entryId).scannedBarcode
-        barcodeLinks[userId to code] = BarcodeLink(issueId, ownedCoverName)
-        val filed = rows.filter { (id, row) -> owners[id] == userId && row.scannedBarcode == code && (row.comicBook == null || row.isLinkedByHand) }.keys
+        if (everyCopy) barcodeLinks[userId to code] = BarcodeLink(issueId, ownedCoverName)
+        val filed = if (!everyCopy) {
+            setOf(entryId)
+        } else {
+            rows.filter { (id, row) -> owners[id] == userId && row.scannedBarcode == code && (row.comicBook == null || row.isLinkedByHand) }.keys
+        }
         filed.forEach { id ->
             resolved += Resolved(id, issueId, ownedCoverName, linkedByHand = true)
             rows[id] = rows.getValue(id).copy(
@@ -232,11 +238,14 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
     override suspend fun unlinkByHand(
         userId: UUID,
         entryId: UUID,
+        everyCopy: Boolean,
     ): List<UUID>? {
         if (owners[entryId] != userId) return null
         val code = rows.getValue(entryId).scannedBarcode
-        barcodeLinks.remove(userId to code)
-        val requeued = rows.filter { (id, row) -> owners[id] == userId && row.scannedBarcode == code && row.isLinkedByHand }.keys
+        if (everyCopy) barcodeLinks.remove(userId to code)
+        val requeued = rows.filter { (id, row) ->
+            owners[id] == userId && row.scannedBarcode == code && row.isLinkedByHand && (everyCopy || id == entryId)
+        }.keys
         requeued.forEach { id ->
             rows[id] = rows.getValue(id).copy(
                 state = ComicBookCollectionEntryLifecycleState.PENDING,
@@ -737,6 +746,15 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
     ): Result<List<ComicBook>> {
         issueQueries += seriesId to issueNumber
         return error?.let { Result.Failure(it) } ?: Result.Success(issues[seriesId to issueNumber].orEmpty())
+    }
+
+    /** Issues the catalog lists under a barcode (FIX-101). */
+    val issuesByBarcode = mutableMapOf<String, List<ComicBook>>()
+    val barcodeQueries = mutableListOf<String>()
+
+    override suspend fun searchIssuesByBarcode(barcode: String): Result<List<ComicBook>> {
+        barcodeQueries += barcode
+        return error?.let { Result.Failure(it) } ?: Result.Success(issuesByBarcode[barcode].orEmpty())
     }
 
     override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> {

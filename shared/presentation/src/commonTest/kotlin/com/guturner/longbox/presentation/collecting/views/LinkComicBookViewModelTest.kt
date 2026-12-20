@@ -67,6 +67,57 @@ class LinkComicBookViewModelTest {
     }
 
     @Test
+    fun testNewsstandCodeListsTheIssuesTheCatalogHasUnderIt() = runTest {
+        // Given: a February Conan the Barbarian Metron lists on four years' Februaries (FIX-101)
+        val februaries = listOf(Fixtures.comicBook(71, Fixtures.dcComicBookPublisher), Fixtures.comicBook(83, Fixtures.dcComicBookPublisher))
+        search.issuesByBarcode["07148602498902"] = februaries
+        val newsstand = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e2"), scannedBarcode = "07148602498902")
+
+        // When
+        val vm = LinkComicBookViewModel(newsstand, search, links, searchDebounceMillis = 0)
+
+        // Then: listed straight away, with no issue number to guess from the month
+        val state = vm.state.value
+        assertTrue(state.isPeriodical)
+        assertEquals(Loadable.Ready(februaries), state.barcodeMatches)
+        assertEquals("", state.issueNumber)
+        assertEquals(listOf("07148602498902"), search.barcodeQueries)
+
+        // When: one is picked
+        vm.link(februaries[1])
+
+        // Then
+        assertTrue(vm.state.value.isLinked)
+    }
+
+    @Test
+    fun testNewsstandMatchesThatFailCanBeAskedForAgain() = runTest {
+        // Given
+        search.searchError = ApplicationError.Offline
+        val newsstand = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e2"), scannedBarcode = "07148602498902")
+        val vm = LinkComicBookViewModel(newsstand, search, links, searchDebounceMillis = 0)
+        assertIs<Loadable.Failed>(vm.state.value.barcodeMatches)
+
+        // When
+        search.searchError = null
+        vm.loadBarcodeMatches()
+
+        // Then
+        assertEquals(Loadable.Ready(emptyList()), vm.state.value.barcodeMatches)
+    }
+
+    @Test
+    fun testFiveDigitCodeIsNotListedByBarcode() = runTest {
+        // When
+        val state = viewModel().state.value
+
+        // Then: it names one issue, so the series search is the way
+        assertFalse(state.isPeriodical)
+        assertNull(state.barcodeMatches)
+        assertTrue(search.barcodeQueries.isEmpty())
+    }
+
+    @Test
     fun testWithoutAnAddOnTheIssueNumberStartsBlank() = runTest {
         // When
         val vm = LinkComicBookViewModel(entry.copy(scannedBarcode = "759606095582"), search, links, searchDebounceMillis = 0)

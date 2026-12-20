@@ -268,6 +268,17 @@ class ScanViewModel(
                 )
             }
 
+            is ComicBookOwnership.SamePeriodicalCode -> {
+                val titles = result.copies.mapNotNull { it.comicBook?.displayTitle }.distinct().ifEmpty { listOf(formatCode(key)) }
+                OwnershipCard(
+                    title = "You may own this",
+                    detail = "You have ${titles.joinToString(", ")} with this barcode. Newsstand barcodes repeat every year, " +
+                        "so check the cover date.",
+                    owned = false,
+                    barcode = result.barcode,
+                )
+            }
+
             is ComicBookOwnership.NotOwned -> OwnershipCard(
                 title = "Not in your library",
                 detail = result.barcode.issueNumberHint?.let { "Issue #$it · cover ${result.barcode.coverVariant}" } ?: formatCode(key),

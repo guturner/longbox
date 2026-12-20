@@ -16,6 +16,8 @@ import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeReposit
  *  5. as Metron sometimes mistypes it (FIX-86): the main code's check digit entered twice, and the add-on cut to
  *     fit 17 digits, so Blue & Gold #2's 761941373065 00211 is stored as 76194137306550021. A match this way only
  *     counts if its issue number is the barcode's, since the mistyped form could be another issue's real code.
+ *  6. for a 1970s-80s newsstand code, as its cover prints it (FIX-101): without the check digit, 13 digits, which is
+ *     how Metron stores Conan the Barbarian #101's 071486024989 08, as 0714860249808.
  * The cover and printing actually owned are kept as [ResolvedBarcodeScan.ownedCoverName].
  */
 class ResolveBarcodeUseCase(private val comicBookBarcodeRepository: ComicBookBarcodeRepository) {
@@ -33,6 +35,12 @@ class ResolveBarcodeUseCase(private val comicBookBarcodeRepository: ComicBookBar
             when (val found = comicBookBarcodeRepository.findComicBookByBarcode(code)) {
                 is Result.Failure -> return found
                 is Result.Success -> found.value?.takeIf { it.isIssue(barcode.issueNumberHint) }?.let { return Result.Success(resolved(it, barcode)) }
+            }
+        }
+        barcode.printedPeriodicalBarcode?.let { printed ->
+            when (val found = comicBookBarcodeRepository.findComicBookByBarcode(printed)) {
+                is Result.Failure -> return found
+                is Result.Success -> found.value?.let { return Result.Success(resolved(it, barcode)) }
             }
         }
         return Result.Success(null)

@@ -44,6 +44,7 @@ class CatalogSearchRoutesTest {
         series += ComicBookSeriesSummary(ComicBookSeriesId(600), "Savage Avengers (2019)", marvel)
         storyArcs += StoryArcRef(StoryArcId(42), "Knightfall")
         issues[ComicBookSeriesId(500) to "1"] = listOf(Fixtures.comicBook(140_000))
+        issuesByBarcode["07148602498908"] = listOf(Fixtures.comicBook(16_459), Fixtures.comicBook(8_565))
     }
 
     private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) {
@@ -115,6 +116,34 @@ class CatalogSearchRoutesTest {
         // Then
         assertEquals(listOf(140_000L), response.body<IssueSearchResponse>().issues.map { it.id })
         assertEquals(listOf(ComicBookSeriesId(500) to "1"), search.issueQueries)
+    }
+
+    @Test
+    fun testSearchIssuesByBarcode() = testApplication {
+        // Given
+        api()
+
+        // When: a newsstand code, every year's August Conan (FIX-101)
+        val response = signedIn().get("$API_V1/catalog/issues?barcode=07148602498908")
+
+        // Then
+        assertEquals(listOf(16_459L, 8_565L), response.body<IssueSearchResponse>().issues.map { it.id })
+        assertEquals(listOf("07148602498908"), search.barcodeQueries)
+    }
+
+    @Test
+    fun testBadBarcodeSearchesNeverReachTheCatalog() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When
+        val letters = client.get("$API_V1/catalog/issues?barcode=0714860249x908")
+        val long = client.get("$API_V1/catalog/issues?barcode=${"7".repeat(18)}")
+
+        // Then
+        assertEquals(listOf(HttpStatusCode.BadRequest, HttpStatusCode.BadRequest), listOf(letters.status, long.status))
+        assertTrue(search.barcodeQueries.isEmpty())
     }
 
     @Test

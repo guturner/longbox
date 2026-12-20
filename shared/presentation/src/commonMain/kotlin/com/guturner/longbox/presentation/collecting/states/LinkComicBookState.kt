@@ -12,6 +12,16 @@ enum class LinkComicBookStep { SERIES, ISSUE }
 data class LinkComicBookState(
     /** The barcode actually scanned, which the copy keeps. */
     val scannedBarcode: String,
+    /**
+     * A 1976-1993 newsstand code, whose add-on is only the month (FIX-101): the link is for this copy alone, since
+     * the same code's other copies may be other years' issues.
+     */
+    val isPeriodical: Boolean = false,
+    /**
+     * For a newsstand code, every issue the catalog lists under it, one a year, to pick from without searching
+     * (FIX-101); null when there's nothing to list or before it's asked for.
+     */
+    val barcodeMatches: Loadable<List<ComicBook>>? = null,
     val step: LinkComicBookStep = LinkComicBookStep.SERIES,
     val seriesQuery: String = "",
     val seriesResults: Loadable<List<ComicBookSeriesSummary>> = Loadable.Ready(emptyList()),

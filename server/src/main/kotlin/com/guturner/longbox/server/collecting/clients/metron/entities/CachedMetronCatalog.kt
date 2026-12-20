@@ -29,7 +29,9 @@ import com.guturner.longbox.domain.common.map
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.constants.NEW_RELEASE_PUBLISHERS
+import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.repositories.ComicBookBarcodeRepository
+import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
 import com.guturner.longbox.server.collecting.clients.metron.MetronClient
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronArc
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssue
@@ -267,6 +269,30 @@ class CachedMetronCatalog(
         return Result.Success(comics)
     }
 
+    /**
+     * Each issue Metron lists under [barcode] in any form it may hold it, in full, by cover date: for a 1976-1993
+     * newsstand code, that month's issue of each year (Conan the Barbarian's 0714860249808 is on #65, #77, #89 and
+     * #101), to pick the one in hand from (FIX-101). Each is looked up through the cache, which keeps it for the link.
+     */
+    override suspend fun searchIssuesByBarcode(barcode: String): Result<List<ComicBook>> {
+        val parsed = (ComicBookBarcode.parse(barcode) as? ComicBookBarcodeParseResult.Valid)?.barcode ?: return Result.Success(emptyList())
+        val ids = linkedSetOf<Long>()
+        for (code in parsed.catalogForms) {
+            when (val found = metron.issuesByUpc(code)) {
+                is Result.Failure -> return found
+                is Result.Success -> found.value.forEach { ids += it.id }
+            }
+        }
+        val comics = mutableListOf<ComicBook>()
+        for (id in ids.take(MAX_BARCODE_MATCHES)) {
+            when (val comic = findComicBookById(ComicBookId(id))) {
+                is Result.Failure -> if (comic.error != ApplicationError.NotFound) return comic
+                is Result.Success -> comics += comic.value
+            }
+        }
+        return Result.Success(comics.sortedWith(compareBy(nullsLast()) { it.coverDate }))
+    }
+
     private suspend fun releasesFor(
         from: CalendarDate,
         to: CalendarDate,
@@ -429,6 +455,12 @@ class CachedMetronCatalog(
 
         /** An issue number in one series is rarely shared; a few covers a #1 and its reissue. */
         const val MAX_ISSUE_MATCHES = 5
+
+        /**
+         * Most issues listed for one barcode that are looked up: a newsstand code is on one a year, about 18 across
+         * its 1976-1993 run (FIX-101). Each new one costs a Metron request; after that they're cached.
+         */
+        const val MAX_BARCODE_MATCHES = 20
     }
 }
 

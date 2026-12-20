@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
+import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.presentation.collecting.states.LinkComicBookState
 import com.guturner.longbox.presentation.collecting.states.LinkComicBookStep
 import com.guturner.longbox.presentation.collecting.views.LinkComicBookViewModel
@@ -55,6 +56,7 @@ internal fun LinkComicBookDialog(
         onLink = viewModel::link,
         onBack = viewModel::back,
         onDismiss = onDismiss,
+        onRetryBarcodeMatches = viewModel::loadBarcodeMatches,
     )
 }
 
@@ -68,6 +70,7 @@ internal fun LinkComicBookDialog(
     onLink: (ComicBook) -> Unit,
     onBack: () -> Unit,
     onDismiss: () -> Unit,
+    onRetryBarcodeMatches: () -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -75,13 +78,22 @@ internal fun LinkComicBookDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Metron didn't recognise ${state.scannedBarcode}. Pick the issue yourself: this copy keeps the barcode you " +
-                        "scanned and is marked as linked by hand, and later scans of it go to the same issue.",
+                    if (state.isPeriodical) {
+                        "Metron can't tell which year ${state.scannedBarcode} is: on a newsstand comic the small code is only the " +
+                            "month. Pick the issue yourself: this copy keeps the barcode you scanned and is marked as linked by hand."
+                    } else {
+                        "Metron didn't recognise ${state.scannedBarcode}. Pick the issue yourself: this copy keeps the barcode you " +
+                            "scanned and is marked as linked by hand, and later scans of it go to the same issue."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 when (state.step) {
-                    LinkComicBookStep.SERIES -> SeriesStep(state, onSeriesQueryChange, onSelectSeries)
+                    LinkComicBookStep.SERIES -> {
+                        BarcodeMatches(state, onLink, onRetryBarcodeMatches)
+                        SeriesStep(state, onSeriesQueryChange, onSelectSeries)
+                    }
+
                     LinkComicBookStep.ISSUE -> IssueStep(state, onIssueNumberChange, onFindIssues, onLink)
                 }
                 state.error?.let { Text(it.text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -128,6 +140,37 @@ private fun SeriesStep(
     }
 }
 
+/**
+ * A newsstand code's issues as the catalog lists them, one a year, to tap the one in hand (FIX-101). Not shown for
+ * other codes; when the catalog lists none, the series search below is the way.
+ */
+@Composable
+private fun BarcodeMatches(
+    state: LinkComicBookState,
+    onLink: (ComicBook) -> Unit,
+    onRetry: () -> Unit,
+) {
+    when (val matches = state.barcodeMatches) {
+        null -> Unit
+
+        Loadable.Loading -> Hint("Looking up issues with this barcode…")
+
+        is Loadable.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(matches.message.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+            TextButton(onClick = onRetry) { Text("Retry") }
+        }
+
+        is Loadable.Ready -> if (matches.value.isEmpty()) {
+            Hint("Metron lists no issues with this barcode. Search for the title instead.")
+        } else {
+            Hint("Metron lists this barcode on these issues, one a year. Tap the one in your hand, or search below.")
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
+                items(matches.value, key = { it.id.value }) { comic -> Candidate(comic, enabled = !state.isLinking, onLink = onLink) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun IssueStep(
     state: LinkComicBookState,
@@ -159,29 +202,43 @@ private fun IssueStep(
         } else {
             Hint("Tap the issue that matches your copy.")
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-                items(issues.value, key = { it.id.value }) { comic ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !state.isLinking) { onLink(comic) }
-                            .padding(vertical = 6.dp)
-                            .testTag(LINK_CANDIDATE_TAG),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle, modifier = Modifier.width(56.dp))
-                        Column {
-                            Text(comic.displayTitle, style = MaterialTheme.typography.bodyLarge)
-                            listOfNotNull(comic.title, comic.storeDate?.let { "In stores $it" }, comic.upc?.let { "Metron's barcode: $it" })
-                                .forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
-                        }
-                    }
-                }
+                items(issues.value, key = { it.id.value }) { comic -> Candidate(comic, enabled = !state.isLinking, onLink = onLink) }
             }
         }
     }
     if (state.isLinking) Hint("Linking…")
 }
+
+/** One issue to link to, picked by its cover. Older books have no store date, so their cover date shows instead. */
+@Composable
+private fun Candidate(
+    comic: ComicBook,
+    enabled: Boolean,
+    onLink: (ComicBook) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onLink(comic) }
+            .padding(vertical = 6.dp)
+            .testTag(LINK_CANDIDATE_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle, modifier = Modifier.width(56.dp))
+        Column {
+            Text(comic.displayTitle, style = MaterialTheme.typography.bodyLarge)
+            val date = comic.storeDate?.let { "In stores $it" } ?: comic.coverDate?.let { "Cover date ${coverMonth(it)}" }
+            listOfNotNull(comic.title, date, comic.upc?.let { "Metron's barcode: $it" })
+                .forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
+        }
+    }
+}
+
+/** As a cover prints it: "Aug 1979". */
+internal fun coverMonth(date: CalendarDate): String = "${MONTHS[date.month - 1]} ${date.year}"
+
+private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 @Composable
 private fun Hint(text: String) {

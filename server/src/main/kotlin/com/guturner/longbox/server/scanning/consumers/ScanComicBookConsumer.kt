@@ -64,7 +64,8 @@ class ScanComicBookConsumer(
         }
 
         // A barcode the account linked by hand is filed that way, ahead of the catalog that couldn't match it (FIX-93).
-        store.barcodeLink(scan.userId, barcode.fullBarcode)?.let { link ->
+        // Not a newsstand code, whose link was for one year's issue of the month (FIX-101).
+        store.barcodeLink(scan.userId, barcode.fullBarcode)?.takeUnless { barcode.isPeriodical }?.let { link ->
             store.markResolved(scan.entryId, link.issueId, link.ownedCoverName, linkedByHand = true)
             events.publish(ComicBookCollectionEntryEvent.LookupSucceeded(scan.entryId, now(), link.issueId, link.ownedCoverName))
             containerContents?.entryChanged(scan.entryId)

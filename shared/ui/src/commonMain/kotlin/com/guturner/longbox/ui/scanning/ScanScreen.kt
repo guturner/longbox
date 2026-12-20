@@ -228,7 +228,7 @@ fun ManualEntryDialog(
                 OutlinedTextField(
                     upc,
                     { upc = it.filter(Char::isDigit).take(17) },
-                    label = { Text("UPC (12 digits)") },
+                    label = { Text("UPC (12 digits, or 11 as printed before 1987)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )

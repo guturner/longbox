@@ -116,6 +116,34 @@ class ResolveBarcodeUseCaseTest {
     }
 
     @Test
+    fun testPeriodicalAddOnIsLookedUpAsItsCoverPrintsIt() = runTest {
+        // Given: Metron stores Conan the Barbarian #101 (Aug 1979) without the check digit the cover leaves off (FIX-101)
+        val conan101 = Fixtures.comicBook(id = 101, series = Fixtures.batmanComicBookSeries, number = "101")
+        val metron = MockComicBookBarcodeRepository(mapOf("0714860249808" to conan101))
+        val scanned = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse("071486024989", "08")).barcode
+
+        // When
+        val result = ResolveBarcodeUseCase(metron)(scanned)
+
+        // Then: tried as scanned, then as printed
+        assertEquals(Result.Success(ResolvedBarcodeScan(conan101, ownedCoverName = null)), result)
+        assertEquals(listOf("07148602498908", "0714860249808"), metron.queried)
+    }
+
+    @Test
+    fun testCatalogFailureDuringThePrintedLookupIsReported() = runTest {
+        // Given
+        val down = object : ComicBookBarcodeRepository {
+            override suspend fun findComicBookByBarcode(barcode: String): Result<ComicBook?> =
+                if (barcode.length == 13) Result.Failure(ApplicationError.Offline) else Result.Success(null)
+        }
+        val scanned = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse("071486024989", "08")).barcode
+
+        // When / Then
+        assertEquals(Result.Failure(ApplicationError.Offline), ResolveBarcodeUseCase(down)(scanned))
+    }
+
+    @Test
     fun testCatalogFailureStopsTheFallbacks() = runTest {
         // Given: Metron is unreachable
         val down = object : ComicBookBarcodeRepository {

@@ -160,6 +160,15 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
         return searchError?.let { Result.Failure(it) } ?: Result.Success(issues[seriesId to issueNumber].orEmpty())
     }
 
+    /** Issues the catalog lists under a barcode (FIX-101). */
+    val issuesByBarcode = mutableMapOf<String, List<ComicBook>>()
+    val barcodeQueries = mutableListOf<String>()
+
+    override suspend fun searchIssuesByBarcode(barcode: String): Result<List<ComicBook>> {
+        barcodeQueries += barcode
+        return searchError?.let { Result.Failure(it) } ?: Result.Success(issuesByBarcode[barcode].orEmpty())
+    }
+
     override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> {
         storyArcQueries += query
         searchError?.let { return Result.Failure(it) }

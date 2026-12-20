@@ -137,6 +137,46 @@ class ComicBookBarcodeTest {
     }
 
     @Test
+    fun testPrintedPeriodicalBarcodeLeavesTheCheckDigitOff() {
+        // Given / When: Conan the Barbarian #101, Aug 1979, whose cover prints 0 71486 02498 and 08 (FIX-101)
+        val barcode = ComicBookBarcode(CONAN_UPC, null, periodicalCode = "08")
+
+        // Then: as Metron stores it
+        assertEquals("0714860249808", barcode.printedPeriodicalBarcode)
+        assertNull(ComicBookBarcode(upc, "00111").printedPeriodicalBarcode)
+        assertNull(ComicBookBarcode(upc, null).printedPeriodicalBarcode)
+    }
+
+    @Test
+    fun testParseElevenPrintedDigitsAddsTheCheckDigit() {
+        // Given / When: a 1976-1986 newsstand cover's 0 71486 02498, typed as printed, and its 08 (FIX-101)
+        val result = ComicBookBarcode.parse("0 71486 02498", "08")
+
+        // Then: the same barcode the camera reads from its bars
+        assertEquals(ComicBookBarcode(CONAN_UPC, null, periodicalCode = "08"), assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode)
+    }
+
+    @Test
+    fun testParseElevenDigitsWithoutAnAddOn() {
+        // Given / When
+        val result = ComicBookBarcode.parse(upc.dropLast(1))
+
+        // Then
+        assertEquals(ComicBookBarcode(upc, null), assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode)
+    }
+
+    @Test
+    fun testCatalogFormsOfEachKindOfCode() {
+        // Given / When / Then: a newsstand code is also tried as printed, without its check digit (FIX-101)
+        val newsstand = ComicBookBarcode(CONAN_UPC, null, periodicalCode = "08")
+        assertTrue(newsstand.isPeriodical)
+        assertEquals(listOf("07148602498908", "0714860249808"), newsstand.catalogForms)
+        assertFalse(ComicBookBarcode(upc, "00111").isPeriodical)
+        assertEquals(listOf("75960609558200111"), ComicBookBarcode(upc, "00111").catalogForms)
+        assertEquals(listOf(upc), ComicBookBarcode(upc, null).catalogForms)
+    }
+
+    @Test
     fun testFiveDigitAddOnIsTheSupplementNotAPeriodicalCode() {
         // Given / When
         val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse(upc, "00111")).barcode
