@@ -108,6 +108,9 @@ data class EbayConfig(
     val tokenUrl: String get() = "https://$apiHost/identity/v1/oauth2/token"
     val browseUrl: String get() = "https://$apiHost/buy/browse/v1/"
 
+    /** The Developer Analytics API, which says how much of each call limit is spent (FEAT-40). */
+    val analyticsUrl: String get() = "https://$apiHost/developer/analytics/v1_beta/"
+
     override fun toString() = "EbayConfig(clientId=$clientId, clientSecret=***, marketplaceId=$marketplaceId, sandbox=$sandbox)"
 }
 

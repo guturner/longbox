@@ -15,8 +15,9 @@ so you can switch providers with a one-line change and turn any of them off.
 providers:
   comicvine:
     enabled: true
-    requestsPerHour: 180            # per resource; ComicVine allows 200
     backgroundRequestsPerHour: 120  # library refresh share; 0 turns the refresh off
+    limits:                         # see "Rate limits and the API Monitor" below
+      hourly: { requests: 200, per: hour, perResource: true, warnAt: 75%, blockAt: 90% }
 capabilities:
   catalog:        [metron]
   storyArcs:      [comicvine, metron]
@@ -71,7 +72,7 @@ can join again.
 The API is free for **non-commercial use** at **200 requests per resource per hour** (issue lookups, arc lookups and
 arc searches each count separately). It also blocks clients that send bursts. Longbox:
 
-- **Paces every request** at one every 1.5 seconds, and keeps each resource under `requestsPerHour`.
+- **Paces every request** at one every 1.5 seconds, and keeps each resource under its `hourly` limit's `blockAt`.
 - **Never makes a page wait for ComicVine's budget.** When it's spent, or ComicVine says to slow down, that
   resource rests for an hour and Longbox shows Metron's details instead.
 - **Reads the library from the cache only.** Opening a comic looks it up if it isn't cached yet. A background
@@ -95,13 +96,54 @@ arc searches each count separately). It also blocks clients that send bursts. Lo
 Running the server outside Docker, set `COMICVINE_API_KEY_FILE` (or `COMICVINE_API_KEY`) and
 `INTEGRATIONS_FILE` in its environment.
 
+## Rate limits and the API Monitor (FEAT-40)
+
+Each provider's `limits` say what it allows and how much of that Longbox may spend:
+
+```yaml
+  metron:
+    limits:
+      burst:     { requests: 20,   per: minute, warnAt: 80%, blockAt: 90% }
+      sustained: { requests: 5000, per: day,    warnAt: 75%, blockAt: 90% }
+```
+
+| Setting | Meaning |
+|---|---|
+| `requests`, `per` | The provider's published limit: so many requests per `second`, `minute`, `hour`, `day`, or a number of seconds. |
+| `perResource` | Counted for each resource on its own, as ComicVine counts each endpoint. Default `false`. |
+| `warnAt` | Where the API Monitor turns amber. A share of `requests` (`75%`) or a count. Default 75%. |
+| `blockAt` | Where Longbox stops sending, so the provider's limit is never reached: a limit of a minute or less makes requests wait for a slot, a longer one refuses them (pages fall back or say to try later). Default 90%. |
+
+Leave `limits` out and Longbox uses each provider's published limits, blocking where the older settings said:
+`METRON_REQUESTS_PER_MINUTE` (18) and `METRON_REQUESTS_PER_DAY` (4,500), ComicVine's `requestsPerHour` (180), and
+`EBAY_REQUESTS_PER_DAY` (4,500). A `limits` block replaces those.
+
+**The API Monitor** (home screen → Menu → API Monitor, in every app) charts each provider's requests over the last
+hour, 24 hours or 7 days, by resource and outcome (succeeded, rate limited, failed, or held back at `blockAt`), and
+each limit's window against its warn and block thresholds. The thresholds are read-only there: they're this file's.
+Where the usage comes from:
+
+| Provider | Usage | How |
+|---|---|---|
+| **Metron** | Reported by Metron | Every answer carries `X-RateLimit-Burst-*` and `X-RateLimit-Sustained-*` headers (limit, remaining, reset). Longbox also backs off when either runs out. |
+| **eBay** | Reported by eBay | The Developer Analytics API's [`getRateLimits`](https://developer.ebay.com/api-docs/developer/analytics/resources/rate_limit/methods/getRateLimits), with the same application token as Browse, asked at most every 5 minutes. If your keyset can't use it, Longbox counts instead. |
+| **ComicVine** | Estimated by Longbox | ComicVine has no usage API, so Longbox counts every request it sends in a sliding window per resource, the way ComicVine counts. |
+
+Counts are kept a minute at a time in Postgres (`api_usage`) for eight days, and written every 30 seconds, so a
+restart loses at most half a minute of them. A limit's own count (Metron's, eBay's) shows once the provider has
+answered since the restart; until then the monitor shows Longbox's.
+
 ## Adding a provider
 
 1. **A client package** under `server/.../clients/<name>/`. It implements the domain interfaces for the jobs
    it can do: `IssueDetailsRepository`, `StoryArcCatalogRepository`, or `ComicBookMarketplaceRepository`.
    Follow ComicVine's rules: a `RateLimiter`, a `CredentialGuard`, and a Postgres cache.
-2. **An entry in `Integrations.Provider`**, listing those jobs.
-3. **A line in `Integrations.build`**, which builds it when it's enabled and has its key.
+2. **An entry in `Integrations.Provider`**, listing those jobs and its published limits.
+3. **A line in `Integrations.build`**, which builds it when it's enabled and has its key, with
+   `rateLimiterFor(limits(id))` as its limiter, and adds it to the monitored providers.
+4. **For the API Monitor**, the client calls `ApiUsageRecorder.record` for each request it meant to send. If the
+   provider says how much is spent (headers or a usage API), the client implements `ProviderUsageReporter` too;
+   otherwise the monitor estimates from the counts. Its limits go in its `integrations.yml` block, like any other.
 
 The domain chooses between providers (`EnrichComicBooksUseCase`, `FindStoryArcUseCase`,
 `SearchStoryArcsUseCase`), so nothing else changes.

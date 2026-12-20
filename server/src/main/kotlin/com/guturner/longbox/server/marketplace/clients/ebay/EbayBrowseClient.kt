@@ -1,8 +1,11 @@
 package com.guturner.longbox.server.marketplace.clients.ebay
 
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
+import com.guturner.longbox.domain.monitoring.constants.ApiRequestOutcome
+import com.guturner.longbox.server.common.ApiUsageRecorder
 import com.guturner.longbox.server.common.EbayConfig
+import com.guturner.longbox.server.common.RateLimiter
 import com.guturner.longbox.server.marketplace.clients.ebay.dtos.EbaySearchResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -43,9 +46,11 @@ interface EbaySearch {
 class EbayBrowseClient(
     private val config: EbayConfig,
     private val tokens: EbayTokenProvider,
-    private val limiter: MetronRateLimiter,
+    private val limiter: RateLimiter,
     private val guard: EbayCredentialGuard,
     private val http: HttpClient = defaultHttpClient(),
+    /** Told of every search, for the API Monitor (FEAT-40). */
+    private val usage: ApiUsageRecorder = ApiUsageRecorder.NONE,
 ) : EbaySearch {
     private val log = LoggerFactory.getLogger(EbayBrowseClient::class.java)
 
@@ -76,7 +81,10 @@ class EbayBrowseClient(
                 is Result.Failure -> return minted
                 is Result.Success -> minted.value
             }
-            if (!limiter.acquire()) return Result.Failure(EbayErrors.dailyLimitReached())
+            if (!limiter.acquire()) {
+                usage.record(IntegrationId.EBAY, RESOURCE, ApiRequestOutcome.HELD_BACK)
+                return Result.Failure(EbayErrors.dailyLimitReached())
+            }
             val response: HttpResponse = try {
                 http.get(url) {
                     bearerAuth(token)
@@ -85,8 +93,15 @@ class EbayBrowseClient(
                 }
             } catch (e: IOException) {
                 log.warn("eBay search failed: {}", e.javaClass.simpleName)
+                usage.record(IntegrationId.EBAY, RESOURCE, ApiRequestOutcome.FAILED)
                 return Result.Failure(EbayErrors.unreachable())
             }
+            val outcome = when {
+                response.status.value in 200..299 -> ApiRequestOutcome.SUCCEEDED
+                response.status == HttpStatusCode.TooManyRequests -> ApiRequestOutcome.RATE_LIMITED
+                else -> ApiRequestOutcome.FAILED
+            }
+            usage.record(IntegrationId.EBAY, RESOURCE, outcome)
 
             when {
                 response.status.value in 200..299 -> return Result.Success(response.body())
@@ -118,6 +133,9 @@ class EbayBrowseClient(
     companion object {
         /** eBay's "Comics & Graphic Novels" category. */
         const val COMICS_CATEGORY_ID = "259104"
+
+        /** How the API Monitor names Browse searches; eBay counts them all against one daily limit. */
+        const val RESOURCE = "browse"
         private const val PAGE_SIZE = 100
         private const val MARKETPLACE_HEADER = "X-EBAY-C-MARKETPLACE-ID"
         private const val SECONDS_PER_HOUR = 3_600L

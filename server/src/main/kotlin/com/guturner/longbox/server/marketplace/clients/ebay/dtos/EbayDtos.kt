@@ -55,3 +55,32 @@ data class EbayAspectDistribution(
 
 @Serializable
 data class EbayAspectValue(val localizedAspectValue: String? = null)
+
+/** The Developer Analytics API's `getRateLimits` answer (FEAT-40): each API's call limits and how much is left. */
+@Serializable
+data class EbayRateLimitsResponse(val rateLimits: List<EbayRateLimit> = emptyList())
+
+@Serializable
+data class EbayRateLimit(
+    val apiContext: String? = null,
+    val apiName: String? = null,
+    val apiVersion: String? = null,
+    val resources: List<EbayRateLimitResource> = emptyList(),
+)
+
+/** A resource such as "buy.browse", with a rate for each of its time windows. */
+@Serializable
+data class EbayRateLimitResource(
+    val name: String,
+    val rates: List<EbayRate> = emptyList(),
+)
+
+/** [limit] calls per [timeWindow] seconds, [remaining] of them left until [reset] (ISO 8601). */
+@Serializable
+data class EbayRate(
+    val count: Long? = null,
+    val limit: Long? = null,
+    val remaining: Long? = null,
+    val reset: String? = null,
+    val timeWindow: Long? = null,
+)

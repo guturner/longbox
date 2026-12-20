@@ -37,6 +37,7 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | 🗂️ | **Dividers** | Stand dividers between the comics in a box, in six colours, with a title handwritten on the tab. Long-press one to move it; each takes a comic's room. |
 | 🌈 | **Story arcs** | ComicVine's or Metron's arcs and events, or your own, shown on covers in colour. Your comics' arcs join your list by themselves; give any an alias to sort and search by. |
 | 🔌 | **Integrations** | Turn Metron, ComicVine and eBay on or off, or swap who does what, in one [`integrations.yml`](docs/INTEGRATIONS.md). |
+| 📈 | **API Monitor** | Charts of your server's Metron, ComicVine and eBay usage against each limit, with the warn and block thresholds from `integrations.yml`. Metron and eBay report their own counts; ComicVine's are estimated. |
  
 ## 🗂️ Project layout
  

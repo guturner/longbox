@@ -1,11 +1,13 @@
 package com.guturner.longbox.server.common
 
 import com.guturner.longbox.domain.common.IntegrationId
+import com.guturner.longbox.domain.monitoring.entities.ApiLimit
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IntegrationsConfigTest {
@@ -107,7 +109,8 @@ class IntegrationsConfigTest {
             "capabilities:\n  storyArcs: { metron: 1 }" to "capabilities.storyArcs must be a list of providers",
             "capabilities:\n  storyArcs: [[metron]]" to "isn't a provider name",
             "providers:\n  comicvine: { enabled: maybe }" to "providers.comicvine.enabled must be true or false",
-            "providers:\n  comicvine: { limits: { hourly: 1 } }" to "providers.comicvine.limits must be a single value",
+            "providers:\n  comicvine: { pacing: { hourly: 1 } }" to "providers.comicvine.pacing must be a single value",
+            "providers:\n  comicvine: { limits: { hourly: 1 } }" to "providers.comicvine.limits.hourly must be a set of name: value pairs",
             "providers:\n  ComicVine: {}" to "\"ComicVine\" isn't a provider name",
             "providers: {\n" to "isn't valid YAML",
         )
@@ -151,5 +154,65 @@ class IntegrationsConfigTest {
     @Test
     fun testABlankIntegrationsFileIsTheDefaults() {
         assertEquals(IntegrationsConfig(), IntegrationsConfig.fromEnvironment(mapOf("INTEGRATIONS_FILE" to " ")))
+    }
+
+    @Test
+    fun testLimitsAreReadForEachProvider() {
+        // Given (FEAT-40)
+        val yaml =
+            """
+            providers:
+              metron:
+                limits:
+                  burst:     { requests: 20, per: minute, warnAt: 80%, blockAt: 90% }
+                  sustained: { requests: 5000, per: day, warnAt: 3000, blockAt: 4500 }
+              comicvine:
+                backgroundRequestsPerHour: 100
+                limits:
+                  hourly: { requests: 200, per: 3600, perResource: true }
+            """.trimIndent()
+
+        // When
+        val config = IntegrationsConfig.parse(yaml)
+
+        // Then: shares round down; left out, warn is 75% and block 90%
+        assertEquals(
+            listOf(ApiLimit("burst", 20, 60, warnAt = 16, blockAt = 18), ApiLimit("sustained", 5_000, 86_400, warnAt = 3_000, blockAt = 4_500)),
+            config.settings(metron).limits,
+        )
+        assertEquals(listOf(ApiLimit("hourly", 200, 3_600, warnAt = 150, blockAt = 180, perResource = true)), config.settings(comicVine).limits)
+        assertEquals(100, config.settings(comicVine).int("backgroundRequestsPerHour"))
+        assertNull(config.settings(IntegrationId.EBAY).limits, "left out: Longbox's defaults apply")
+    }
+
+    @Test
+    fun testMistakesInLimitsNameTheSetting() {
+        val mistakes = mapOf(
+            "burst: { per: minute }" to "providers.metron.limits.burst.requests must be a whole number above 0",
+            "burst: { requests: 20, per: fortnight }" to "providers.metron.limits.burst.per must be second, minute, hour, day",
+            "burst: { requests: 20, per: minute, blockAt: 25 }" to "providers.metron.limits.burst.blockAt must be 1 to its requests (20)",
+            "burst: { requests: 20, per: minute, warnAt: 19, blockAt: 18 }" to "providers.metron.limits.burst.warnAt must be 1 to its blockAt (18)",
+            "burst: { requests: 20, per: minute, blockAt: 150% }" to "providers.metron.limits.burst.blockAt must be a share like 90%",
+            "burst: { requests: 20, per: minute, blockAt: lots }" to "providers.metron.limits.burst.blockAt must be a share like 90%",
+            "burst: { requests: 20, per: minute, perResource: yes please }" to "providers.metron.limits.burst.perResource must be true or false",
+            "burst: { requests: 20, per: minute, every: 1 }" to "providers.metron.limits.burst has an unknown setting \"every\"",
+            "{}" to "providers.metron.limits needs at least one limit",
+        )
+        mistakes.forEach { (limits, message) ->
+            val yaml = "providers:\n  metron:\n    limits:\n      $limits\n"
+            val error = assertFailsWith<IntegrationsConfigException>(yaml) { IntegrationsConfig.parse(yaml) }
+            assertTrue(error.message!!.contains(message), "\"${error.message}\" should say $message")
+        }
+    }
+
+    @Test
+    fun testTheShippedFilesParse() {
+        // Then: both deploy setups' files, with their limits
+        listOf("../deploy/local/integrations.yml", "../deploy/synology/integrations.yml").map(::File).filter { it.isFile }.forEach { file ->
+            val config = IntegrationsConfig.parse(file.readText())
+            assertEquals(listOf("burst", "sustained"), config.settings(metron).limits?.map { it.key }, file.path)
+            assertEquals(listOf("hourly"), config.settings(comicVine).limits?.map { it.key }, file.path)
+            assertEquals(listOf("daily"), config.settings(IntegrationId.EBAY).limits?.map { it.key }, file.path)
+        }
     }
 }

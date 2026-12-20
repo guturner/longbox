@@ -2,6 +2,7 @@ package com.guturner.longbox.server.collecting.clients.comicvine
 
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.monitoring.constants.ApiRequestOutcome
 import com.guturner.longbox.server.collecting.clients.comicvine.dtos.ComicVineRef
 import com.guturner.longbox.server.common.ComicVineConfig
 import com.guturner.longbox.server.common.CredentialGuard
@@ -32,6 +33,9 @@ class ComicVineClientTest {
     private var answer: MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { json(ComicVineSamples.ISSUE) }
     private var clock = 0L
 
+    /** What the client counted for the API Monitor (FEAT-40). */
+    private val counted = mutableListOf<Pair<String, ApiRequestOutcome>>()
+
     private fun client(requestsPerHour: Int = 100) = ComicVineClient(
         ComicVineConfig(apiKey = "s3cret-key", userAgent = "Longbox/1.0 (test)"),
         ComicVineLimits(requestsPerHour = requestsPerHour, backgroundRequestsPerHour = 0),
@@ -45,6 +49,7 @@ class ComicVineClientTest {
         pace = RateLimiter(listOf(RateLimiter.Window(1_500, 1, waits = true)), nowMillis = { clock }, sleep = { clock += it }),
         budget = { RateLimiter(listOf(RateLimiter.Window(RateLimiter.HOUR, requestsPerHour, waits = false)), nowMillis = { clock }) },
         nowMillis = { clock },
+        usage = { _, resource, outcome -> counted += resource to outcome },
     )
 
     private fun MockRequestHandleScope.json(
@@ -311,5 +316,42 @@ class ComicVineClientTest {
     fun testTheDefaultClientIsBuilt() {
         ComicVineClient.defaultHttpClient().close()
         ComicVineClient(ComicVineConfig("k", "ua"), ComicVineLimits())
+    }
+
+    @Test
+    fun testEveryRequestIsCountedForTheMonitor() = runTest {
+        // Given: two issue lookups a hour allowed (FEAT-40)
+        val client = client(requestsPerHour = 2)
+
+        // When: one found, one rate limited, then the issue budget is spent; an arc search still goes
+        client.issue(1)
+        answer = { json(ComicVineSamples.RATE_LIMITED) }
+        client.issue(2)
+        client.issue(3)
+        answer = { json(ComicVineSamples.SEARCH) }
+        client.searchStoryArcs("court of owls")
+
+        // Then: ComicVine says nothing of its budget, so these counts are all the monitor has
+        assertEquals(
+            listOf(
+                "issue" to ApiRequestOutcome.SUCCEEDED,
+                "issue" to ApiRequestOutcome.RATE_LIMITED,
+                "issue" to ApiRequestOutcome.HELD_BACK,
+                "story_arcs" to ApiRequestOutcome.SUCCEEDED,
+            ),
+            counted,
+        )
+    }
+
+    @Test
+    fun testABlockPageIsCountedAsFailed() = runTest {
+        // Given
+        answer = { respond(ComicVineSamples.BLOCK_PAGE, HttpStatusCode.Forbidden, headersOf(HttpHeaders.ContentType, "text/html")) }
+
+        // When
+        client().issue(1)
+
+        // Then
+        assertEquals(listOf("issue" to ApiRequestOutcome.FAILED), counted)
     }
 }

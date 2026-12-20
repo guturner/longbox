@@ -1,12 +1,15 @@
 package com.guturner.longbox.server.collecting.clients.comicvine
 
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.monitoring.constants.ApiRequestOutcome
 import com.guturner.longbox.server.collecting.clients.comicvine.dtos.ComicVineIssue
 import com.guturner.longbox.server.collecting.clients.comicvine.dtos.ComicVineRef
 import com.guturner.longbox.server.collecting.clients.comicvine.dtos.ComicVineResponse
 import com.guturner.longbox.server.collecting.clients.comicvine.dtos.ComicVineStatus
 import com.guturner.longbox.server.collecting.clients.comicvine.dtos.ComicVineStoryArc
+import com.guturner.longbox.server.common.ApiUsageRecorder
 import com.guturner.longbox.server.common.ComicVineConfig
 import com.guturner.longbox.server.common.CredentialGuard
 import com.guturner.longbox.server.common.RateLimiter
@@ -37,6 +40,8 @@ import java.util.concurrent.ConcurrentHashMap
  *  - Once ComicVine rejects the key, or answers with a page that isn't JSON (its firewall's block page), the
  *    [guard] stops every further request until the server restarts. Retrying is how IPs get banned.
  *  - The key goes in the query string, as ComicVine requires, so URLs are never logged.
+ *  - ComicVine doesn't say how much of its budget is spent, so every request is counted through [usage] and the API
+ *    Monitor estimates it from those counts (FEAT-40).
  */
 class ComicVineClient(
     private val config: ComicVineConfig,
@@ -46,6 +51,7 @@ class ComicVineClient(
     private val pace: RateLimiter = RateLimiter(listOf(RateLimiter.Window(PACE_MILLIS, 1, waits = true))),
     budget: () -> RateLimiter = { RateLimiter(listOf(RateLimiter.Window(RateLimiter.HOUR, limits.requestsPerHour, waits = false))) },
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val usage: ApiUsageRecorder = ApiUsageRecorder.NONE,
 ) {
     private val log = LoggerFactory.getLogger(ComicVineClient::class.java)
     private val budgets = RESOURCES.associateWith { budget() }
@@ -81,8 +87,10 @@ class ComicVineClient(
         serializer: KSerializer<T>,
     ): Result<T?> {
         guard.reason?.let { return Result.Failure(ApplicationError.Unauthorized) }
-        if (nowMillis() < (pausedUntil[resource] ?: 0L)) return Result.Failure(ApplicationError.RateLimited(SECONDS_PER_HOUR))
-        if (!budgets.getValue(resource).acquire()) return Result.Failure(ApplicationError.RateLimited(SECONDS_PER_HOUR))
+        if (nowMillis() < (pausedUntil[resource] ?: 0L) || !budgets.getValue(resource).acquire()) {
+            usage.record(IntegrationId.COMICVINE, resource, ApiRequestOutcome.HELD_BACK)
+            return Result.Failure(ApplicationError.RateLimited(SECONDS_PER_HOUR))
+        }
         pace.acquire()
 
         val url = URLBuilder(BASE + path).apply {
@@ -99,9 +107,17 @@ class ComicVineClient(
             response.status.value to response.bodyAsText()
         } catch (e: IOException) {
             log.warn("ComicVine {} request failed: {}", resource, e.javaClass.simpleName)
+            usage.record(IntegrationId.COMICVINE, resource, ApiRequestOutcome.FAILED)
             return Result.Failure(ApplicationError.Offline)
         }
-        return read(resource, status, body, serializer)
+        return read(resource, status, body, serializer).also { result ->
+            val outcome = when {
+                result is Result.Success -> ApiRequestOutcome.SUCCEEDED
+                (result as Result.Failure).error is ApplicationError.RateLimited -> ApiRequestOutcome.RATE_LIMITED
+                else -> ApiRequestOutcome.FAILED
+            }
+            usage.record(IntegrationId.COMICVINE, resource, outcome)
+        }
     }
 
     private fun <T> read(
@@ -148,7 +164,9 @@ class ComicVineClient(
         private const val ISSUE = "issue"
         private const val STORY_ARC = "story_arc"
         private const val STORY_ARCS = "story_arcs"
-        private val RESOURCES = listOf(ISSUE, STORY_ARC, STORY_ARCS)
+
+        /** The resources ComicVine counts separately, each with its own hourly budget. */
+        val RESOURCES = listOf(ISSUE, STORY_ARC, STORY_ARCS)
         private val FILTER_SEPARATORS = Regex("[,:]")
         private const val ISSUE_FIELDS = "id,name,issue_number,deck,description,story_arc_credits,character_credits,site_detail_url"
         private const val STORY_ARC_FIELDS = "id,name,deck,description,image,site_detail_url"

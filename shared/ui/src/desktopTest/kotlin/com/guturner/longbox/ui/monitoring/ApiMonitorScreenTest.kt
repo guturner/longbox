@@ -1,0 +1,176 @@
+package com.guturner.longbox.ui.monitoring
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.runComposeUiTest
+import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.IntegrationId
+import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.monitoring.constants.ApiRequestOutcome
+import com.guturner.longbox.domain.monitoring.constants.ApiUsageRange
+import com.guturner.longbox.domain.monitoring.constants.ApiUsageSource
+import com.guturner.longbox.domain.monitoring.entities.ApiLimit
+import com.guturner.longbox.domain.monitoring.entities.ApiLimitStatus
+import com.guturner.longbox.domain.monitoring.entities.ApiProviderUsage
+import com.guturner.longbox.domain.monitoring.entities.ApiUsageCount
+import com.guturner.longbox.domain.monitoring.entities.ApiUsageReport
+import com.guturner.longbox.domain.monitoring.entities.ApiWindowSeries
+import com.guturner.longbox.domain.monitoring.repositories.ApiUsageRepository
+import com.guturner.longbox.presentation.monitoring.views.ApiMonitorViewModel
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+/** Menu → API Monitor (FEAT-40). */
+@OptIn(ExperimentalTestApi::class)
+class ApiMonitorScreenTest {
+
+    private val burst = ApiLimit("burst", 20, 60, warnAt = 16, blockAt = 18)
+    private val hourly = ApiLimit("hourly", 200, 3_600, warnAt = 150, blockAt = 180, perResource = true)
+
+    private val report = ApiUsageReport(
+        range = ApiUsageRange.HOUR,
+        bucketStarts = listOf(0L, 60_000L, 120_000L, 180_000L),
+        providers = listOf(
+            ApiProviderUsage(
+                IntegrationId.METRON,
+                resources = listOf("issue"),
+                limits = listOf(burst),
+                statuses = listOf(
+                    ApiLimitStatus("burst", null, used = 17, remaining = 3, resetsAtEpochMillis = 240_000 + 40_000, source = ApiUsageSource.REPORTED),
+                ),
+                requests = listOf(ApiUsageCount(3, "issue", ApiRequestOutcome.SUCCEEDED, 17), ApiUsageCount(3, "issue", ApiRequestOutcome.HELD_BACK, 2)),
+                windows = listOf(ApiWindowSeries("burst", null, listOf(0, 0, 0, 17))),
+            ),
+            ApiProviderUsage(
+                IntegrationId.COMICVINE,
+                resources = listOf("issue", "story_arc"),
+                limits = listOf(hourly),
+                statuses = listOf(
+                    ApiLimitStatus("hourly", "issue", 12, 188, null, ApiUsageSource.ESTIMATED),
+                    ApiLimitStatus("hourly", "story_arc", 0, 200, null, ApiUsageSource.ESTIMATED),
+                ),
+                requests = emptyList(),
+                windows = listOf(ApiWindowSeries("hourly", "issue", listOf(0, 4, 8, 12)), ApiWindowSeries("hourly", "story_arc", listOf(0, 0, 0, 0))),
+            ),
+        ),
+        generatedAtEpochMillis = 240_000,
+    )
+
+    private var answer: Result<ApiUsageReport> = Result.Success(report)
+    private val asked = mutableListOf<ApiUsageRange>()
+    private val repository = object : ApiUsageRepository {
+        override suspend fun usage(range: ApiUsageRange): Result<ApiUsageReport> {
+            asked += range
+            return answer
+        }
+    }
+
+    @Test
+    fun testTheChosenLimitShowsWithItsThresholds() = runComposeUiTest {
+        // Given
+        val vm = ApiMonitorViewModel(repository)
+
+        // When
+        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+
+        // Then: thresholds as read-only labels, and the card says who counted
+        onNodeWithText("Warn at 16").assertExists()
+        onNodeWithText("Block at 18").assertExists()
+        onNodeWithText("17 of 20").assertExists()
+        onNodeWithTag("limit-burst-all").assertExists()
+        onNodeWithText("Reported by the provider", substring = true).assertTextContains("frees up in 40 s", substring = true)
+        onNodeWithText("can't be changed here", substring = true).assertExists()
+    }
+
+    @Test
+    fun testTappingABarShowsItsNumbers() = runComposeUiTest {
+        // Given
+        val vm = ApiMonitorViewModel(repository)
+        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+        onNodeWithTag(BAR_DETAILS_TAG).assertTextContains("Tap or point at a bar", substring = true)
+
+        // When: the last of four bars
+        onNodeWithTag(REQUESTS_CHART_TAG).performTouchInput { click(centerRight.copy(x = centerRight.x - 2f)) }
+
+        // Then
+        assertEquals(3, vm.state.value.selectedBucket)
+        onNodeWithTag(BAR_DETAILS_TAG).assertTextContains("19 requests (Succeeded 17, Held back 2) · Window peaked at 17 of 20", substring = true)
+    }
+
+    @Test
+    fun testPointingWithAMouseShowsABarsNumbersToo() = runComposeUiTest {
+        // Given
+        val vm = ApiMonitorViewModel(repository)
+        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+
+        // When
+        onNodeWithTag(WINDOW_CHART_TAG).performMouseInput { moveTo(centerLeft.copy(x = 2f)) }
+
+        // Then
+        assertEquals(0, vm.state.value.selectedBucket)
+    }
+
+    @Test
+    fun testFiltersChangeWhatsShown() = runComposeUiTest {
+        // Given
+        val vm = ApiMonitorViewModel(repository)
+        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+
+        // When: ComicVine, then one of its resources, then a range
+        onNodeWithText("ComicVine").performClick()
+        onNodeWithText("story_arc").performClick()
+        onNodeWithText("Last 7 days").performClick()
+
+        // Then: the new range is fetched on the main thread, so wait for it
+        waitUntil(timeoutMillis = 5_000) { asked.size == 2 }
+        assertEquals(IntegrationId.COMICVINE, vm.state.value.providerUsage?.provider)
+        assertEquals("story_arc", vm.state.value.resource)
+        assertEquals(listOf(ApiUsageRange.DAY, ApiUsageRange.WEEK), asked)
+    }
+
+    @Test
+    fun testAnOutcomeCanBeHidden() = runComposeUiTest {
+        // Given
+        val vm = ApiMonitorViewModel(repository)
+        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+
+        // When
+        onNodeWithText("Held back").performClick()
+
+        // Then
+        assertEquals(mapOf(ApiRequestOutcome.SUCCEEDED to 17), vm.state.value.chart?.bars?.last())
+    }
+
+    @Test
+    fun testAFailedLoadCanBeTriedAgain() = runComposeUiTest {
+        // Given
+        answer = Result.Failure(ApplicationError.Offline)
+        val vm = ApiMonitorViewModel(repository)
+        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+
+        // When
+        answer = Result.Success(report)
+        onNodeWithText("Try again").performClick()
+
+        // Then
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("17 of 20").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun testWhichBarAPointIsIn() {
+        // Then
+        assertEquals(0, barAt(0f, 100f, 4))
+        assertEquals(3, barAt(99f, 100f, 4))
+        assertNull(barAt(100f, 100f, 4))
+        assertNull(barAt(-1f, 100f, 4))
+        assertNull(barAt(10f, 100f, 0))
+    }
+}
