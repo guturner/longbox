@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,18 +47,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import com.guturner.longbox.ui.ScannerContent
 import java.util.concurrent.Executors
 
 /**
  * CameraX preview + ZXing. ZXing is used instead of ML Kit because comic barcodes carry the issue,
- * cover and printing in the EAN-5 add-on, which ZXing returns as UPC_EAN_EXTENSION metadata and
- * ML Kit's supported-format list does not include.
+ * cover and printing in the EAN-5 add-on (or, on 1970s-80s newsstand books, the month in an EAN-2), which
+ * ZXing returns as UPC_EAN_EXTENSION metadata and ML Kit's supported-format list does not include.
  */
 object CameraBarcodeScanner : ScannerContent {
 
     @Composable
     override fun Content(
+        format: ComicBookBarcodeFormat,
         onDetected: (mainCode: String, addOn: String?) -> Boolean,
         onClose: () -> Unit,
     ) {
@@ -83,7 +86,7 @@ object CameraBarcodeScanner : ScannerContent {
         val previewView = remember { PreviewView(context).apply { keepScreenOn = true } }
         var progress by remember { mutableStateOf(ScanProgress()) }
         val analyzer = remember {
-            ComicBarcodeAnalyzer { next ->
+            ComicBarcodeAnalyzer(format) { next ->
                 // Analyzer runs on a background executor; hop to main for UI callbacks.
                 ContextCompat.getMainExecutor(context).execute {
                     val previous = progress
@@ -96,6 +99,9 @@ object CameraBarcodeScanner : ScannerContent {
                 }
             }
         }
+
+        // A new format starts the scan in progress over, waiting for the other add-on (FIX-101).
+        SideEffect { analyzer.format = format }
 
         DisposableEffect(lifecycleOwner) {
             val executor = Executors.newSingleThreadExecutor()
@@ -122,7 +128,7 @@ object CameraBarcodeScanner : ScannerContent {
 
         Box(Modifier.fillMaxSize()) {
             AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-            BarcodeGuideOverlay(progress)
+            BarcodeGuideOverlay(progress, addOnLength = format.addOnLength)
         }
     }
 }
@@ -130,11 +136,13 @@ object CameraBarcodeScanner : ScannerContent {
 /**
  * Dims all but the scan window, and frames it with a hint for each half of a comic barcode (#92): the main
  * code's bottom, left-aligned under the window, the add-on's top, right-aligned over it, each turning from red to
- * green as it's confirmed. The add-on hint goes away for a book printed without one.
+ * green as it's confirmed. The add-on hint goes away for a book printed without one, and shows two digits when the
+ * scanner waits for a 12 + 2 barcode (FIX-101).
  */
 @Composable
 private fun BarcodeGuideOverlay(
     progress: ScanProgress,
+    addOnLength: Int,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -143,7 +151,7 @@ private fun BarcodeGuideOverlay(
         val guideLeft = (maxWidth - guideW) / 2
         val guideTop = (maxHeight - guideH) / 2
         val mainHintW = guideW * MAIN_CODE_HINT_SHARE
-        val addOnHintW = guideW * ADD_ON_HINT_SHARE
+        val addOnHintW = guideW * addOnHintShare(addOnLength)
         Canvas(Modifier.fillMaxSize()) {
             val gW = guideW.toPx()
             val gH = guideH.toPx()
@@ -168,9 +176,9 @@ private fun BarcodeGuideOverlay(
             visible = progress.addOn != AddOnStatus.ABSENT,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.offset(x = guideLeft + guideW - addOnHintW, y = guideTop - HintGap - addOnHintHeight(addOnHintW)),
+            modifier = Modifier.offset(x = guideLeft + guideW - addOnHintW, y = guideTop - HintGap - addOnHintHeight(addOnHintW, addOnLength)),
         ) {
-            AddOnHint(found = progress.addOn == AddOnStatus.FOUND, width = addOnHintW)
+            AddOnHint(found = progress.addOn == AddOnStatus.FOUND, width = addOnHintW, addOnLength = addOnLength)
         }
         MainCodeHint(
             found = progress.mainFound,
@@ -199,19 +207,28 @@ private val HintGap = 8.dp
  * [ComicBarcodeDecoder] and [ComicBarcodeConfirmer], which hold the actual logic. Reports each change in
  * [ScanProgress], including the frame where a scan completes.
  */
-private class ComicBarcodeAnalyzer(private val onProgress: (ScanProgress) -> Unit) : ImageAnalysis.Analyzer {
+private class ComicBarcodeAnalyzer(
+    format: ComicBookBarcodeFormat,
+    private val onProgress: (ScanProgress) -> Unit,
+) : ImageAnalysis.Analyzer {
+
+    /** Set from the main thread when the user picks another format; read on the analysis thread. */
+    @Volatile
+    var format: ComicBookBarcodeFormat = format
 
     private val decoder = ComicBarcodeDecoder()
-    private val confirmer = ComicBarcodeConfirmer()
+    private var confirmer = ComicBarcodeConfirmer(addOnLength = format.addOnLength)
     private var lastSent: ScanProgress? = null
 
     override fun analyze(image: ImageProxy) {
         image.use {
+            val addOnLength = format.addOnLength
+            if (confirmer.addOnLength != addOnLength) confirmer = ComicBarcodeConfirmer(addOnLength = addOnLength)
             val (bytes, width, height) = lumaUpright(image)
             // Frames with no barcode count too: they're how the confirmer notices the comic has left view.
             val progress = confirmer.onFrame(decoder.decode(bytes, width, height), System.currentTimeMillis())
             progress.completed?.let { read ->
-                val length = if (read.addOn != null) "17-digit" else "12-digit only, no add-on seen"
+                val length = read.addOn?.let { "${read.mainCode.length + it.length}-digit" } ?: "12-digit only, no add-on seen"
                 Log.d("LONGBOX-SCAN", "emit: code=${read.mainCode} addOn=${read.addOn} ($length)")
             }
             // Only changes go to the UI thread, not every frame.

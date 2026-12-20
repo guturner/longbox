@@ -118,7 +118,7 @@ class ScanViewModel(
     fun addCheckedComic() {
         val barcode = mutableState.value.ownership?.barcode ?: return
         viewModelScope.launch {
-            val refused = add(barcode.fullBarcode, barcode.upc, barcode.supplement)
+            val refused = add(barcode.fullBarcode, barcode.upc, barcode.addOn)
             mutableState.update {
                 it.copy(
                     ownership = if (refused == null) {
@@ -283,7 +283,8 @@ class ScanViewModel(
         mutableState.update { it.copy(ownership = card) }
     }
 
-    private fun formatCode(code: String) = if (code.length == 17) "${code.take(12)} ${code.drop(12)}" else code
+    /** The main code and its add-on, 5 digits or 2 (FIX-101), set apart as printed. */
+    private fun formatCode(code: String) = if (code.length == 17 || code.length == 14) "${code.take(12)} ${code.drop(12)}" else code
 
     private companion object {
         const val REPEAT_WINDOW_MS = 4_000L

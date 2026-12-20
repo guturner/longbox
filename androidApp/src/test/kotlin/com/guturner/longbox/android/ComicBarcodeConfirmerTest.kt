@@ -128,6 +128,38 @@ class ComicBarcodeConfirmerTest {
     }
 
     @Test
+    fun testTwelvePlusTwoFormatCompletesWithTheTwoDigitAddOn() {
+        // Given: the scanner set to 12 + 2, for Conan the Barbarian #131 (FIX-101)
+        val newsstand = ComicBarcodeConfirmer(addOnLength = 2)
+
+        // When
+        var progress = ScanProgress()
+        repeat(ComicBarcodeConfirmer.CONFIRM_FRAMES) { progress = newsstand.onFrame(ComicBarcodeRead(CONAN, "02"), now.also { now += FRAME_MS }) }
+
+        // Then: sent with its month, without waiting out the grace period
+        assertEquals(ScanProgress(mainFound = true, addOn = AddOnStatus.FOUND, completed = ComicBarcodeRead(CONAN, "02")), progress)
+    }
+
+    @Test
+    fun testTwelvePlusTwoFormatIgnoresFiveDigitAddOns() {
+        // Given
+        val newsstand = ComicBarcodeConfirmer(addOnLength = 2)
+
+        // When: a direct-market book's 5-digit add-on reads steadily
+        repeat(ComicBarcodeConfirmer.CONFIRM_FRAMES) { newsstand.onFrame(ComicBarcodeRead(MAIN, ADD_ON), now.also { now += FRAME_MS }) }
+        now += ComicBarcodeConfirmer.MAIN_ONLY_GRACE_MS + 1
+        val progress = newsstand.onFrame(ComicBarcodeRead(MAIN, ADD_ON), now)
+
+        // Then: treated as no add-on, as 12 + 5 treats a 2-digit one
+        assertEquals(ComicBarcodeRead(MAIN, null), progress.completed)
+    }
+
+    @Test
+    fun testDefaultFormatIsTwelvePlusFive() {
+        assertEquals(5, ComicBarcodeConfirmer().addOnLength)
+    }
+
+    @Test
     fun testDifferentCodeStartsOver() {
         // Given: seven good frames
         frames(7, MAIN, ADD_ON)
@@ -244,6 +276,7 @@ class ComicBarcodeConfirmerTest {
     private companion object {
         const val FRAME_MS = 33L
         const val MAIN = "759606095582"
+        const val CONAN = "071486024989"
         const val ADD_ON = "00111"
         const val MISREAD_ADD_ON = "00911"
         const val OTHER = "761941200019"

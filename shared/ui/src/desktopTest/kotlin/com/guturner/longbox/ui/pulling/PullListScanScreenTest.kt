@@ -36,6 +36,7 @@ import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.matches
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
+import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
 import com.guturner.longbox.ui.ScannerContent
 import kotlinx.coroutines.CompletableDeferred
@@ -83,15 +84,17 @@ class PullListScanScreenTest {
         LookupComicBookInCatalogUseCase(catalog),
     )
 
-    /** Shows a button per barcode that reports it as read, plus a Close button. */
+    /** Shows a button per barcode that reports it as read, plus a Close button, and the format it waits for. */
     private class FakeScanner(private val reads: Map<String, Pair<String, String?>>) : ScannerContent {
         @Composable
         override fun Content(
+            format: ComicBookBarcodeFormat,
             onDetected: (mainCode: String, addOn: String?) -> Boolean,
             onClose: () -> Unit,
         ) {
             // One under another: stacked in the camera's Box, a click would land on whichever was drawn last.
             Column {
+                Text("Camera waits for ${format.name}")
                 reads.forEach { (label, code) -> Button(onClick = { onDetected(code.first, code.second) }) { Text(label) } }
                 Button(onClick = onClose) { Text("Camera close") }
             }
@@ -171,6 +174,49 @@ class PullListScanScreenTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithTextExists("1 of 1 scanned") }
         onNodeWithText("Checked off Batman (2016) #150!").assertIsDisplayed()
         assertEquals(setOf(batman.id), pullList.pickUps.value)
+    }
+
+    @Test
+    fun testBarcodeFormatStartsAtTwelvePlusFiveAndCanBeSwitched() = runComposeUiTest {
+        // Given
+        runBlocking { withTimeout(5_000) { viewModel.state.first { it.hasComicBooks } } }
+        setContent { PullListScanScreen(viewModel, scanner, onClose = {}) }
+
+        // Then: the camera waits for a 5-digit add-on by default (FIX-101)
+        onNodeWithText("12 + 5").assertIsDisplayed()
+        onNodeWithText("Camera waits for UPC_WITH_5_DIGIT_ADD_ON").assertExists()
+
+        // When: 12 + 2 is picked from the dropdown
+        onNodeWithText("12 + 5").performClick()
+        onNodeWithText("12 + 2 · 1970s–80s newsstand, such as Marvel").performClick()
+
+        // Then: the camera is told, and the field shows it
+        onNodeWithText("Camera waits for UPC_WITH_2_DIGIT_ADD_ON").assertExists()
+        onNodeWithText("12 + 2").assertIsDisplayed()
+    }
+
+    @Test
+    fun testTwoDigitAddOnScanChecksOffANewsstandComic() = runComposeUiTest {
+        // Given: a comic whose catalog UPC carries the 2-digit periodical add-on (FIX-101)
+        val conan = batman.copy(id = ComicBookId(131), issueNumber = ComicBookIssueNumber("131"))
+        val conanCatalog = FakeCatalog(releases = listOf(conan), details = mapOf(conan.id to conan.copy(upc = "07148602498902")))
+        val newsstand = PullListViewModel(
+            FakePullListRepository(listOf(PullListEntry.ByPublisher("DC Comics"))),
+            LookupWeeklyPullListUseCase(conanCatalog) { today },
+            Clock { today },
+            LookupComicBookInCatalogUseCase(conanCatalog),
+        )
+        runBlocking { withTimeout(5_000) { newsstand.state.first { it.hasComicBooks } } }
+        val camera = FakeScanner(mapOf("Scan February" to ("071486024989" to "02")))
+        setContent { PullListScanScreen(newsstand, camera, onClose = {}) }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTextExists("07148602498902") }
+
+        // When
+        onNodeWithText("Scan February").performClick()
+
+        // Then: matched on all 14 digits
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTextExists("1 of 1 scanned") }
+        onNodeWithText("Checked off!").assertIsDisplayed()
     }
 
     private fun ComposeUiTest.onAllNodesWithTextExists(text: String): Boolean = onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()

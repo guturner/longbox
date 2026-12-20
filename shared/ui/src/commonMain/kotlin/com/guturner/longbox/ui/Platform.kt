@@ -3,6 +3,7 @@ package com.guturner.longbox.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
+import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import com.guturner.longbox.ui.components.WindowControls
 
 /** What each app shell provides that the shared UI can't do itself. */
@@ -81,8 +82,10 @@ enum class QrLabelOutputResult {
 }
 
 interface ScannerContent {
+    /** The camera, waiting for a barcode in [format] (FIX-101); [onDetected] gets each one it reads. */
     @Composable
     fun Content(
+        format: ComicBookBarcodeFormat,
         onDetected: (mainCode: String, addOn: String?) -> Boolean,
         onClose: () -> Unit,
     )

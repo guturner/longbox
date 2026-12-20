@@ -67,6 +67,18 @@ class ComicBarcodeDecoderTest {
     }
 
     @Test
+    fun testDecodesTwoDigitPeriodicalAddOn() {
+        // Given: a 1970s-80s Marvel newsstand barcode, Conan the Barbarian with its month, 02 (FIX-101)
+        val (luma, width, height) = drawBarcode(upcA("071486024989"), addOn = "02")
+
+        // When
+        val read = decoder.decode(luma, width, height)
+
+        // Then
+        assertEquals(ComicBarcodeRead("071486024989", "02"), read)
+    }
+
+    @Test
     fun testDecodesMainCodeWithoutAddOn() {
         // Given: a pre-1990s book with no add-on
         val (luma, width, height) = drawBarcode(upcA("759606095582"), addOn = null)
@@ -199,7 +211,7 @@ class ComicBarcodeDecoderTest {
     private fun com.google.zxing.common.BitMatrix.row(): BooleanArray = BooleanArray(width) { x -> get(x, 0) }
 
     /**
-     * Lays out [main] (which already carries ZXing's 9-module quiet zones) followed by the EAN-5 [addOn],
+     * Lays out [main] (which already carries ZXing's 9-module quiet zones) followed by the EAN-5 or EAN-2 [addOn],
      * the way it's printed on a comic, at [moduleWidth] pixels per module and [barHeight] rows tall.
      */
     private fun drawBarcode(
@@ -210,7 +222,8 @@ class ComicBarcodeDecoderTest {
         /** Where the add-on's bars start, as a fraction of the height; real comics print its digits above it. */
         addOnBarsFrom: Double = 0.0,
     ): Triple<ByteArray, Int, Int> {
-        val modules = main + (addOn?.let { BarcodeHintArt.ean5(it) + BooleanArray(QUIET_ZONE) } ?: BooleanArray(0))
+        val addOnBars = addOn?.let { if (it.length == 2) BarcodeHintArt.ean2(it) else BarcodeHintArt.ean5(it) }
+        val modules = main + (addOnBars?.let { it + BooleanArray(QUIET_ZONE) } ?: BooleanArray(0))
         val width = modules.size * moduleWidth
         val addOnTopRow = (addOnBarsFrom * barHeight).toInt()
         val luma = ByteArray(width * barHeight) { i ->
@@ -228,6 +241,6 @@ class ComicBarcodeDecoderTest {
         const val QUIET_ZONE = 9
 
         val PHOTO_EXTENSIONS = setOf("jpg", "jpeg", "png")
-        val PHOTO_NAME = Regex("""(\d{12,13})_(\d{5}|none)(?:_[^.]*)?\.(?:jpe?g|png)""", RegexOption.IGNORE_CASE)
+        val PHOTO_NAME = Regex("""(\d{12,13})_(\d{5}|\d{2}|none)(?:_[^.]*)?\.(?:jpe?g|png)""", RegexOption.IGNORE_CASE)
     }
 }

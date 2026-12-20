@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
 import com.guturner.longbox.presentation.scanning.states.DuplicateScan
@@ -51,13 +52,15 @@ fun ScanScreen(
     onClose: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var format by remember { mutableStateOf(ComicBookBarcodeFormat.DEFAULT) }
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            scanner.Content(onDetected = viewModel::onDetected, onClose = onClose)
+            scanner.Content(format = format, onDetected = viewModel::onDetected, onClose = onClose)
         }
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ModeToggle(state.mode, viewModel::setMode)
+            BarcodeFormatPicker(format, onFormat = { format = it }, modifier = Modifier.fillMaxWidth())
             when (state.mode) {
                 ScanMode.CHECK -> state.ownership?.let { OwnershipResult(it, onAdd = viewModel::addCheckedComic) }
                     ?: Text("Point at a barcode to check your collection. Works offline.")
@@ -232,7 +235,7 @@ fun ManualEntryDialog(
                 OutlinedTextField(
                     addOn,
                     { addOn = it.filter(Char::isDigit).take(5) },
-                    label = { Text("Small 5-digit code") },
+                    label = { Text("Small 5- or 2-digit code") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )

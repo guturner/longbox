@@ -9,6 +9,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.Result
 import com.google.zxing.ResultMetadataType
 import com.google.zxing.common.HybridBinarizer
+import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -136,16 +137,18 @@ internal data class ScanProgress(
  *  - the add-on must read the same in [addOnConfirmFrames] of them. A misread add-on is simply outvoted, where
  *    it used to be locked in by being seen first.
  *
- * Only once both are confirmed is the scan complete. A book printed without an add-on (pre-1990s) completes on
- * the main code alone, but only if no 5-digit add-on was seen at all in the [mainOnlyGraceMs] after the main code
- * was confirmed: one partial sighting means it has an add-on, so the scan keeps waiting for it rather than
- * sending a 12-digit code that won't resolve.
+ * Only add-ons of [addOnLength] digits count: 5 for a direct-market comic, 2 for a 1970s-80s newsstand one, as the
+ * scanner's format picker says (FIX-101). Only once both are confirmed is the scan complete. A book printed without
+ * an add-on completes on the main code alone, but only if no add-on of that length was seen at all in the
+ * [mainOnlyGraceMs] after the main code was confirmed: one partial sighting means it has an add-on, so the scan
+ * keeps waiting for it rather than sending a 12-digit code that won't resolve.
  *
  * A completed scan is reported once. It isn't reported again until the barcode leaves view — a different code is
  * read, or nothing is read for [lostAfterMs] — so holding a comic still doesn't repeat it. Losing the barcode
  * part-way through starts over too.
  */
 internal class ComicBarcodeConfirmer(
+    val addOnLength: Int = ComicBookBarcodeFormat.DEFAULT.addOnLength,
     private val confirmFrames: Int = CONFIRM_FRAMES,
     private val addOnConfirmFrames: Int = ADD_ON_CONFIRM_FRAMES,
     private val mainOnlyGraceMs: Long = MAIN_ONLY_GRACE_MS,
@@ -178,7 +181,7 @@ internal class ComicBarcodeConfirmer(
         if (completed) return progress()
 
         mainCount++
-        read.addOn?.takeIf { it.length == ADD_ON_LENGTH }?.let { seen ->
+        read.addOn?.takeIf { it.length == addOnLength }?.let { seen ->
             val count = (addOnCounts[seen] ?: 0) + 1
             addOnCounts[seen] = count
             if (addOn == null && count >= addOnConfirmFrames) addOn = seen
@@ -229,8 +232,5 @@ internal class ComicBarcodeConfirmer(
         /** How long with no reads before the barcode counts as gone. Frames that fail to decode are common
          *  even with a barcode steady in view, so this spans several of them. */
         const val LOST_AFTER_MS = 1_000L
-
-        /** Comic add-ons are EAN-5; a 2-digit add-on is a periodical's issue code, not a comic's. */
-        private const val ADD_ON_LENGTH = 5
     }
 }

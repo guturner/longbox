@@ -84,7 +84,7 @@ class CachedMetronCatalog(
             is Result.Failure -> return result
             is Result.Success -> result.value
         }
-        val match = matches.firstOrNull()
+        val match = matches.singleOrNull() ?: matches.firstOrNull()?.takeIf { barcode.length == SUPPLEMENTED_CODE_LENGTH }
         if (match == null) {
             db.transaction { upsertUpc(barcode, null) }
             return Result.Success(null)
@@ -411,6 +411,12 @@ class CachedMetronCatalog(
     }
 
     private companion object {
+        /**
+         * A 12-digit code and its 5-digit supplement, which name one issue. A shorter code may not (FIX-101): a 2-digit
+         * periodical add-on repeats every year, and a bare 12-digit code is a whole series, so when Metron lists one on
+         * several issues it's left unmatched, to link by hand, rather than filed as whichever came first.
+         */
+        const val SUPPLEMENTED_CODE_LENGTH = 17
         val CACHE_TABLES = setOf("catalog_issue", "catalog_creator", "catalog_arc")
         val NEGATIVE_TTL: Duration = Duration.ofHours(12)
         val RECENT_ISSUE_TTL: Duration = Duration.ofDays(2)

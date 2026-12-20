@@ -16,6 +16,9 @@ internal object BarcodeHintArt {
     /** Issue 001, cover 1, printing 1. Its digits are drawn over the add-on hint. */
     const val SAMPLE_ADD_ON = "00111"
 
+    /** February, as a 1970s-80s newsstand book prints its month (FIX-101). Drawn over the 12 + 2 add-on hint. */
+    const val SAMPLE_PERIODICAL_ADD_ON = "02"
+
     private const val DIGIT_MODULES = 7
 
     /** UPC-A: 3-module guards at each end, 5 in the middle, and twelve 7-module digits. */
@@ -23,6 +26,9 @@ internal object BarcodeHintArt {
 
     /** EAN-5: a 4-module start guard, five 7-module digits, and a 2-module separator between each. */
     const val ADD_ON_MODULES = 4 + 5 * DIGIT_MODULES + 4 * 2
+
+    /** EAN-2: the same start guard, two digits, and one separator. */
+    const val PERIODICAL_ADD_ON_MODULES = 4 + 2 * DIGIT_MODULES + 2
 
     /**
      * Whether UPC-A module [index] belongs to a bar printed long, reaching down into the digit line: the three
@@ -51,14 +57,33 @@ internal object BarcodeHintArt {
         return BooleanArray(bits.length) { bits[it] == '1' }
     }
 
+    /** EAN-2 add-on: start guard 1011, two digits in the L/G parity pattern the value mod 4 picks, 01 between. */
+    fun ean2(digits: String): BooleanArray {
+        require(digits.length == 2 && digits.all(Char::isDigit)) { "An EAN-2 add-on is two digits" }
+        val d = digits.map { it.digitToInt() }
+        val parity = EAN2_PARITY[digits.toInt() % 4]
+        val bits = "1011" + d.zip(parity.toList()) { digit, p -> (if (p == 'G') G_CODES else L_CODES)[digit] }.joinToString("01")
+        return BooleanArray(bits.length) { bits[it] == '1' }
+    }
+
     /** The main hint's bars. */
     val upc: BooleanArray by lazy { upcA(SAMPLE_UPC) }
 
     /** The add-on hint's bars. */
     val addOn: BooleanArray by lazy { ean5(SAMPLE_ADD_ON) }
 
+    /** The 12 + 2 add-on hint's bars. */
+    val periodicalAddOn: BooleanArray by lazy { ean2(SAMPLE_PERIODICAL_ADD_ON) }
+
+    /** The digits drawn over the add-on hint for a scanner waiting on [addOnLength] digits. */
+    fun sampleAddOn(addOnLength: Int): String = if (addOnLength == SAMPLE_PERIODICAL_ADD_ON.length) SAMPLE_PERIODICAL_ADD_ON else SAMPLE_ADD_ON
+
+    /** The bars under them. */
+    fun addOnBars(addOnLength: Int): BooleanArray = if (addOnLength == SAMPLE_PERIODICAL_ADD_ON.length) periodicalAddOn else addOn
+
     // From the GS1 add-on symbol spec (cross-checked against its 52495 worked example).
     private val L_CODES = listOf("0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011")
     private val G_CODES = listOf("0100111", "0110011", "0011011", "0100001", "0011101", "0111001", "0000101", "0010001", "0001001", "0010111")
     private val EAN5_PARITY = listOf("GGLLL", "GLGLL", "GLLGL", "GLLLG", "LGGLL", "LLGGL", "LLLGG", "LGLGL", "LGLLG", "LLGLG")
+    private val EAN2_PARITY = listOf("LL", "LG", "GL", "GG")
 }

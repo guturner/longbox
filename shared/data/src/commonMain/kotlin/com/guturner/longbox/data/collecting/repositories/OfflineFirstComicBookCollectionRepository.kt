@@ -147,7 +147,8 @@ class OfflineFirstComicBookCollectionRepository(
 
         if (barcode.supplement != null) {
             // A 17-digit scan supersedes any earlier 12-digit-only scan of the same barcode.
-            // Drop the stale outbox entry so it isn't replayed to the server.
+            // Drop the stale outbox entry so it isn't replayed to the server. Not a 14-digit one (FIX-101): a
+            // periodical add-on names only a month, and 12-digit scans of other months' issues are other comics.
             updateOutbox { changes ->
                 changes.filterNot { it is PendingChange.QueueComicBookScan && it.barcode == barcode.upc && it.addOn == null }
             }
@@ -157,7 +158,7 @@ class OfflineFirstComicBookCollectionRepository(
                 ?.let { stale -> enqueue(PendingChange.RemoveComicBookCollectionEntry(Uuid.random().toString(), nowMillis(), stale.id)) }
         }
 
-        val change = PendingChange.QueueComicBookScan(Uuid.random().toString(), nowMillis(), barcode.upc, barcode.supplement, targetContainerId?.value)
+        val change = PendingChange.QueueComicBookScan(Uuid.random().toString(), nowMillis(), barcode.upc, barcode.addOn, targetContainerId?.value)
         enqueue(change)
 
         scope.launch { syncNow() }

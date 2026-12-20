@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.common.ComicBookId
+import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import com.guturner.longbox.presentation.pulling.states.PullListScanItem
 import com.guturner.longbox.presentation.pulling.states.PullListScanState
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
@@ -41,6 +42,7 @@ import com.guturner.longbox.presentation.pulling.views.QueuedScanOutcome
 import com.guturner.longbox.presentation.pulling.views.UpcScanResult
 import com.guturner.longbox.ui.ScannerContent
 import com.guturner.longbox.ui.components.CoverImage
+import com.guturner.longbox.ui.scanning.BarcodeFormatPicker
 
 /** Same red and green as the camera's barcode hints, so "still to find" and "found" read the same everywhere. */
 internal val PULL_LIST_UPC_PENDING = Color(0xFFE53935)
@@ -77,9 +79,12 @@ internal fun PullListScanScreen(
         }
     }
 
+    var format by remember { mutableStateOf(ComicBookBarcodeFormat.DEFAULT) }
+
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             scanner.Content(
+                format = format,
                 onDetected = { mainCode, addOn ->
                     val result = viewModel.checkOffByUpc(mainCode, addOn)
                     message = result.message()
@@ -88,6 +93,7 @@ internal fun PullListScanScreen(
                 onClose = onClose,
             )
         }
+        BarcodeFormatPicker(format, onFormat = { format = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp))
         PullListScanList(
             session = session,
             message = message,

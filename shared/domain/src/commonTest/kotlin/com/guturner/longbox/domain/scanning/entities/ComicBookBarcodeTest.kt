@@ -14,6 +14,11 @@ class ComicBookBarcodeTest {
     // UPC from Metron's API docs example: 75960609558200111
     private val upc = "759606095582"
 
+    private companion object {
+        /** Conan the Barbarian, Marvel's newsstand UPC (FIX-101's photos): 0 71486 02498 9. */
+        const val CONAN_UPC = "071486024989"
+    }
+
     @Test
     fun testParseUpcWithSeparateAddOn() {
         // Given / When
@@ -105,14 +110,40 @@ class ComicBookBarcodeTest {
     }
 
     @Test
-    fun testParseTwoDigitPeriodicalAddOnIsIgnored() {
-        // Given / When
-        val result = ComicBookBarcode.parse(upc, "07")
+    fun testParseTwoDigitPeriodicalAddOnIsKept() {
+        // Given / When: Conan the Barbarian #131, a February 1982 Marvel newsstand book (FIX-101)
+        val result = ComicBookBarcode.parse(CONAN_UPC, "02")
+
+        // Then: kept as the periodical code, not mistaken for an issue/cover/printing supplement
+        val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode
+        assertEquals(ComicBookBarcode(CONAN_UPC, supplement = null, periodicalCode = "02"), barcode)
+        assertEquals("02", barcode.addOn)
+        assertEquals("07148602498902", barcode.fullBarcode)
+        assertNull(barcode.issueNumberHint)
+        assertNull(barcode.coverVariant)
+        assertNull(barcode.printing)
+        assertTrue(barcode.isCoverA)
+        assertTrue(barcode.isFirstPrinting)
+        assertEquals(barcode, barcode.asCoverA().asFirstPrinting())
+    }
+
+    @Test
+    fun testParseSingle14DigitString() {
+        // Given / When: a periodical scan as the server stores it
+        val result = ComicBookBarcode.parse("07148602498908")
 
         // Then
-        val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode
-        assertNull(barcode.supplement)
-        assertTrue(barcode.isCoverA)
+        assertEquals(ComicBookBarcode(CONAN_UPC, null, periodicalCode = "08"), assertIs<ComicBookBarcodeParseResult.Valid>(result).barcode)
+    }
+
+    @Test
+    fun testFiveDigitAddOnIsTheSupplementNotAPeriodicalCode() {
+        // Given / When
+        val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse(upc, "00111")).barcode
+
+        // Then
+        assertEquals("00111", barcode.addOn)
+        assertNull(barcode.periodicalCode)
     }
 
     @Test
@@ -189,6 +220,7 @@ class ComicBookBarcodeTest {
         // When / Then: shown the way it's printed on the cover
         assertEquals("759606095582 00111", ComicBookBarcode(upc, "00111").toString())
         assertEquals(upc, ComicBookBarcode(upc, null).toString())
+        assertEquals("$CONAN_UPC 02", ComicBookBarcode(CONAN_UPC, null, periodicalCode = "02").toString())
     }
 
     @Test

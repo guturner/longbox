@@ -53,6 +53,7 @@ class ScannedPhotoResolutionTest {
     )
 
     private val batmanSuperman2 = comic(49716, "Batman / Superman", 2013, "2")
+    private val conan131 = comic(131, "Conan the Barbarian", 1970, "131")
     private val blueAndGold2 = comic(36486, "Blue & Gold", 2021, "2")
 
     /** Metron's `upc` filter as it answered for these books: only the first printing, and two Cover A typos. */
@@ -60,6 +61,8 @@ class ScannedPhotoResolutionTest {
         private val byUpc = mapOf(
             "76194131581200211" to batmanSuperman2,
             "76194137306550021" to blueAndGold2,
+            // FIX-101: not looked up (Metron turns this sandbox away); the 12 + 2 code, as the 12 + 5 ones are stored
+            "07148602498902" to conan131,
         )
 
         override suspend fun findComicBookByBarcode(barcode: String): Result<ComicBook?> = Result.Success(byUpc[barcode])
@@ -89,5 +92,11 @@ class ScannedPhotoResolutionTest {
     fun testCoverAThatMetronMistypedResolves() {
         // Metron has 76194137306550021 for 761941373065 00211
         assertEquals(ResolvedBarcodeScan(blueAndGold2, ownedCoverName = null), scanAndResolve("761941373065_00211_blue-and-gold-2.jpg"))
+    }
+
+    @Test
+    fun testNewsstandTwoDigitAddOnResolvesToItsIssue() {
+        // FIX-101 (#212): Conan the Barbarian #131, Feb 1982, read with its month rather than as 12 digits alone
+        assertEquals(ResolvedBarcodeScan(conan131, ownedCoverName = null), scanAndResolve("071486024989_02_conan-the-barbarian-131-newsstand.jpg"))
     }
 }
