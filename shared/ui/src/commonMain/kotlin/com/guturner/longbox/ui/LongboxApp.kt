@@ -278,6 +278,7 @@ private fun SignedInApp(
                 coverSize = coverSize,
                 onCoverSizeChange = setCoverSize,
                 containers = containersState.containers,
+                syncingContainerIds = containersState.syncingContainerIds,
                 nowMillis = graph.nowMillis,
                 storyArcs = storyArcsVm,
                 onBrowseArcs = { nav.navigate(StoryArcsRoute) },
@@ -458,7 +459,8 @@ private fun HelpScreen(
                 HelpSection(
                     "Container types",
                     "Stack — comics on the shelf, no size limit.\nShort box — up to 150 comics.\nLong box — up to 300 comics.\n\n" +
-                        "Tap a container on the home screen to browse its contents.",
+                        "Tap a container on the home screen to browse its contents. " +
+                        "An hourglass on one means its comics are still syncing.",
                 )
             }
             item {

@@ -11,6 +11,8 @@ data class ContainerState(
     val containers: List<Container> = emptyList(),
     val slotMap: List<ContainerId?> = emptyList(),
     val containersById: Map<ContainerId, Container> = emptyMap(),
+    /** Containers whose comics are still syncing, to or from this device (FIX-102). */
+    val syncingContainerIds: Set<ContainerId> = emptySet(),
     val isLoading: Boolean = false,
     val message: UiMessage? = null,
     /** The collection-wide search above the shelves (FEAT-35). */

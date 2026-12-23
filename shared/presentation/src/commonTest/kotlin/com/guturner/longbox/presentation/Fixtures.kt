@@ -81,6 +81,7 @@ object Fixtures {
         createdAtEpochMillis: Long = 0,
         sortOrder: Int = 0,
         entryCount: Int = 0,
+        countedAtEpochMillis: Long? = null,
     ) = Container(
         id = ContainerId(id),
         name = name,
@@ -88,5 +89,6 @@ object Fixtures {
         entryCount = entryCount,
         createdAtEpochMillis = createdAtEpochMillis,
         sortOrder = sortOrder,
+        countedAtEpochMillis = countedAtEpochMillis,
     )
 }

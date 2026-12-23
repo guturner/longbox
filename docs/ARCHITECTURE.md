@@ -98,6 +98,16 @@ A move made while the server is unreachable is kept on the device (key `shelf-la
 
 Before layouts synced, each device kept its own under `slot-map-v1`. On first launch after updating, that layout is sent once with `onlyIfUnarranged`: the server saves it only if the account's shelves are still in creation order, so the first device to update keeps its arrangement and the rest adopt it. The old key is then deleted.
 
+### Counts while the library syncs
+
+A container's count comes from the comics on the device, not from the server. The containers arrive in one quick
+request, though, while the library is only fetched once the whole outbox has been replayed, so after a lot of changes
+they can be well ahead of it. `Container.countedAtEpochMillis` says when the server counted, and
+`Container.isAheadOfLibrary` compares that with the library's last sync: until the library catches up, the shelves show
+the server's count when it's higher, with an hourglass on the container, and opening it says its comics are syncing
+rather than that it's empty (FIX-102). Scans queued on the device show the hourglass too while the server is reachable.
+`ContainerViewModel` fetches the library once whenever newer containers turn out to be ahead of it.
+
 ## Comic book dividers
 
 A box (never a stack) can hold dividers between its comics (FEAT-47), saved with the container so every device shows

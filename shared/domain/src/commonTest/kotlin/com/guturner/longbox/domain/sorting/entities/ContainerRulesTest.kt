@@ -79,4 +79,22 @@ class ContainerRulesTest {
         listOf("Overflow", "Overflow 2", "Overflow 12").forEach { assertTrue(OverflowBox.isOverflowName(it), it) }
         listOf("Overflow ", "Overflow two", "Overflowing", "My Overflow", "overflow").forEach { assertFalse(OverflowBox.isOverflowName(it), it) }
     }
+
+    @Test
+    fun testAContainerCountedAfterTheLibrarySyncedIsAheadOfIt() {
+        // Given
+        val counted = box(entryCount = 40).copy(countedAtEpochMillis = 1_000)
+
+        // Then: until the library syncs again, or if it never has
+        assertTrue(counted.isAheadOfLibrary(syncedComics = 0, librarySyncedAtEpochMillis = 999))
+        assertTrue(counted.isAheadOfLibrary(syncedComics = 0, librarySyncedAtEpochMillis = null))
+        assertFalse(counted.isAheadOfLibrary(syncedComics = 0, librarySyncedAtEpochMillis = 1_000))
+    }
+
+    @Test
+    fun testAContainerIsNotAheadWhenTheComicsMatchOrItsCountHasNoTime() {
+        // Then
+        assertFalse(box(entryCount = 40).copy(countedAtEpochMillis = 1_000).isAheadOfLibrary(syncedComics = 40, librarySyncedAtEpochMillis = null))
+        assertFalse(box(entryCount = 40).isAheadOfLibrary(syncedComics = 0, librarySyncedAtEpochMillis = null))
+    }
 }

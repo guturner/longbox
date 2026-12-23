@@ -1,6 +1,7 @@
 package com.guturner.longbox.presentation.sorting.views
 
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
+import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ContainerId
@@ -9,6 +10,7 @@ import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
+import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
@@ -19,7 +21,9 @@ import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -443,5 +447,133 @@ class ContainerViewModelTest {
         // Then
         assertEquals("barcode = 75960609558200111", vm.state.value.search.text)
         assertEquals("barcode = 75960609558200111", vm.currentSearchText)
+    }
+
+    // ---- while the library syncs (FIX-102) ----
+
+    private val sync = MutableStateFlow(SyncState(isServerReachable = true, pendingChanges = 0, lastSyncedAtEpochMillis = 1_000))
+
+    private fun TestScope.syncingViewModel(): ContainerViewModel {
+        val vm = ContainerViewModel(
+            containerRepository,
+            comicBookCollectionRepository.entries,
+            syncState = sync,
+            refreshComicBookCollectionUseCase = RefreshComicBookCollectionUseCase(comicBookCollectionRepository),
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        return vm
+    }
+
+    /** [count] comics in the box, on this device: synced, or [queued] in its outbox. */
+    private fun comicsInBox(
+        count: Int,
+        queued: Boolean = false,
+    ) = List(count) {
+        Fixtures.comicBookCollectionEntry(
+            ComicBookCollectionEntryId(if (queued) "local-$it" else "e$it"),
+            containerId = ContainerId("box"),
+            isQueuedOnDevice = queued,
+        )
+    }
+
+    private fun ContainerViewModel.boxCount() = state.value.containersById.getValue(ContainerId("box")).entryCount
+
+    private fun ContainerViewModel.syncingIds() = state.value.syncingContainerIds.map { it.value }
+
+    @Test
+    fun testABoxAheadOfTheLibraryShowsTheServersCountAsSyncing() = runTest {
+        // Given: the box was counted after the library last synced, and none of its comics are here yet
+        containerRepository.containers.value = listOf(
+            Fixtures.container("box", kind = ContainerKind.LONG_BOX, entryCount = 40, countedAtEpochMillis = 2_000),
+            Fixtures.container("stack", countedAtEpochMillis = 2_000),
+        )
+
+        // When
+        val vm = syncingViewModel()
+
+        // Then: not 0, and only the box is syncing
+        assertEquals(40, vm.boxCount())
+        assertEquals(listOf("box"), vm.syncingIds())
+
+        // When: the library catches up
+        comicBookCollectionRepository.entries.value = comicsInBox(39)
+        sync.update { it.copy(lastSyncedAtEpochMillis = 3_000) }
+
+        // Then: the comics here are the truth again
+        assertEquals(39, vm.boxCount())
+        assertEquals(emptyList(), vm.syncingIds())
+    }
+
+    @Test
+    fun testABoxPartWayThroughItsOutboxNeverCountsScansTwice() = runTest {
+        // Given: 60 scans queued here, 30 of which the server has already
+        comicBookCollectionRepository.entries.value = comicsInBox(60, queued = true)
+        containerRepository.containers.value =
+            listOf(Fixtures.container("box", kind = ContainerKind.LONG_BOX, entryCount = 30, countedAtEpochMillis = 2_000))
+
+        // When
+        val vm = syncingViewModel()
+
+        // Then
+        assertEquals(60, vm.boxCount())
+        assertEquals(listOf("box"), vm.syncingIds())
+    }
+
+    @Test
+    fun testQueuedScansAreSyncingOnlyWhileTheServerIsReachable() = runTest {
+        // Given: away from home
+        sync.update { it.copy(isServerReachable = false) }
+        comicBookCollectionRepository.entries.value = comicsInBox(2, queued = true)
+        containerRepository.containers.value = listOf(Fixtures.container("box"))
+        val vm = syncingViewModel()
+
+        // Then
+        assertEquals(emptyList(), vm.syncingIds())
+
+        // When: home again
+        sync.update { it.copy(isServerReachable = true) }
+
+        // Then
+        assertEquals(listOf("box"), vm.syncingIds())
+        assertEquals(2, vm.boxCount())
+    }
+
+    @Test
+    fun testContainersAheadOfTheLibraryFetchItOnce() = runTest {
+        // Given: nothing to catch up with
+        containerRepository.containers.value = listOf(Fixtures.container("box", countedAtEpochMillis = 1_000))
+        syncingViewModel()
+        assertEquals(0, comicBookCollectionRepository.refreshCount)
+
+        // When: another device files comics, and the library can't be fetched
+        comicBookCollectionRepository.refreshError = ApplicationError.Offline
+        containerRepository.containers.value = listOf(Fixtures.container("box", entryCount = 5, countedAtEpochMillis = 2_000))
+        sync.update { it.copy(isSyncing = true) }
+        sync.update { it.copy(isSyncing = false) }
+
+        // Then: tried once, not over and over
+        assertEquals(1, comicBookCollectionRepository.refreshCount)
+
+        // When: the shelves are refreshed
+        containerRepository.containers.value = listOf(Fixtures.container("box", entryCount = 5, countedAtEpochMillis = 3_000))
+
+        // Then
+        assertEquals(2, comicBookCollectionRepository.refreshCount)
+    }
+
+    @Test
+    fun testASyncUnderWayIsLeftToBringTheComics() = runTest {
+        // Given
+        sync.update { it.copy(isSyncing = true) }
+        containerRepository.containers.value = listOf(Fixtures.container("box", entryCount = 5, countedAtEpochMillis = 2_000))
+        syncingViewModel()
+
+        // When: it succeeds
+        comicBookCollectionRepository.entries.value = comicsInBox(5)
+        sync.update { it.copy(lastSyncedAtEpochMillis = 3_000) }
+        sync.update { it.copy(isSyncing = false) }
+
+        // Then: no second fetch
+        assertEquals(0, comicBookCollectionRepository.refreshCount)
     }
 }

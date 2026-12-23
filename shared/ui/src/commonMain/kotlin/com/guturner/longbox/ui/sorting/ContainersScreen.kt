@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -144,6 +145,9 @@ private val PILL_CORNER = 14.dp
 private val PILL_H_PAD = 8.dp
 private val PILL_GAP = 6.dp
 private val ROW_GAP = 6.dp
+
+/** The hourglass stays readable when the shelves are zoomed far out (FIX-102). */
+private val MIN_SYNC_BADGE_SIZE = 14.dp
 
 private data class DragInfo(
     val containerId: ContainerId,
@@ -407,6 +411,7 @@ internal fun ContainersScreen(
                                             rowColor = rainbowFor(shelfIdx),
                                             draggingId = dragInfo?.containerId,
                                             search = state.search,
+                                            syncingIds = state.syncingContainerIds,
                                             onContainerClick = onFilterByContainer,
                                             onRename = { renameTarget = it },
                                             onLabel = { labelTarget = it },
@@ -524,6 +529,7 @@ private fun GridRow(
     rowColor: Color,
     draggingId: ContainerId?,
     search: SearchState,
+    syncingIds: Set<ContainerId>,
     onContainerClick: (Container) -> Unit,
     onRename: (Container) -> Unit,
     onLabel: (Container) -> Unit,
@@ -547,6 +553,7 @@ private fun GridRow(
                     isDragging = draggingId == container.id,
                     highlighted = search.highlights(container.id),
                     matchCount = search.matchesIn(container.id),
+                    isSyncing = container.id in syncingIds,
                     rowColor = rowColor,
                     onClick = { onContainerClick(container) },
                     onRename = { onRename(container) },
@@ -584,6 +591,8 @@ private fun ContainerPill(
     highlighted: Boolean,
     /** How many of a search's matches are in it, shown as a badge; 0 shows none. */
     matchCount: Int,
+    /** Its comics are still syncing: an hourglass shows on its picture (FIX-102). */
+    isSyncing: Boolean,
     rowColor: Color,
     onClick: () -> Unit,
     onRename: () -> Unit,
@@ -638,7 +647,7 @@ private fun ContainerPill(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                ContainerPicture(container, detail.pictureSize)
+                ContainerPicture(container, detail.pictureSize, isSyncing)
                 ContainerName(container, detail.nameSize, TextAlign.Center)
                 FillLabel(container, compactCount(container), Color.White.copy(alpha = 0.8f))
             }
@@ -647,7 +656,7 @@ private fun ContainerPill(
             }
         } else {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.padding(start = 8.dp)) { ContainerPicture(container, detail.pictureSize) }
+                Box(Modifier.padding(start = 8.dp)) { ContainerPicture(container, detail.pictureSize, isSyncing) }
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     ContainerName(container, detail.nameSize, TextAlign.Start)
                     if (detail.showKind) {
@@ -675,11 +684,12 @@ private fun ContainerPill(
     }
 }
 
-/** The container's picture, which fills up as the container does, with its label's logo as a badge. */
+/** The container's picture, which fills up as the container does, with its label's logo and, while [isSyncing], an hourglass as badges. */
 @Composable
 private fun ContainerPicture(
     container: Container,
     size: Dp,
+    isSyncing: Boolean,
 ) {
     Box {
         Image(
@@ -699,6 +709,19 @@ private fun ContainerPicture(
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
                     .background(Color.White)
+                    .padding(2.dp),
+            )
+        }
+        if (isSyncing) {
+            Icon(
+                Icons.Filled.HourglassTop,
+                contentDescription = "Syncing comics",
+                tint = Color.White,
+                modifier = Modifier
+                    .size((size * 0.45f).coerceAtLeast(MIN_SYNC_BADGE_SIZE))
+                    .align(Alignment.TopEnd)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.7f))
                     .padding(2.dp),
             )
         }
