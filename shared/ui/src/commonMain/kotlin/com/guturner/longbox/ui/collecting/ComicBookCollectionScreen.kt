@@ -72,6 +72,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
@@ -196,6 +197,32 @@ internal fun ComicBookCollectionFabs(
     }
 }
 
+/**
+ * What the library says with no comics to show: in the container called [containerName], or across the whole library
+ * when null. Comics still on their way are never called missing (FIX-102).
+ */
+internal fun nothingToShowMessage(
+    containerName: String?,
+    isContainerSyncing: Boolean,
+    totalInCollection: Int,
+    sync: SyncState,
+): String = when {
+    containerName != null && isContainerSyncing && sync.isServerReachable ->
+        "Syncing the comics in $containerName…\nThey'll show here as soon as they arrive."
+
+    containerName != null && isContainerSyncing ->
+        "The comics in $containerName haven't synced to this device yet.\nThey'll show here once the server can be reached."
+
+    containerName != null -> "No comics in $containerName yet.\nScan a barcode to add your first comic."
+
+    totalInCollection == 0 && sync.isServerReachable && sync.lastSyncedAtEpochMillis == null ->
+        "Syncing your comics…\nThey'll show here as soon as they arrive."
+
+    totalInCollection == 0 -> "Your longbox is empty.\nScan a barcode to add your first comic."
+
+    else -> "No comics match these filters."
+}
+
 private enum class FacetKind(val label: String) {
     SERIES("Title"),
     WRITER("Writer"),
@@ -218,6 +245,8 @@ internal fun ComicBookCollectionScreen(
     coverSize: CoverSize,
     onCoverSizeChange: (CoverSize) -> Unit,
     containers: List<Container> = emptyList(),
+    /** Containers whose comics are still syncing, so one doesn't look empty meanwhile (FIX-102). */
+    syncingContainerIds: Set<ContainerId> = emptySet(),
     nowMillis: () -> Long = { 0L },
     /** The user's arcs list, for badges and attaching arcs to a selection (FEAT-33); null hides both. */
     storyArcs: UserStoryArcsViewModel? = null,
@@ -436,13 +465,21 @@ internal fun ComicBookCollectionScreen(
 
             // A box with only dividers in it still shows them (FEAT-47).
             val nothingToShow = if (showsBox) state.boxItems.isEmpty() else state.comicBookCollectionEntries.isEmpty()
+            val isContainerSyncing = activeContainer != null && activeContainer.id in syncingContainerIds
+            // The sync banner above says so already when there is one.
+            if (isContainerSyncing && !nothingToShow && state.syncBanner == null) {
+                Text(
+                    "Syncing comics…",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                )
+            }
             if (nothingToShow) {
-                val message = when {
-                    activeContainer != null -> "No comics in ${activeContainer.name} yet.\nScan a barcode to add your first comic."
-                    state.totalInCollection == 0 -> "Your longbox is empty.\nScan a barcode to add your first comic."
-                    else -> "No comics match these filters."
-                }
-                CenteredMessage(message, Modifier.weight(1f))
+                CenteredMessage(
+                    nothingToShowMessage(activeContainer?.name, isContainerSyncing, state.totalInCollection, state.sync),
+                    Modifier.weight(1f),
+                )
             } else if (showsBox) {
                 BoxBrowseContent(
                     items = state.boxItems,

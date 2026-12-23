@@ -20,6 +20,8 @@ data class Container(
     val isAutoNamed: Boolean = false,
     /** The dividers between its comics, front to back (FEAT-47); only boxes have them. */
     val dividers: List<ComicBookDivider> = emptyList(),
+    /** When this device got [entryCount] from the server (FIX-102); null where that isn't known. */
+    val countedAtEpochMillis: Long? = null,
 ) {
     /** How many comics it holds when full: each divider takes the room of one (FEAT-47). Null for no limit. */
     val capacity: Int? get() = kind.capacityWith(dividers.size)
@@ -29,6 +31,19 @@ data class Container(
         incoming: Int,
         occupied: Int = entryCount,
     ): Boolean = kind.hasRoomFor(incoming, occupied, dividers.size)
+
+    /**
+     * Whether the device's copy of the library has yet to catch up with this container (FIX-102): the server counted
+     * its comics after the library last synced, at [librarySyncedAtEpochMillis] (null for never), and the count isn't
+     * the [syncedComics] the device has in it. Once the library syncs again, the device's comics are the truth.
+     */
+    fun isAheadOfLibrary(
+        syncedComics: Int,
+        librarySyncedAtEpochMillis: Long?,
+    ): Boolean {
+        val countedAt = countedAtEpochMillis ?: return false
+        return syncedComics != entryCount && (librarySyncedAtEpochMillis == null || librarySyncedAtEpochMillis < countedAt)
+    }
 
     companion object {
         const val MAX_NAME_LENGTH = 100

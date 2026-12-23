@@ -104,6 +104,27 @@ class OfflineFirstContainerRepositoryTest {
     }
 
     @Test
+    fun testContainersSayWhenTheServerCountedThem() = runTest {
+        // Given
+        var now = 1_000L
+        val client = LongboxApiClient(engine, "http://longbox.test", SessionTransport.CookieSession)
+        val repo = OfflineFirstContainerRepository(client, InMemoryKeyValueStore(), scope) { now }
+
+        // When
+        repo.refreshContainers()
+
+        // Then
+        assertEquals(listOf<Long?>(1_000, 1_000), repo.observeContainers().first().map { it.countedAtEpochMillis })
+
+        // When: fetched again later
+        now = 2_000
+        repo.refreshContainers()
+
+        // Then
+        assertEquals(listOf<Long?>(2_000, 2_000), repo.observeContainers().first().map { it.countedAtEpochMillis })
+    }
+
+    @Test
     fun testMovingAContainerSavesTheLayoutForTheAccount() = runTest {
         // Given
         val repo = newRepo()

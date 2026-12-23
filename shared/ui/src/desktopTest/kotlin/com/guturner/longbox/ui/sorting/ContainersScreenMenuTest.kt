@@ -26,11 +26,12 @@ import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.ScannerContent
 import com.guturner.longbox.ui.components.CoverSize
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** The shelves' header: Settings on its own cog, and the menu in its order. */
+/** The shelves' header: Settings on its own cog, and the menu in its order; and the hourglass on a syncing container. */
 @OptIn(ExperimentalTestApi::class)
 class ContainersScreenMenuTest {
 
@@ -42,9 +43,11 @@ class ContainersScreenMenuTest {
         override val scanner: ScannerContent? = null
     }
 
-    /** No containers; nothing here is changed. */
+    private val shelved = MutableStateFlow(emptyList<Container>())
+
+    /** Only [shelved]; nothing here is changed. */
     private val containers = object : ContainerRepository {
-        override fun observeContainers(): Flow<List<Container>> = flowOf(emptyList())
+        override fun observeContainers(): Flow<List<Container>> = shelved
 
         override suspend fun refreshContainers(): Result<Unit> = Result.Success(Unit)
 
@@ -114,7 +117,7 @@ class ContainersScreenMenuTest {
         override suspend fun updateContainerSlotMap(map: List<String?>) = Unit
     }
 
-    private fun ComposeUiTest.showShelves() {
+    private fun ComposeUiTest.showShelves(shelfZoom: ShelfZoom = ShelfZoom.DEFAULT) {
         val viewModel = ContainerViewModel(containers, flowOf(emptyList()))
         setContent {
             CompositionLocalProvider(LocalPlatform provides platform) {
@@ -129,6 +132,7 @@ class ContainersScreenMenuTest {
                     onOpenHelp = { opened += "Help" },
                     onOpenApiMonitor = { opened += "API Monitor" },
                     onSignOut = { opened += "Sign Out" },
+                    shelfZoom = shelfZoom,
                 )
             }
         }
@@ -188,5 +192,36 @@ class ContainersScreenMenuTest {
 
         // Then
         onNodeWithText("Settings").assertExists()
+    }
+
+    private fun box(
+        id: String,
+        entryCount: Int,
+    ) = Container(ContainerId(id), "Box $id", ContainerKind.SHORT_BOX, entryCount, createdAtEpochMillis = 0, countedAtEpochMillis = 1_000)
+
+    @Test
+    fun testAContainerStillSyncingHasAnHourglassAndTheServersCount() = runComposeUiTest {
+        // Given: 40 comics in box a on the server, none here yet; box b really is empty
+        shelved.value = listOf(box("a", entryCount = 40), box("b", entryCount = 0))
+
+        // When
+        showShelves()
+
+        // Then
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("40/150", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithContentDescription("Syncing comics").assertExists()
+    }
+
+    @Test
+    fun testTheHourglassShowsZoomedAllTheWayOut() = runComposeUiTest {
+        // Given
+        shelved.value = listOf(box("a", entryCount = 40))
+
+        // When
+        showShelves(ShelfZoom.WHOLE_SHELF)
+
+        // Then
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("40/150")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithContentDescription("Syncing comics").assertExists()
     }
 }

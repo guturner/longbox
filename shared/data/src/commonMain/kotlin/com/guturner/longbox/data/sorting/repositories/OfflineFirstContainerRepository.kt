@@ -111,7 +111,8 @@ class OfflineFirstContainerRepository(
     }
 
     override fun observeContainers(): Flow<List<Container>> = cache.asStateFlow().map { cached ->
-        cached?.containers.orEmpty().mapNotNull(ContainerMapper::asContainer)
+        // With when they were counted, so a count newer than the synced library can be told apart (FIX-102).
+        cached?.containers.orEmpty().mapNotNull { dto -> ContainerMapper.asContainer(dto)?.copy(countedAtEpochMillis = cached?.syncedAtEpochMillis) }
     }
 
     override suspend fun refreshContainers(): Result<Unit> {

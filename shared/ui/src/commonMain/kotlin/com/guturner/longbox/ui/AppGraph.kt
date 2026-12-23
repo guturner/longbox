@@ -241,6 +241,8 @@ class AppGraph(
         deleteContainerUseCase = DeleteContainerUseCase(containerRepository),
         labelContainerUseCase = LabelContainerUseCase(containerRepository),
         arrangeShelvesUseCase = ArrangeShelvesUseCase(containerRepository),
+        syncState = syncRepository.state,
+        refreshComicBookCollectionUseCase = refreshComicBookCollection,
     )
 
     internal fun newPullListViewModel() = PullListViewModel(
