@@ -159,6 +159,7 @@ class Integrations(
         fun build(
             config: AppConfig,
             db: Database,
+            outside: OutsideServices = OutsideServices.REAL,
         ): Integrations {
             val integrations = config.integrations
             validate(integrations)
@@ -175,7 +176,7 @@ class Integrations(
             fun limits(id: IntegrationId) = limitsFor(id, config, comicVineLimits)
 
             val metronLimits = limits(IntegrationId.METRON)
-            val metron = MetronClient(config.metron, rateLimiterFor(metronLimits), usage = apiUsage)
+            val metron = MetronClient(config.metron, rateLimiterFor(metronLimits), http = outside.metronHttp(), usage = apiUsage)
             val catalog = CachedMetronCatalog(db, metron)
             val monitored = mutableListOf(MonitoredProvider(IntegrationId.METRON, metronLimits, reporter = metron))
 
@@ -191,6 +192,7 @@ class Integrations(
                         // ComicVine's own pace, and any limit across all its resources, are shared; the rest each resource's own.
                         pace = rateLimiterFor(shared, pacing = listOf(RateLimiter.Window(COMICVINE_PACE_MILLIS, 1, waits = true))),
                         budget = { rateLimiterFor(perResource) },
+                        http = outside.comicVineHttp(),
                         usage = apiUsage,
                     ),
                     crossReferences = catalog,
@@ -201,7 +203,7 @@ class Integrations(
             val ebay = config.ebay?.takeIf { integrations.isEnabled(IntegrationId.EBAY) }?.let { ebayConfig ->
                 // One guard for token and search, so a rejected key stops every eBay request until restart.
                 val guard = EbayCredentialGuard()
-                val http = EbayBrowseClient.defaultHttpClient()
+                val http = outside.ebayHttp()
                 val tokens = EbayTokenProvider(ebayConfig, http, guard)
                 val ebayLimits = limits(IntegrationId.EBAY)
                 // eBay publishes a daily limit only; Longbox also spreads a burst of price checks out.

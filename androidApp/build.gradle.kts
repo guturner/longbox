@@ -64,6 +64,9 @@ android {
         }
     }
 
+    // Robolectric reads the merged manifest and resources, so the app's own composables and drawing run in unit tests.
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -128,4 +131,9 @@ dependencies {
     implementation(libs.googleid)
 
     testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    // The empty activity Compose's test rule hosts composables in. Debug builds only, as Compose's testing guide sets
+    // it up, so release APKs never carry it.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

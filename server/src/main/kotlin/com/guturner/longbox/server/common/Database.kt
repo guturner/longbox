@@ -31,6 +31,11 @@ class Database(private val dataSource: DataSource) {
         }
     }
 
+    /** Closes the connection pool, so a server stopped in-process (tests, reloads) gives its connections back. */
+    fun close() {
+        (dataSource as? AutoCloseable)?.close()
+    }
+
     companion object {
         fun connect(config: DatabaseConfig): Database {
             val dataSource = HikariDataSource(

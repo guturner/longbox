@@ -57,9 +57,18 @@ class JdbcAuthStore(private val db: Database) : AuthStore {
         ).update()
     }
 
+    /**
+     * A token is revoked once anything in its family is: a refresh in flight when the family was revoked (by
+     * sign-out, or on a stolen token's reuse) can still save its new tokens after the revocation, and those must not
+     * outlive it.
+     */
     override suspend fun findToken(hash: ByteArray): StoredToken? = db.transaction {
         prepare(
-            "select user_id, kind, family_id, expires_at, used_at, revoked_at from auth_token where token_hash = ?",
+            """
+            select t.user_id, t.kind, t.family_id, t.expires_at, t.used_at,
+                   coalesce(t.revoked_at, (select min(f.revoked_at) from auth_token f where f.family_id = t.family_id)) as revoked_at
+            from auth_token t where t.token_hash = ?
+            """.trimIndent(),
             hash,
         ).querySingle { rs ->
             StoredToken(

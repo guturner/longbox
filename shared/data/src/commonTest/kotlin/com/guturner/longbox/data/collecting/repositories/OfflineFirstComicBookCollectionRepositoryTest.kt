@@ -4,6 +4,7 @@ import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.data.common.clients.LongboxApiClient
+import com.guturner.longbox.data.common.constants.LocalStoreKeys
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.InMemoryKeyValueStore
 import com.guturner.longbox.data.common.stores.KeyValueStore
@@ -129,6 +130,67 @@ class OfflineFirstComicBookCollectionRepositoryTest {
 
         // Then
         assertEquals(listOf(emptyList()), seen.take(1))
+        scope.coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun testAnUnreadableCopyOnTheDeviceStartsEmptyRatherThanCrashing() = runTest {
+        // Given: what the device kept was cut short, say by the battery dying mid-write on an old version
+        val store = InMemoryKeyValueStore().apply {
+            write(LocalStoreKeys.COMIC_BOOK_COLLECTION, """{"entries":[{"id":""")
+            write(LocalStoreKeys.OUTBOX, "not json")
+        }
+        val repo = OfflineFirstComicBookCollectionRepository(
+            LongboxApiClient(MockEngine { error("offline") }, "http://longbox.test", SessionTransport.CookieSession),
+            store,
+            scope,
+        ) { 0L }
+
+        // When
+        val entries = repo.observeComicBookCollectionEntries().first()
+
+        // Then: an empty library and outbox, which the next sync fills from the server
+        assertEquals(emptyList(), entries)
+        assertEquals(0, repo.state.value.pendingChanges)
+        scope.coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun testContainerChangesAnOlderVersionQueuedWithTheLibraryAreLetGoWithoutBeingSent() = runTest {
+        // Given: an outbox written by a version that queued box changes alongside the library's, next to a removal
+        val store = InMemoryKeyValueStore().apply {
+            write(
+                LocalStoreKeys.OUTBOX,
+                """{"changes":[
+                    {"type":"create_container","id":"c1","createdAtEpochMillis":1,"name":"Long Box 2","kind":"LONG_BOX"},
+                    {"type":"move_to_container","id":"c2","createdAtEpochMillis":2,"entryId":"e1","containerId":"box"},
+                    {"type":"remove_from_container","id":"c3","createdAtEpochMillis":3,"entryId":"e1"},
+                    {"type":"remove_entry","id":"c4","createdAtEpochMillis":4,"entryId":"gone"}
+                ]}""",
+            )
+        }
+        val sent = mutableListOf<String>()
+        val repo = OfflineFirstComicBookCollectionRepository(
+            LongboxApiClient(
+                MockEngine { request ->
+                    sent += "${request.method.value} ${request.url.encodedPath}"
+                    server(request)
+                },
+                "http://longbox.test",
+                SessionTransport.CookieSession,
+            ),
+            store,
+            scope,
+        ) { 0L }
+
+        repo.observeComicBookCollectionEntries().first() // the device's copy, outbox included, has been read
+
+        // When
+        repo.syncNow()
+
+        // Then: only the removal reached the server (already gone there counts as done), and the outbox is empty
+        assertEquals(listOf("DELETE $API_V1/collection/gone"), sent.filter { it.startsWith("DELETE") || it.startsWith("POST") || it.startsWith("PUT") })
+        assertEquals(0, repo.state.value.pendingChanges)
         scope.coroutineContext.cancelChildren()
     }
 

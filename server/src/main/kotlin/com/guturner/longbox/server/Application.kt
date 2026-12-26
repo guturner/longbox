@@ -21,7 +21,6 @@ import com.guturner.longbox.server.pulling.persistence.JdbcPullListStore
 import com.guturner.longbox.server.pulling.rest.pullListRoutes
 import com.guturner.longbox.server.pulling.services.PullListService
 import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
-import com.guturner.longbox.server.session.entities.GoogleApiIdentityVerifier
 import com.guturner.longbox.server.session.persistence.JdbcAuthStore
 import com.guturner.longbox.server.session.rest.authRoutes
 import com.guturner.longbox.server.session.services.TokenService
@@ -34,9 +33,6 @@ import com.guturner.longbox.server.tagging.persistence.JdbcUserStoryArcStore
 import com.guturner.longbox.server.tagging.rest.userStoryArcRoutes
 import com.guturner.longbox.server.tagging.services.StoryArcRelinker
 import com.guturner.longbox.server.tagging.services.UserStoryArcService
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -62,8 +58,10 @@ import io.ktor.server.routing.routing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
@@ -81,16 +79,19 @@ fun main() {
  * Composition root. Wiring is explicit constructor injection (as in queuehaven's controllers),
  * so the dependency graph is readable in one place and the inner rings never see a DI framework.
  */
-fun Application.module(config: AppConfig) {
+fun Application.module(
+    config: AppConfig,
+    outside: OutsideServices = OutsideServices.REAL,
+) {
     val log = LoggerFactory.getLogger("Longbox")
     log.info("Starting with {}", config.metron) // toString() masks secrets
 
     val db = Database.connect(config.database)
     // Which provider does each job, from integrations.yml (FEAT-45).
-    val integrations = Integrations.build(config, db)
+    val integrations = Integrations.build(config, db, outside)
     val catalog = integrations.catalog
     val authStore = JdbcAuthStore(db)
-    val tokens = TokenService(authStore, GoogleApiIdentityVerifier(config.auth.googleClientIds), config.auth)
+    val tokens = TokenService(authStore, outside.googleIdentity(config.auth), config.auth)
     val collectionStore = JdbcCollectionStore(db)
     val containerStore = JdbcContainerStore(db)
     val eventBus = AppEventBus()
@@ -114,10 +115,7 @@ fun Application.module(config: AppConfig) {
     val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list, arcAliases = arcAliases)
     val pullListService = PullListService(JdbcPullListStore(db))
 
-    val imageClient = HttpClient(OkHttp) {
-        followRedirects = false // a redirect could point the proxy at an internal host
-        install(HttpTimeout) { requestTimeoutMillis = 15_000 }
-    }
+    val imageClient = outside.imageHttp()
 
     val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     worker.start(background)
@@ -136,8 +134,10 @@ fun Application.module(config: AppConfig) {
         }
     }
     monitor.subscribe(ApplicationStopped) {
-        background.cancel()
+        // The background jobs finish first (the API usage counts get a last flush), then the pool closes.
+        runBlocking { background.coroutineContext.job.cancelAndJoin() }
         imageClient.close()
+        db.close()
     }
 
     if (config.behindProxy) install(XForwardedHeaders)

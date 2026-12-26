@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
-    alias(libs.plugins.kover) // per-module report only; not in the root (Codecov) aggregate
+    alias(libs.plugins.kover)
 }
 
 val desktopVersion = System.getenv("DESKTOP_VERSION") ?: "0.1.0"
@@ -35,6 +35,8 @@ kotlin {
             dependencies {
                 implementation(kotlin("test"))
                 implementation(libs.compose.ui.test)
+                implementation(libs.kotlinx.coroutines.test)
+                implementation(libs.ktor.client.mock) // Google's token endpoint, in the loopback sign-in tests
             }
         }
     }

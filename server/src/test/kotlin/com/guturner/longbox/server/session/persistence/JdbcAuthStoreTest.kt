@@ -128,6 +128,23 @@ class JdbcAuthStoreTest {
     }
 
     @Test
+    fun testATokenIssuedIntoARevokedFamilyIsRevokedToo() = runTest {
+        // Given: a session revoked by sign-out, while a refresh in flight was still issuing its next tokens
+        val user = givenUser()
+        val family = UUID.randomUUID()
+        store.insertToken(hash(1), user.id, TokenKind.REFRESH, family, now.plusSeconds(3_600))
+        store.revokeFamily(family, now)
+
+        // When: the refresh's new tokens land after the revocation
+        store.insertToken(hash(2), user.id, TokenKind.ACCESS, family, now.plusSeconds(900))
+        store.insertToken(hash(3), user.id, TokenKind.REFRESH, family, now.plusSeconds(3_600))
+
+        // Then: they're as revoked as the family, so sign-out can't be outrun
+        assertEquals(now, store.findToken(hash(2))?.revokedAt)
+        assertEquals(now, store.findToken(hash(3))?.revokedAt)
+    }
+
+    @Test
     fun testDeleteExpiredRemovesOnlyExpiredTokens() = runTest {
         // Given
         val user = givenUser()

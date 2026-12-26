@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.ktor)
     alias(libs.plugins.kover)
     application
+    // TestDatabase and FakeMetron, shared with :e2e, which runs the apps' client code against this server.
+    `java-test-fixtures`
 }
 
 group = "com.guturner.longbox"
@@ -57,6 +59,15 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     // Real Postgres for the JDBC store tests; they skip themselves when Docker isn't running.
     testImplementation(libs.testcontainers.postgresql)
+
+    testFixturesImplementation(project(":shared:contract"))
+    testFixturesImplementation(libs.kotlinx.serialization.json)
+    testFixturesImplementation(libs.kotlinx.coroutines.core)
+    testFixturesImplementation(libs.ktor.client.mock)
+    testFixturesImplementation(libs.ktor.client.content.negotiation)
+    testFixturesImplementation(libs.ktor.serialization.kotlinx.json)
+    testFixturesImplementation(libs.testcontainers.postgresql)
+    testFixturesImplementation(libs.kotlin.test.junit) // org.junit.Assume, to skip without a database
 }
 
 // Image is built from server/Dockerfile (see docs/SYNOLOGY.md); `./gradlew :server:buildFatJar` makes the jar.

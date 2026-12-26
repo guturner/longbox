@@ -43,7 +43,7 @@ data class QrLabelLayout(
         const val PADDING_SHARE = 0.03f
 
         /** The widest the text may be, as a share of the label's size. */
-        const val MAX_TEXT_SHARE = 0.32f
+        const val MAX_TEXT_SHARE = 0.28f
 
         /** The size to measure label text at, for a label [sizePx] across. */
         fun fontSize(sizePx: Int): Float = sizePx * FONT_SHARE

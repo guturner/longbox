@@ -57,3 +57,4 @@ include(":desktopApp")
 include(":webApp")
 include(":server")
 include(":architecture") // ArchUnit tests for the Clean Architecture rules across all of the above
+include(":e2e") // the apps' client code against the whole server and a real Postgres

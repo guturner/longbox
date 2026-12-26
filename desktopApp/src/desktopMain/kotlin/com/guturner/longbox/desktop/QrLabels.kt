@@ -83,12 +83,18 @@ internal object QrLabelPrinter : QrLabelOutput {
     override suspend fun output(
         label: ImageBitmap,
         fileName: String,
-    ): QrLabelOutputResult = withContext(Dispatchers.IO) {
-        val job = PrinterJob.getPrinterJob()
+    ): QrLabelOutputResult = withContext(Dispatchers.IO) { print(PrinterJob.getPrinterJob(), label.toAwtImage(), fileName) }
+
+    /** Asks the user for a printer and prints [label] on [job], named for [fileName]. */
+    internal fun print(
+        job: PrinterJob,
+        label: Image,
+        fileName: String,
+    ): QrLabelOutputResult {
         job.jobName = fileName.removeSuffix(".png")
-        job.setPrintable(LabelPrintable(label.toAwtImage()))
-        try {
-            if (!job.printDialog()) return@withContext QrLabelOutputResult.CANCELLED
+        job.setPrintable(LabelPrintable(label))
+        return try {
+            if (!job.printDialog()) return QrLabelOutputResult.CANCELLED
             job.print()
             QrLabelOutputResult.DONE
         } catch (_: PrinterException) {
@@ -97,7 +103,7 @@ internal object QrLabelPrinter : QrLabelOutput {
     }
 
     /** One page with the label in its top left corner, inside the printable area. */
-    private class LabelPrintable(private val label: Image) : Printable {
+    internal class LabelPrintable(private val label: Image) : Printable {
         override fun print(
             graphics: Graphics,
             pageFormat: PageFormat,

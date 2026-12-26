@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization) // type-safe navigation routes
-    alias(libs.plugins.kover) // per-module report only; not in the root (Codecov) aggregate
+    alias(libs.plugins.kover)
 }
 
 kotlin {

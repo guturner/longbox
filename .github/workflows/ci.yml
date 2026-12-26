@@ -42,26 +42,22 @@ jobs:
       - uses: ./.github/actions/setup-build
       - run: ./gradlew :architecture:test
 
-  # Compose UI tests for the desktop app. Kover doesn't measure :shared:ui, so the coverage job doesn't run them.
-  # The runner has no display, so they run under a virtual one.
-  ui-tests:
-    name: UI tests (Compose desktop)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-build
-      - run: xvfb-run --auto-servernum ./gradlew :shared:ui:desktopTest
-
-  # Runs the unit tests of every module Kover measures (Kover's reports depend on them), then reports to Codecov.
+  # Every test of every module, then each module's coverage checked and reported to Codecov. Kover's reports depend
+  # on every test task, the Compose UI tests and the end-to-end suite (:e2e) included, so they all run here: the UI
+  # tests under a virtual display (the runner has none), and the server's tests against a Postgres in Docker
+  # (Testcontainers). Android's tests run on the JVM with Robolectric.
   coverage:
-    name: Unit tests and coverage (Kover)
+    name: Tests and coverage (Kover, 95% per module)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-build
 
-      - name: Generate coverage reports
-        run: ./gradlew :koverXmlReport :koverHtmlReport
+      - name: Run every test and generate coverage reports
+        run: xvfb-run --auto-servernum ./gradlew :koverXmlReport :koverHtmlReport
+
+      - name: Check each module's coverage
+        run: ./gradlew verifyModuleCoverage
 
       - name: Verify XML report
         run: test -s build/reports/kover/report.xml
