@@ -25,6 +25,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -54,16 +55,20 @@ internal val NavigationLogoSize = 56.dp
 internal val CompactNavigationBarHeight = 64.dp
 internal val CompactNavigationLogoSize = 40.dp
 
-/** Narrower than this, a page's own icons get a row of their own, so its title still has room. */
+/** Narrower than this, the bar is a phone's: its buttons stand closer, and what goes in the middle gets its own row. */
 internal val SingleRowMinWidth = 700.dp
 
-private val PAGE_ROW_HEIGHT = 48.dp
+private val CENTER_ROW_HEIGHT = 48.dp
+
+/** How wide a button is on a narrow bar, from 48dp, to leave the title some room. */
+private val NARROW_BUTTON_WIDTH = 40.dp
 
 /**
  * The bar at the top of every page (FEAT-53): the logo, which goes to the shelves, the back button, the title, the
  * page's own [actions], the settings cog and the menu, over the rainbow. [center] sits in the middle of the bar.
  *
- * On a phone all of that doesn't fit beside a title, so [center] and [actions] go in a second row.
+ * On a phone the icons stay in the one row and the title is cut short to fit; only [center] goes in a second row.
+ * Both are told whether the bar is that narrow, to lay themselves out to suit.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,8 +83,8 @@ internal fun LongboxNavigationBar(
     menuOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     /** The page's own menu items, below the shared ones. */
     pageMenuItems: List<PageMenuItem> = emptyList(),
-    center: (@Composable () -> Unit)? = null,
-    actions: (@Composable RowScope.() -> Unit)? = null,
+    center: (@Composable (isNarrow: Boolean) -> Unit)? = null,
+    actions: @Composable RowScope.(isNarrow: Boolean) -> Unit = {},
 ) {
     val isCompactLayout = LocalPlatform.current.isCompactLayout
     Column(Modifier.background(MaterialTheme.colorScheme.surface).windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
@@ -87,25 +92,28 @@ internal fun LongboxNavigationBar(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val isNarrow = maxWidth < SingleRowMinWidth
                 val isCompact = isCompactLayout || isNarrow
-                Column {
-                    BarRow(
-                        height = if (isCompact) CompactNavigationBarHeight else NavigationBarHeight,
-                        start = {
-                            LogoButton(if (isCompact) CompactNavigationLogoSize else NavigationLogoSize, navigation.onGoHome)
-                            navigation.onBack?.let { BackButton(it) }
-                        },
-                        title = { BarTitle(title, subtitle, isNarrow, shrinksTitle) },
-                        center = center.takeIf { !isNarrow },
-                        end = {
-                            if (!isNarrow) actions?.invoke(this)
-                            IconButton(onClick = navigation.onOpenSettings) {
-                                Icon(Icons.Filled.Settings, contentDescription = "Settings")
-                            }
-                            MenuButton(menuOpen, pageMenuItems, navigation.onOpenMenuItem)
-                        },
-                    )
-                    if (isNarrow && (center != null || actions != null)) {
-                        BarRow(height = PAGE_ROW_HEIGHT, center = center, end = { actions?.invoke(this) })
+                val buttonSize = if (isNarrow) NARROW_BUTTON_WIDTH else LocalMinimumInteractiveComponentSize.current
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides buttonSize) {
+                    Column {
+                        BarRow(
+                            height = if (isCompact) CompactNavigationBarHeight else NavigationBarHeight,
+                            start = {
+                                LogoButton(if (isCompact) CompactNavigationLogoSize else NavigationLogoSize, navigation.onGoHome)
+                                navigation.onBack?.let { BackButton(it) }
+                            },
+                            title = { BarTitle(title, subtitle, isNarrow, shrinksTitle) },
+                            center = { if (!isNarrow) center?.invoke(false) },
+                            end = {
+                                actions(isNarrow)
+                                IconButton(onClick = navigation.onOpenSettings) {
+                                    Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                                }
+                                MenuButton(menuOpen, pageMenuItems, navigation.onOpenMenuItem)
+                            },
+                        )
+                        if (isNarrow && center != null) {
+                            BarRow(height = CENTER_ROW_HEIGHT, center = { center(true) })
+                        }
                     }
                 }
             }
@@ -139,15 +147,15 @@ private fun BarRow(
     height: Dp,
     start: @Composable RowScope.() -> Unit = {},
     title: @Composable () -> Unit = {},
-    center: (@Composable () -> Unit)? = null,
-    end: @Composable RowScope.() -> Unit,
+    center: @Composable () -> Unit = {},
+    end: @Composable RowScope.() -> Unit = {},
 ) {
     Layout(
         modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp),
         contents = listOf(
             { Row(verticalAlignment = Alignment.CenterVertically, content = start) },
             { Box { title() } },
-            { Box { center?.invoke() } },
+            { Box { center() } },
             { Row(verticalAlignment = Alignment.CenterVertically, content = end) },
         ),
     ) { (starts, titles, centers, ends), constraints ->
@@ -177,7 +185,7 @@ private fun BarTitle(
     shrinksTitle: Boolean,
 ) {
     val typography = MaterialTheme.typography
-    Column(Modifier.padding(horizontal = 8.dp)) {
+    Column(Modifier.padding(horizontal = if (isNarrow) 4.dp else 8.dp)) {
         when {
             subtitle == null -> TitleLine(title, if (isNarrow && shrinksTitle) typography.titleMedium else typography.titleLarge)
 

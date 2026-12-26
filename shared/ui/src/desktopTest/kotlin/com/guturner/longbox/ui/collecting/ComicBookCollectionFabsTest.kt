@@ -14,8 +14,12 @@ import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.guturner.longbox.ui.LongboxRainbow
+import com.guturner.longbox.ui.components.AddDividerColor
 import com.guturner.longbox.ui.components.BigActionButtonSize
 import com.guturner.longbox.ui.components.BigActionIconSize
+import com.guturner.longbox.ui.components.ManualLookupColor
+import com.guturner.longbox.ui.components.ScanColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -79,6 +83,12 @@ class ComicBookCollectionFabsTest {
             icon(description).assertWidthIsEqualTo(BigActionIconSize)
             icon(description).assertHeightIsEqualTo(BigActionIconSize)
         }
+    }
+
+    @Test
+    fun testTheyTakeTheRainbowsFirstThreeColors() {
+        // Then: purple, blue, green
+        assertEquals(LongboxRainbow.take(3), listOf(AddDividerColor, ManualLookupColor, ScanColor))
     }
 
     @Test

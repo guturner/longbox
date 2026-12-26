@@ -140,23 +140,40 @@ class LongboxNavigationBarTest {
     }
 
     @Test
-    fun testOnAPhoneThePagesOwnPartsAreInASecondRow() = runComposeUiTest {
+    fun testOnAPhoneOnlyTheMiddleIsInASecondRow() = runComposeUiTest {
         // Given
         showBar(width = PHONE, isCompactLayout = true)
 
-        // Then
-        assertLeftToRight(described("Home"), described("Back"), onNodeWithText("Pull List"), described("Settings"), described("Menu"))
-        assertLeftToRight(onNodeWithText("middle"), described("Refresh"))
-        assertTrue(described("Menu").bounds.bottom <= described("Refresh").bounds.top)
+        // Then: every icon in the first row, in order
+        assertLeftToRight(
+            described("Home"),
+            described("Back"),
+            onNodeWithText("Pull List"),
+            described("Refresh"),
+            described("Settings"),
+            described("Menu"),
+        )
+        assertEquals(described("Menu").bounds.top, described("Refresh").bounds.top)
+        assertTrue(described("Menu").bounds.bottom <= onNodeWithText("middle").bounds.top)
         assertEquals(64.dp + 48.dp + RAINBOW, onNodeWithTag("bar").bounds.height)
     }
 
     @Test
-    fun testAPhonePageWithNothingOfItsOwnHasNoSecondRow() = runComposeUiTest {
+    fun testOnAPhoneALongTitleIsCutShortRatherThanPushingTheIconsOff() = runComposeUiTest {
+        // Given
+        showBar(width = PHONE, title = "The Amazing Spider-Man: Renew Your Vows, the complete collection")
+
+        // Then
+        assertLeftToRight(described("Back"), onNodeWithText("The Amazing", substring = true), described("Refresh"), described("Menu"))
+        assertTrue(described("Menu").bounds.right <= PHONE)
+    }
+
+    @Test
+    fun testAPhonePageWithNothingInTheMiddleHasNoSecondRow() = runComposeUiTest {
         // Given
         setContent {
             CompositionLocalProvider(LocalPlatform provides platform(isCompactLayout = true)) {
-                Box(Modifier.requiredWidth(PHONE).testTag("bar")) { LongboxNavigationBar("Batman #1", navigation) }
+                Box(Modifier.requiredWidth(PHONE).testTag("bar")) { LongboxNavigationBar("Batman #1", navigation, actions = { RefreshButton({}) }) }
             }
         }
 

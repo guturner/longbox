@@ -144,7 +144,7 @@ internal fun PullListScreen(
                 title = "Pull List",
                 subtitle = dateLabel,
                 navigation = navigation,
-                center = { WeekStepper(onPrevious = viewModel::previousWeek, onNext = viewModel::nextWeek) },
+                center = { isNarrow -> WeekStepper(onPrevious = viewModel::previousWeek, onNext = viewModel::nextWeek, isNarrow = isNarrow) },
                 actions = {
                     RefreshButton(viewModel::refresh)
                     IconButton(onClick = { editing = true }) {

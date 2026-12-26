@@ -79,11 +79,13 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.LongboxRainbow
+import com.guturner.longbox.ui.components.AddDividerColor
 import com.guturner.longbox.ui.components.BigActionButton
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.LinkedByHandBadge
+import com.guturner.longbox.ui.components.ManualLookupColor
 import com.guturner.longbox.ui.components.ManualLookupIcon
 import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.PendingCover
@@ -107,10 +109,9 @@ import longbox.shared.ui.generated.resources.ic_comic_book_divider
 import org.jetbrains.compose.resources.painterResource
 
 /**
- * A container's big floating buttons on the right, top to bottom: a new divider in front of the page showing, in the
- * rainbow's Digital Blue (FEAT-47), Manual UPC Lookup in its Tangerine (FEAT-53), and Scan (FIX-96), so the thumb
- * rests on Scan. A null callback leaves its button out. Where the window is too short to stack them, as on a phone
- * held sideways, they stand in a row.
+ * A container's big floating buttons on the right, top to bottom: a new divider in front of the page showing
+ * (FEAT-47), Manual UPC Lookup (FEAT-53), and Scan (FIX-96), so the thumb rests on Scan. A null callback leaves its
+ * button out. Where the window is too short to stack them, as on a phone held sideways, they stand in a row.
  */
 @Composable
 internal fun ComicBookCollectionFabs(
@@ -123,18 +124,16 @@ internal fun ComicBookCollectionFabs(
             BigActionButton(
                 icon = painterResource(Res.drawable.ic_comic_book_divider),
                 description = "Add divider",
+                containerColor = AddDividerColor,
                 onClick = onAddDivider,
-                containerColor = LongboxRainbow[DIGITAL_BLUE],
-                contentColor = Color.White,
             )
         }
         if (onAddManually != null) {
             BigActionButton(
                 icon = rememberVectorPainter(ManualLookupIcon),
                 description = "Manual UPC Lookup",
+                containerColor = ManualLookupColor,
                 onClick = onAddManually,
-                containerColor = LongboxRainbow[TANGERINE],
-                contentColor = Color.Black,
             )
         }
         if (onScan != null) ScanButton(onScan)
@@ -232,6 +231,8 @@ internal fun ComicBookCollectionScreen(
     val showsBox = boxView && activeContainer != null
     // Where the page showing in the box view stands in the box, so a new divider goes in front of it (FEAT-47).
     var boxPosition by remember(activeContainer) { mutableStateOf(0) }
+    // On a phone, which of Sort and Filter the one button is (FEAT-53).
+    val sortOrFilter = remember { mutableStateOf(SortOrFilter.SORT) }
     // The divider dialog: adding one at a position, or changing one already in the box.
     var dividerDialog by remember { mutableStateOf<DividerDialog?>(null) }
     val dividerBox = state.box.takeIf { showsBox }
@@ -250,14 +251,14 @@ internal fun ComicBookCollectionScreen(
                 LongboxNavigationBar(
                     title = activeContainer?.name ?: collectionTitle(state.totalInCollection),
                     navigation = navigation,
-                    // On a phone, a box's name, or a count from 1,000 comics (FIX-95), runs out of room at full size.
-                    shrinksTitle = activeContainer != null || shrinksCollectionTitle(state.totalInCollection),
+                    // On a phone, a box's name or the count runs out of room beside the icons at full size (FIX-95).
+                    shrinksTitle = true,
                     pageMenuItems = if (state.comicBookCollectionEntries.any { it.comicBook == null }) {
                         listOf(PageMenuItem("Remove all unresolved", viewModel::removeAllUnresolved))
                     } else {
                         emptyList()
                     },
-                    actions = {
+                    actions = { isNarrow ->
                         if (activeContainer != null) {
                             IconButton(onClick = { boxView = !boxView }) {
                                 Icon(
@@ -267,18 +268,14 @@ internal fun ComicBookCollectionScreen(
                             }
                         }
                         RefreshButton(viewModel::refresh)
-                        // Sort button; in a container, the order is saved for every device
-                        IconButton(onClick = { showSortDialog = true }) {
-                            Icon(Icons.Filled.Sort, contentDescription = "Sort")
-                        }
-                        // Filter button with dropdown
-                        Box {
-                            IconButton(onClick = { filterOpen = true }) {
-                                Icon(Icons.Filled.FilterList, contentDescription = "Filter")
-                            }
-                            if (hasActiveFilters) {
-                                Badge(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp)) {}
-                            }
+                        // Sorting a container saves the order for every device
+                        SortAndFilterButtons(
+                            isStacked = isNarrow,
+                            current = sortOrFilter,
+                            hasActiveFilters = hasActiveFilters,
+                            onSort = { showSortDialog = true },
+                            onFilter = { filterOpen = true },
+                        ) {
                             DropdownMenu(expanded = filterOpen, onDismissRequest = { filterOpen = false }) {
                                 FacetKind.entries.forEach { kind ->
                                     val count = selectedCounts[kind] ?: 0
@@ -951,21 +948,6 @@ private sealed interface DividerDialog {
 
 /** The library's title with its count: "Longbox · 1024". */
 internal fun collectionTitle(totalInCollection: Int): String = "Longbox · $totalInCollection"
-
-/**
- * Whether the library's title steps down to a smaller size: from [SMALLER_TITLE_FROM] comics, the four-digit
- * count no longer fits beside the top bar's buttons on a phone (FIX-95).
- */
-internal fun shrinksCollectionTitle(totalInCollection: Int): Boolean = totalInCollection >= SMALLER_TITLE_FROM
-
-/** The collection size at which the title's count gets its fourth digit. */
-internal const val SMALLER_TITLE_FROM = 1000
-
-/** Digital Blue's place in [LongboxRainbow]. */
-private const val DIGITAL_BLUE = 1
-
-/** Tangerine's place in [LongboxRainbow]: across the color wheel from the blue and purple buttons beside it. */
-private const val TANGERINE = 4
 
 /** Room for three big buttons stacked, clear of the bar and the search bar. */
 private val STACKED_BUTTONS_MIN_HEIGHT = 480.dp

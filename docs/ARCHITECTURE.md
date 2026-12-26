@@ -140,7 +140,7 @@ Everything the user chooses syncs to the account, except how this device shows t
 
 Every page has the same bar, `LongboxNavigationBar` (`ui/navigation`, FEAT-53): the logo, the back button, the title, the page's own icons, the settings cog and the menu. A page passes only its title and its own parts (`actions`, `center`, `pageMenuItems`); where the shared parts lead is one `NavigationActions`, made in `SignedInApp`, which also shows Settings and the logs, so they open over any page. The menu is `NavigationMenuItem`: add an item there and every page has it.
 
-- **Narrow windows:** under 700dp wide (`SingleRowMinWidth`), a page's own parts move to a second row, so its title keeps its room.
+- **Narrow windows:** under 700dp wide (`SingleRowMinWidth`), the icons stay in the one row, closer together, and the title is cut short to fit; only `center` (Prev and Next) moves to a second row. `actions` and `center` are told when the bar is narrow: the library stacks Sort and Filter into one button (`SortAndFilterButtons`).
 - **Height:** 80dp on desktop and web; 64dp on Android and in a narrow window.
 - **Back stack:** a page opened from the menu goes on top of the one showing (`LongboxNavigator.open`), so back returns to it. Picking the page already showing does nothing.
 

@@ -56,7 +56,7 @@ internal fun ReleasesScreen(
                 title = "New Releases",
                 subtitle = state.week.wednesday.toString(),
                 navigation = navigation,
-                center = { WeekStepper(onPrevious = viewModel::previousWeek, onNext = viewModel::nextWeek) },
+                center = { isNarrow -> WeekStepper(onPrevious = viewModel::previousWeek, onNext = viewModel::nextWeek, isNarrow = isNarrow) },
             )
         },
     ) { padding ->
