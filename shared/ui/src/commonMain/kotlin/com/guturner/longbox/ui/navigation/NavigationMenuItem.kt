@@ -12,7 +12,8 @@ internal enum class NavigationMenuItem(
     NEW_RELEASES("New Releases"),
     PULL_LIST("Pull List"),
     STORY_ARCS("Story Arcs"),
-    API_MONITOR("API Monitor", startsGroup = true),
+    TASKS("Tasks", startsGroup = true),
+    API_MONITOR("API Monitor"),
     LOGS("Logs"),
     SIGN_OUT("Sign Out"),
 }

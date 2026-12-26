@@ -13,14 +13,23 @@ import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.data.pulling.entities.StoredPullList
 import com.guturner.longbox.data.pulling.entities.StoredPullListChecks
 import com.guturner.longbox.data.pulling.mappers.LegacyPullListMapper
+import com.guturner.longbox.data.tasking.entities.ActionAsyncTask
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.AsyncTaskId
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.matches
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskOutcome
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskStatus
+import com.guturner.longbox.domain.tasking.entities.AsyncTask
+import com.guturner.longbox.domain.tasking.entities.AsyncTaskSummary
+import com.guturner.longbox.domain.tasking.repositories.AsyncTaskHistoryRepository
+import com.guturner.longbox.domain.tasking.repositories.AsyncTaskRepository
 import io.ktor.client.call.body
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -32,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -47,12 +57,16 @@ import kotlinx.serialization.builtins.ListSerializer
  * can't be reached waits for the next refresh. Every change says what the result should be (add this
  * entry, mark this comic skipped), so changes from several devices merge instead of overwriting each
  * other. Whatever the server answers becomes the pull list, with any newer unsent changes on top.
+ *
+ * Sending the changes is one task (FEAT-52), since their order matters: pausing it holds them all, new ones included.
  */
 class OfflineFirstPullListRepository(
     private val apiClient: LongboxApiClient,
     private val store: KeyValueStore,
-    scope: CoroutineScope,
-) : PullListRepository {
+    private val scope: CoroutineScope,
+    private val taskHistory: AsyncTaskHistoryRepository? = null,
+) : PullListRepository,
+    AsyncTaskRepository {
 
     private val json = apiClient.json
 
@@ -60,7 +74,11 @@ class OfflineFirstPullListRepository(
     private val pullList = MutableStateFlow(PullListResponse())
 
     /** Changes the server hasn't confirmed yet, oldest first. */
-    private var pending: List<PullListChangeDto> = emptyList()
+    private val pendingChanges = MutableStateFlow(emptyList<PullListChangeDto>())
+    private val pending: List<PullListChangeDto> get() = pendingChanges.value
+
+    private val isPaused = MutableStateFlow(false)
+    private val isSending = MutableStateFlow(false)
 
     /** Guards [pullList] and [pending] together. */
     private val stateMutex = Mutex()
@@ -143,19 +161,25 @@ class OfflineFirstPullListRepository(
      */
     private suspend fun send(): Result<Boolean> = sendMutex.withLock {
         val sending = stateMutex.withLock { pending }
-        if (sending.isEmpty()) return@withLock Result.Success(false)
+        if (sending.isEmpty() || isPaused.value) return@withLock Result.Success(false)
 
-        val response = apiClient.send {
-            method = HttpMethod.Post
-            url.takeFrom("$API_V1/pull-list/changes")
-            contentType(ContentType.Application.Json)
-            setBody(PullListChangesRequest(sending))
+        isSending.value = true
+        val response = try {
+            apiClient.send {
+                method = HttpMethod.Post
+                url.takeFrom("$API_V1/pull-list/changes")
+                contentType(ContentType.Application.Json)
+                setBody(PullListChangesRequest(sending))
+            }
+        } finally {
+            isSending.value = false
         }
         val saved = when (response) {
             is Result.Failure -> {
                 if (response.error is ApplicationError.InvalidInput) {
                     // Retrying can't help; the next refresh shows the pull list as the server has it.
                     stateMutex.withLock { savePending(pending.drop(sending.size)) }
+                    record(sending.size, AsyncTaskOutcome.FAILED)
                 }
                 return@withLock response
             }
@@ -173,12 +197,69 @@ class OfflineFirstPullListRepository(
             savePending(newer)
             savePullList(newer.fold(saved) { list, change -> list.applying(change) })
         }
+        record(sending.size, AsyncTaskOutcome.DONE)
         Result.Success(true)
     }
 
+    override fun observeTasks(): Flow<List<AsyncTask>> = combine(pendingChanges, isPaused, isSending) { changes, paused, sending ->
+        if (changes.isEmpty() && !paused) emptyList() else listOf(taskOf(changes.size, paused, sending))
+    }
+
+    private fun taskOf(
+        changeCount: Int,
+        paused: Boolean,
+        sending: Boolean,
+    ) = ActionAsyncTask(
+        summaryOf(changeCount).copy(
+            status = when {
+                paused -> AsyncTaskStatus.PAUSED
+                sending -> AsyncTaskStatus.RUNNING
+                else -> AsyncTaskStatus.WAITING
+            },
+        ),
+        onPause = { savePaused(true) },
+        onResume = {
+            savePaused(false)
+            scope.launch { refreshPullList() }
+            Result.Success(Unit)
+        },
+        onStop = ::discardPending,
+    )
+
+    /** Forgets the changes not sent yet; the server's pull list, without them, comes back once it can be fetched. */
+    private suspend fun discardPending(): Result<Unit> {
+        // Behind any request already out, whose changes are the server's by then.
+        sendMutex.withLock {
+            val dropped = pending.size
+            stateMutex.withLock { savePending(emptyList()) }
+            if (dropped > 0) record(dropped, AsyncTaskOutcome.STOPPED)
+        }
+        savePaused(false)
+        scope.launch { refreshPullList() }
+        return Result.Success(Unit)
+    }
+
+    private suspend fun savePaused(value: Boolean): Result<Unit> {
+        if (value) store.write(LocalStoreKeys.PULL_LIST_PAUSED, "true") else store.delete(LocalStoreKeys.PULL_LIST_PAUSED)
+        isPaused.value = value
+        return Result.Success(Unit)
+    }
+
+    private fun summaryOf(changeCount: Int) = AsyncTaskSummary(
+        TASK_ID,
+        AsyncTaskKind.SYNC_PULL_LIST,
+        subject = if (changeCount == 1) "1 change" else "$changeCount changes",
+    )
+
+    private fun record(
+        changeCount: Int,
+        outcome: AsyncTaskOutcome,
+    ) = taskHistory?.recordFinishedTask(summaryOf(changeCount), outcome)
+
     private suspend fun load() {
         pullList.value = read(LocalStoreKeys.PULL_LIST, PullListResponse.serializer()) ?: PullListResponse()
-        pending = read(LocalStoreKeys.PENDING_PULL_LIST_CHANGES, ListSerializer(PullListChangeDto.serializer())).orEmpty()
+        pendingChanges.value = read(LocalStoreKeys.PENDING_PULL_LIST_CHANGES, ListSerializer(PullListChangeDto.serializer())).orEmpty()
+        isPaused.value = store.read(LocalStoreKeys.PULL_LIST_PAUSED) != null
         carryOverDeviceOnlyPullList()
     }
 
@@ -211,12 +292,16 @@ class OfflineFirstPullListRepository(
 
     private suspend fun savePending(value: List<PullListChangeDto>) {
         store.write(LocalStoreKeys.PENDING_PULL_LIST_CHANGES, json.encodeToString(ListSerializer(PullListChangeDto.serializer()), value))
-        pending = value
+        pendingChanges.value = value
     }
 
     private suspend fun savePullList(value: PullListResponse) {
         store.write(LocalStoreKeys.PULL_LIST, json.encodeToString(PullListResponse.serializer(), value))
         pullList.value = value
+    }
+
+    private companion object {
+        val TASK_ID = AsyncTaskId("sync-pull-list")
     }
 }
 

@@ -13,6 +13,7 @@ import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.constants.LocalStoreKeys
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.InMemoryKeyValueStore
+import com.guturner.longbox.data.tasking.repositories.InMemoryAsyncTaskHistoryRepository
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
@@ -21,6 +22,8 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskOutcome
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskStatus
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -34,6 +37,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -363,4 +367,70 @@ class OfflineFirstPullListRepositoryTest {
     }
 
     private fun comicBook(publisher: String): ComicBook = Fixtures.makeDcComicBook().let { it.copy(publisher = it.publisher.copy(name = publisher)) }
+
+    @Test
+    fun testPausedChangesWaitTogetherAcrossARestartUntilResumed() = runTest(dispatcher) {
+        // Given: one change made away from home, and its task paused (FEAT-52)
+        val repo = repository()
+        offline = true
+        repo.addToPullList(dc)
+        assertEquals(AsyncTaskStatus.WAITING, repo.observeTasks().first().single().summary.status)
+        repo.observeTasks().first().single().pause()
+        offline = false
+
+        // When: another is made at home, and the app restarts
+        repo.addToPullList(sagaRun)
+        val restarted = repository()
+
+        // Then: neither is sent, and both show
+        assertEquals(emptyList(), sentChanges)
+        assertEquals(listOf<PullListEntry>(dc, sagaRun), restarted.observePullList().first())
+        val task = restarted.observeTasks().first().single()
+        assertEquals(AsyncTaskStatus.PAUSED to "2 changes", task.summary.status to task.summary.subject)
+
+        // When
+        task.resume()
+        runCurrent()
+
+        // Then
+        assertEquals(listOf(dto(dc), dto(sagaRun)), server.entries)
+        assertEquals(emptyList(), restarted.observeTasks().first())
+    }
+
+    @Test
+    fun testStoppingDropsTheChangesNotSentAndTakesTheServersPullListBack() = runTest(dispatcher) {
+        // Given
+        val history = InMemoryAsyncTaskHistoryRepository { 0L }
+        val repo = OfflineFirstPullListRepository(apiClient, store, backgroundScope, history).also { runCurrent() }
+        repo.addToPullList(dc)
+        offline = true
+        repo.addToPullList(sagaRun)
+        offline = false
+
+        // When
+        repo.observeTasks().first().single().stop()
+        runCurrent()
+
+        // Then
+        assertEquals(listOf<PullListEntry>(dc), repo.observePullList().first())
+        assertEquals(1, sentChanges.size)
+        assertEquals(emptyList(), repo.observeTasks().first())
+        assertEquals(listOf(AsyncTaskOutcome.STOPPED), history.observeFinishedTasks().first().map { it.outcome })
+    }
+
+    @Test
+    fun testChangesBeingSentShowAsRunning() = runTest(dispatcher) {
+        // Given
+        val repo = repository()
+        gate = CompletableDeferred()
+
+        // When
+        val adding = async { repo.addToPullList(dc) }
+        runCurrent()
+
+        // Then
+        assertEquals(AsyncTaskStatus.RUNNING, repo.observeTasks().first().single().summary.status)
+        gate?.complete(Unit)
+        adding.await()
+    }
 }

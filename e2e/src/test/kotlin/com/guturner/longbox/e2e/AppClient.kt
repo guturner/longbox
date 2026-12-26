@@ -40,12 +40,12 @@ class AppClient(
     nowMillis: () -> Long,
 ) {
     private val api = LongboxApiClient(engine, baseUrl, transport)
-    private val offlineFirst = OfflineFirstComicBookCollectionRepository(api, localStore, appScope, nowMillis)
+    private val offlineFirst = OfflineFirstComicBookCollectionRepository(api, localStore, appScope, nowMillis = nowMillis)
     private val comicBookCatalogRepository = LongboxApiComicBookCatalogRepository(api, offlineFirst)
 
     val collectionRepository: ComicBookCollectionRepository = offlineFirst
     val syncRepository: SyncRepository = offlineFirst
-    val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis)
+    val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis = nowMillis)
     val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport)
     val pullList: PullListRepository = OfflineFirstPullListRepository(api, localStore, appScope)
     val preferredSellerRepository: PreferredSellerRepository = LongboxApiPreferredSellerRepository(api)

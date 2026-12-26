@@ -39,6 +39,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -173,6 +174,23 @@ internal fun nothingToShowMessage(
     else -> "No comics match these filters."
 }
 
+/** One line about syncing, which opens the Tasks screen (FEAT-52). */
+@Composable
+private fun SyncMessage(
+    text: String,
+    onOpenTasks: () -> Unit,
+    color: Color,
+) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = color,
+        modifier = Modifier.opensTasks(onOpenTasks).padding(horizontal = 12.dp, vertical = 2.dp),
+    )
+}
+
+private fun Modifier.opensTasks(onOpenTasks: () -> Unit): Modifier = clickable(onClickLabel = "Open Tasks", onClick = onOpenTasks)
+
 private enum class FacetKind(val label: String) {
     SERIES("Title"),
     WRITER("Writer"),
@@ -202,6 +220,8 @@ internal fun ComicBookCollectionScreen(
     onPriceCheck: ((ComicBookCollectionEntry) -> Unit)? = null,
     /** Links a scan Metron couldn't match to its comic by hand (FIX-93); null leaves it out. */
     onLinkByHand: ((ComicBookCollectionEntry) -> Unit)? = null,
+    /** Opens the Tasks screen, from any message about syncing (FEAT-52). */
+    onOpenTasks: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val arcsState = storyArcs?.state?.collectAsStateWithLifecycle()?.value
@@ -368,24 +388,19 @@ internal fun ComicBookCollectionScreen(
             )
 
             state.syncBanner?.let { banner ->
-                Text(
+                SyncMessage(
                     banner,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (state.sync.isServerReachable) {
+                    onOpenTasks,
+                    color = if (state.sync.isServerReachable || state.sync.isPaused) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.error
                     },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                 )
             }
 
             if (state.pendingCount > 0 && state.sync.isServerReachable) {
-                Text(
-                    "Processing ${state.pendingCount} comic(s)…",
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
+                SyncMessage("Processing ${state.pendingCount} comic(s)…", onOpenTasks, color = LocalContentColor.current)
             }
 
             // A box with only dividers in it still shows them (FEAT-47).
@@ -393,18 +408,11 @@ internal fun ComicBookCollectionScreen(
             val isContainerSyncing = activeContainer != null && activeContainer.id in syncingContainerIds
             // The sync banner above says so already when there is one.
             if (isContainerSyncing && !nothingToShow && state.syncBanner == null) {
-                Text(
-                    "Syncing comics…",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                )
+                SyncMessage("Syncing comics…", onOpenTasks, color = MaterialTheme.colorScheme.primary)
             }
             if (nothingToShow) {
-                CenteredMessage(
-                    nothingToShowMessage(activeContainer?.name, isContainerSyncing, state.totalInCollection, state.sync),
-                    Modifier.weight(1f),
-                )
+                val message = nothingToShowMessage(activeContainer?.name, isContainerSyncing, state.totalInCollection, state.sync)
+                CenteredMessage(message, Modifier.weight(1f).then(if (message.startsWith("Syncing")) Modifier.opensTasks(onOpenTasks) else Modifier))
             } else if (showsBox) {
                 BoxBrowseContent(
                     items = state.boxItems,

@@ -471,7 +471,7 @@ class JdbcContainerStore(private val db: Database) : ContainerStore {
 
         return prepare(
             """
-            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
+            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand, e.lookup_state,
                    e.container_id, c.name as container_name, i.payload::text as payload,
                    a.title_alias, a.issue_number_alias
             from collection_entry e
@@ -507,7 +507,7 @@ class JdbcContainerStore(private val db: Database) : ContainerStore {
 
         prepare(
             """
-            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
+            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand, e.lookup_state,
                    e.container_id, null as container_name, i.payload::text as payload,
                    a.title_alias, a.issue_number_alias
             from collection_entry e

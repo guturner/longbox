@@ -44,6 +44,10 @@ data class StoryArcId(
     }
 }
 
+/** A task on the Tasks screen (FEAT-52): the same for as long as the work it stands for, across restarts if that's kept. */
+@JvmInline
+value class AsyncTaskId(val value: String)
+
 @JvmInline
 value class UserStoryArcId(val value: String)
 

@@ -23,5 +23,6 @@ object ComicBookCollectionEntryRows {
         containerName = rs.getString("container_name"),
         isLinkedByHand = rs.getBoolean("linked_by_hand"),
         alias = ComicBookAlias(rs.getString("title_alias"), rs.getString("issue_number_alias")),
+        isLookupPaused = rs.getString("status") == "PENDING" && rs.getString("lookup_state") == "PAUSED",
     )
 }

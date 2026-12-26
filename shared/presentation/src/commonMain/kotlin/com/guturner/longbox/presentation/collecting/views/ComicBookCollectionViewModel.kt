@@ -3,6 +3,7 @@ package com.guturner.longbox.presentation.collecting.views
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
 import com.guturner.longbox.domain.common.ApplicationError
@@ -33,7 +34,7 @@ import com.guturner.longbox.domain.sorting.results.ContainerRoom
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.domain.sorting.usecases.CreateContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.MoveComicBookDividerUseCase
-import com.guturner.longbox.domain.sorting.usecases.MoveComicBookToContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.MoveComicBooksToContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.RemoveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.SaveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.SortContainerUseCase
@@ -45,8 +46,6 @@ import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.sorting.states.CollectionTimeline
 import com.guturner.longbox.presentation.sorting.states.SearchState
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,7 +73,7 @@ class ComicBookCollectionViewModel(
     /** Adds and changes the dividers in a box (FEAT-47); null leaves dividers out. */
     private val saveComicBookDividerUseCase: SaveComicBookDividerUseCase? = null,
     /** Changes to the containers go through use cases; [containerRepository] is only read. Null where it's null. */
-    private val moveComicBookToContainerUseCase: MoveComicBookToContainerUseCase? = containerRepository?.let(::MoveComicBookToContainerUseCase),
+    private val moveComicBooksToContainerUseCase: MoveComicBooksToContainerUseCase? = null,
     private val createContainerUseCase: CreateContainerUseCase? = containerRepository?.let(::CreateContainerUseCase),
     private val takeComicBookOutOfContainerUseCase: TakeComicBookOutOfContainerUseCase? = containerRepository?.let(::TakeComicBookOutOfContainerUseCase),
     private val sortLibraryUseCase: SortLibraryUseCase? = containerRepository?.let(::SortLibraryUseCase),
@@ -162,7 +161,7 @@ class ComicBookCollectionViewModel(
                 facets = view.facets,
                 query = q,
                 totalInCollection = view.totalInCollection,
-                pendingCount = entries.count { it.state == ComicBookCollectionEntryLifecycleState.PENDING },
+                pendingCount = entries.count { it.state == ComicBookCollectionEntryLifecycleState.PENDING && !it.isLookupPaused },
                 isRefreshing = t.isRefreshing,
                 message = t.message,
                 sync = syncState,
@@ -184,7 +183,10 @@ class ComicBookCollectionViewModel(
             // Only while home: when roaming, the repository's own probe loop handles reconnection.
             state.map { current ->
                 current.sync.isServerReachable &&
-                    current.comicBookCollectionEntries.any { e -> e.state == ComicBookCollectionEntryLifecycleState.PENDING && !e.isQueuedOnDevice }
+                    current.comicBookCollectionEntries.any { e ->
+                        e.state == ComicBookCollectionEntryLifecycleState.PENDING && !e.isQueuedOnDevice &&
+                            !e.isLookupPaused
+                    }
             }
                 .distinctUntilChanged().collectLatest { hasPending ->
                     // Resolved scans can rename the unnamed containers they're in (FEAT-37): fetch the new names.
@@ -249,7 +251,7 @@ class ComicBookCollectionViewModel(
     ) {
         viewModelScope.launch {
             if (refusedForRoom(containerId, listOf(comicBookCollectionEntryId))) return@launch
-            val result = moveComicBookToContainerUseCase?.invoke(comicBookCollectionEntryId, containerId)
+            val result = move(comicBookCollectionEntryId, containerId)
             if (result is Result.Failure) {
                 transient.update { it.copy(message = result.error.toUiMessage()) }
             } else {
@@ -270,7 +272,7 @@ class ComicBookCollectionViewModel(
                 transient.update { it.copy(message = created.error.toUiMessage()) }
                 return@launch
             }
-            val moved = moveComicBookToContainerUseCase?.invoke(comicBookCollectionEntryId, (created as Result.Success).value.id)
+            val moved = move(comicBookCollectionEntryId, (created as Result.Success).value.id)
             if (moved is Result.Failure) {
                 transient.update { it.copy(message = moved.error.toUiMessage()) }
             } else {
@@ -406,7 +408,7 @@ class ComicBookCollectionViewModel(
 
     /**
      * Immediately marks all selected entries as in-flight (grayed out in UI),
-     * fires moves concurrently, and refreshes containers once all complete.
+     * moves them as one task, and refreshes containers once it ends.
      * If they won't all fit in a box, none move and the selection stays, to pick another (FIX-72).
      */
     fun moveSelectedTo(containerId: ContainerId) {
@@ -420,14 +422,12 @@ class ComicBookCollectionViewModel(
                     pendingMoves = t.pendingMoves + toMove.associateWith { containerId },
                 )
             }
-            val results = toMove.map { entryId ->
-                async {
-                    val result = moveComicBookToContainerUseCase?.invoke(entryId, containerId)
-                    transient.update { t -> t.copy(pendingMoves = t.pendingMoves - entryId) }
-                    result
-                }
-            }.awaitAll()
-            val failures = results.filterIsInstance<Result.Failure>()
+            val results = moveComicBooksToContainerUseCase?.invoke(toMove, containerId) { entryId ->
+                transient.update { t -> t.copy(pendingMoves = t.pendingMoves - entryId) }
+            }.orEmpty()
+            // Those the task was stopped before stay where they were (FEAT-52).
+            transient.update { t -> t.copy(pendingMoves = t.pendingMoves - toMove) }
+            val failures = results.values.filterIsInstance<Result.Failure>()
             if (failures.isNotEmpty()) {
                 // The server's own reason when it gave one (e.g. the box filled up on another device).
                 val reason = failures.firstNotNullOfOrNull { it.error as? ApplicationError.InvalidInput }
@@ -437,6 +437,12 @@ class ComicBookCollectionViewModel(
             refreshComicBookCollectionUseCase()
         }
     }
+
+    /** Null when it wasn't tried, because the task was stopped first (FEAT-52). */
+    private suspend fun move(
+        entryId: ComicBookCollectionEntryId,
+        containerId: ContainerId,
+    ): Result<ComicBookCollectionEntry>? = moveComicBooksToContainerUseCase?.invoke(listOf(entryId), containerId)?.get(entryId)
 
     /** True, with a warning shown, when [entryIds] won't all fit in [containerId]. */
     private suspend fun refusedForRoom(

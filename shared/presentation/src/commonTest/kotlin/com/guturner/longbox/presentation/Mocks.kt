@@ -46,6 +46,8 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
+import com.guturner.longbox.domain.tasking.repositories.AsyncTaskRunnerRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -643,5 +645,22 @@ class MockComicBookCollectionLinkRepository : ComicBookCollectionLinkRepository 
     override suspend fun unlinkComicBookCollectionEntry(entryId: ComicBookCollectionEntryId): Result<Unit> {
         unlinked += entryId
         return error?.let { Result.Failure(it) } ?: Result.Success(Unit)
+    }
+}
+
+/** Runs every step of a task in turn, except those after [stopAfter] of them, as if it was stopped then (FEAT-52). */
+class MockAsyncTaskRunnerRepository : AsyncTaskRunnerRepository {
+    /** (kind, subject, steps) for every task run. */
+    val runs = mutableListOf<Triple<AsyncTaskKind, String?, Int>>()
+    var stopAfter = Int.MAX_VALUE
+
+    override suspend fun <T, R> runEach(
+        kind: AsyncTaskKind,
+        subject: String?,
+        items: Collection<T>,
+        step: suspend (T) -> Result<R>,
+    ): Map<T, Result<R>> {
+        runs += Triple(kind, subject, items.size)
+        return items.take(stopAfter).associateWith { step(it) }
     }
 }

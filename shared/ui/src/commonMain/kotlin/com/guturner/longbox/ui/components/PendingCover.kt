@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,6 +42,9 @@ enum class PendingScanStatus(
     /** On the server, catalog lookup queued or in progress. */
     PROCESSING(Icons.Filled.HourglassTop, "Still Processing"),
 
+    /** On the server, its catalog lookup held until it's resumed on the Tasks screen (FEAT-52). */
+    PAUSED(Icons.Filled.Pause, "Lookup paused"),
+
     /** The catalog has no match for the barcode, even after retries. */
     NOT_FOUND(Icons.Filled.SearchOff, "Not in catalog"),
     ;
@@ -51,6 +55,7 @@ enum class PendingScanStatus(
             entry.comicBook != null -> null
             entry.isQueuedOnDevice -> SAVED_OFFLINE
             entry.state == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED -> NOT_FOUND
+            entry.isLookupPaused -> PAUSED
             else -> PROCESSING
         }
     }

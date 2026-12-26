@@ -32,6 +32,8 @@ data class ComicBookCollectionEntry(
     val isLinkedByHand: Boolean = false,
     /** The user's own title and issue number for this issue (FEAT-48), the same on all their copies of it. */
     val alias: ComicBookAlias = ComicBookAlias.NONE,
+    /** Still waiting on the catalog, with the lookup held until it's resumed (FEAT-52). */
+    val isLookupPaused: Boolean = false,
 ) {
     /** The catalog's own barcode for the comic, when it differs from the one scanned (FIX-93). */
     val catalogBarcode: String? get() = comicBook?.upc?.takeIf { it != scannedBarcode }

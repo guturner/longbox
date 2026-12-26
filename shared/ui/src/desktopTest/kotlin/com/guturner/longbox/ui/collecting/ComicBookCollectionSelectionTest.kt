@@ -43,7 +43,6 @@ import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.navigation.NavigationActions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -86,12 +85,14 @@ class ComicBookCollectionSelectionTest {
     private val arcs = FakeArcs(listOf(courtOfOwls))
     private val priceChecked = mutableListOf<ComicBookCollectionEntry>()
     private var arcsPageOpened = 0
+    private var tasksOpened = 0
+    private val sync = FakeSync()
 
     private val library = ComicBookCollectionViewModel(
         viewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(collection),
         refreshComicBookCollectionUseCase = RefreshComicBookCollectionUseCase(collection),
         removeComicBookFromCollectionUseCase = RemoveComicBookFromCollectionUseCase(collection),
-        syncRepository = FakeSync(),
+        syncRepository = sync,
     )
     private val storyArcs = UserStoryArcsViewModel(
         arcs,
@@ -120,6 +121,7 @@ class ComicBookCollectionSelectionTest {
                     storyArcs = storyArcs,
                     onBrowseArcs = { arcsPageOpened++ },
                     onPriceCheck = { priceChecked += it },
+                    onOpenTasks = { tasksOpened++ },
                 )
             }
         }
@@ -223,6 +225,20 @@ class ComicBookCollectionSelectionTest {
         assertEquals(listOf(e1), priceChecked)
     }
 
+    @Test
+    fun testASyncingMessageOpensTheTasks() = runComposeUiTest {
+        // Given (FEAT-52)
+        showLibrary()
+        sync.state.update { it.copy(pendingChanges = 2) }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Syncing 2 change(s)…").fetchSemanticsNodes().isNotEmpty() }
+
+        // When
+        onNodeWithText("Syncing 2 change(s)…").performClick()
+
+        // Then
+        assertEquals(1, tasksOpened)
+    }
+
     private class FakeCollection(entries: List<ComicBookCollectionEntry>) : ComicBookCollectionRepository {
         val entries = MutableStateFlow(entries)
 
@@ -237,7 +253,7 @@ class ComicBookCollectionSelectionTest {
     }
 
     private class FakeSync : SyncRepository {
-        override val state: StateFlow<SyncState> = MutableStateFlow(SyncState(isServerReachable = true, pendingChanges = 0, lastSyncedAtEpochMillis = 0))
+        override val state = MutableStateFlow(SyncState(isServerReachable = true, pendingChanges = 0, lastSyncedAtEpochMillis = 0))
 
         override suspend fun syncNow(): Result<Unit> = Result.Success(Unit)
     }

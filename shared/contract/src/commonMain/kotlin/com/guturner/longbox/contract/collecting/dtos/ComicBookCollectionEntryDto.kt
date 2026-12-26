@@ -21,6 +21,8 @@ data class ComicBookCollectionEntryDto(
     val linkedByHand: Boolean = false,
     /** The user's own title and issue number for the issue (FEAT-48); missing for none. */
     val alias: ComicBookAliasDto? = null,
+    /** Its catalog lookup is held until it's resumed (FEAT-52). */
+    val lookupPaused: Boolean = false,
 )
 
 /**
@@ -36,6 +38,13 @@ data class ComicBookAliasDto(
 /** `PUT /api/v1/collection/{entryId}/link`: files the copy, and every copy with its barcode, as [comicId] (FIX-93). */
 @Serializable
 data class LinkEntryRequest(val comicId: Long)
+
+/**
+ * `PUT /api/v1/collection/{entryId}/lookup`: pauses, resumes or stops a scan's catalog lookup (FEAT-52), answering the
+ * entry as it now stands. [action] is PAUSE, RESUME or STOP.
+ */
+@Serializable
+data class CatalogLookupRequest(val action: String)
 
 @Serializable
 data class CollectionResponse(val entries: List<ComicBookCollectionEntryDto>)

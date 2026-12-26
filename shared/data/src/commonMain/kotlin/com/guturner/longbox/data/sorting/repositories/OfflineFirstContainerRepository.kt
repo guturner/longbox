@@ -20,9 +20,11 @@ import com.guturner.longbox.data.common.constants.LocalStoreKeys
 import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.data.sorting.entities.CachedContainers
 import com.guturner.longbox.data.sorting.entities.PendingShelfLayout
+import com.guturner.longbox.data.tasking.entities.ActionAsyncTask
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.AsyncTaskId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ContainerId
@@ -34,6 +36,13 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskOutcome
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskStatus
+import com.guturner.longbox.domain.tasking.entities.AsyncTask
+import com.guturner.longbox.domain.tasking.entities.AsyncTaskSummary
+import com.guturner.longbox.domain.tasking.repositories.AsyncTaskHistoryRepository
+import com.guturner.longbox.domain.tasking.repositories.AsyncTaskRepository
 import io.ktor.client.call.body
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.setBody
@@ -46,6 +55,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -67,13 +77,17 @@ import kotlinx.serialization.builtins.serializer
  *
  * The whole library's order (FIX-99) is the account's too. It comes with the container list and is kept on the
  * device; changing it needs the server, like a box's own order.
+ *
+ * Saving a layout is a task (FEAT-52): paused, it stays on this device's screen, and newer moves join it.
  */
 class OfflineFirstContainerRepository(
     private val apiClient: LongboxApiClient,
     private val store: KeyValueStore,
     private val scope: CoroutineScope,
+    private val taskHistory: AsyncTaskHistoryRepository? = null,
     private val nowMillis: () -> Long,
-) : ContainerRepository {
+) : ContainerRepository,
+    AsyncTaskRepository {
 
     private val json = apiClient.json
     private val cache = MutableStateFlow<CachedContainers?>(null)
@@ -84,7 +98,11 @@ class OfflineFirstContainerRepository(
     private val librarySortMutex = Mutex()
 
     /** A layout the server hasn't confirmed yet; it wins over the server's until it's saved. */
-    private var pendingLayout: PendingShelfLayout? = null
+    private val unsavedLayout = MutableStateFlow<PendingShelfLayout?>(null)
+    private val pendingLayout: PendingShelfLayout? get() = unsavedLayout.value
+
+    private val isLayoutPaused = MutableStateFlow(false)
+    private val isSavingLayout = MutableStateFlow(false)
 
     private val layoutMutex = Mutex()
 
@@ -93,7 +111,8 @@ class OfflineFirstContainerRepository(
         store.read(LocalStoreKeys.LIBRARY_SORT)
             ?.let { runCatching { json.decodeFromString(LibrarySortDto.serializer(), it) }.getOrNull() }
             ?.let { librarySort.value = it }
-        pendingLayout = carryOverNarrowerPendingLayout(current = readPendingLayout(LocalStoreKeys.PENDING_SHELF_LAYOUT))
+        isLayoutPaused.value = store.read(LocalStoreKeys.SHELF_LAYOUT_PAUSED) != null
+        unsavedLayout.value = carryOverNarrowerPendingLayout(current = readPendingLayout(LocalStoreKeys.PENDING_SHELF_LAYOUT))
 
         // Before layouts synced, each device kept its own under LEGACY_SLOT_MAP. Carry it over
         // once: it's saved only if nobody has arranged the account's shelves yet, so the first
@@ -118,7 +137,7 @@ class OfflineFirstContainerRepository(
     override suspend fun refreshContainers(): Result<Unit> {
         loaded.join()
         val pending = pendingLayout
-        if (pending != null) {
+        if (pending != null && !isLayoutPaused.value) {
             val pushed = pushLayout(pending)
             // Saving it returns the account's containers, so there's nothing left to fetch;
             // and if the server can't be reached, the fetch would fail the same way.
@@ -512,13 +531,18 @@ class OfflineFirstContainerRepository(
     private suspend fun pushLayout(pending: PendingShelfLayout): Result<Unit> = layoutMutex.withLock {
         // One save at a time, in order, so an older layout can never land after a newer one.
         // A layout a newer move has already replaced needn't be sent at all.
-        if (pendingLayout != pending) return@withLock Result.Success(Unit)
+        if (pendingLayout != pending || isLayoutPaused.value) return@withLock Result.Success(Unit)
 
-        val result = apiClient.send {
-            method = HttpMethod.Put
-            url.takeFrom("$API_V1/containers/layout")
-            contentType(ContentType.Application.Json)
-            setBody(UpdateContainerLayoutRequest(pending.slots, pending.onlyIfUnarranged))
+        isSavingLayout.value = true
+        val result = try {
+            apiClient.send {
+                method = HttpMethod.Put
+                url.takeFrom("$API_V1/containers/layout")
+                contentType(ContentType.Application.Json)
+                setBody(UpdateContainerLayoutRequest(pending.slots, pending.onlyIfUnarranged))
+            }
+        } finally {
+            isSavingLayout.value = false
         }
 
         when (result) {
@@ -537,17 +561,67 @@ class OfflineFirstContainerRepository(
                         persistCache(CachedContainers(saved.containers, nowMillis()))
                     }
                 }
+                taskHistory?.recordFinishedTask(layoutSummary(), AsyncTaskOutcome.DONE)
                 Result.Success(Unit)
             }
 
             is Result.Failure -> {
                 if (result.error is ApplicationError.InvalidInput) {
                     cacheMutex.withLock { if (pendingLayout == pending) clearPendingLayout() }
+                    taskHistory?.recordFinishedTask(layoutSummary(), AsyncTaskOutcome.FAILED)
                 }
                 result
             }
         }
     }
+
+    override fun observeTasks(): Flow<List<AsyncTask>> = combine(unsavedLayout, isLayoutPaused, isSavingLayout) { layout, paused, saving ->
+        if (layout == null && !paused) emptyList() else listOf(layoutTask(paused, saving))
+    }
+
+    private fun layoutTask(
+        paused: Boolean,
+        saving: Boolean,
+    ) = ActionAsyncTask(
+        layoutSummary().copy(
+            status = when {
+                paused -> AsyncTaskStatus.PAUSED
+                saving -> AsyncTaskStatus.RUNNING
+                else -> AsyncTaskStatus.WAITING
+            },
+        ),
+        onPause = { savePaused(true) },
+        onResume = {
+            savePaused(false)
+            scope.launch { refreshContainers() }
+            Result.Success(Unit)
+        },
+        onStop = ::discardLayout,
+    )
+
+    /** Forgets a layout not saved yet; the shelves go back to the server's once they can be fetched. */
+    private suspend fun discardLayout(): Result<Unit> {
+        // Behind a save already out, which is the server's by then.
+        layoutMutex.withLock {
+            cacheMutex.withLock {
+                if (pendingLayout != null) {
+                    clearPendingLayout()
+                    taskHistory?.recordFinishedTask(layoutSummary(), AsyncTaskOutcome.STOPPED)
+                }
+            }
+        }
+        savePaused(false)
+        scope.launch { refreshContainers() }
+        return Result.Success(Unit)
+    }
+
+    private suspend fun savePaused(value: Boolean): Result<Unit> {
+        if (value) store.write(LocalStoreKeys.SHELF_LAYOUT_PAUSED, "true") else store.delete(LocalStoreKeys.SHELF_LAYOUT_PAUSED)
+        isLayoutPaused.value = value
+        return Result.Success(Unit)
+    }
+
+    private fun layoutSummary() = AsyncTaskSummary(LAYOUT_TASK_ID, AsyncTaskKind.SAVE_SHELF_LAYOUT)
 
     /** [containers] with the slots [layout] gives them, placed the way the server will place them. */
     private fun withLayout(
@@ -592,12 +666,12 @@ class OfflineFirstContainerRepository(
 
     private suspend fun savePendingLayout(value: PendingShelfLayout) {
         store.write(LocalStoreKeys.PENDING_SHELF_LAYOUT, json.encodeToString(PendingShelfLayout.serializer(), value))
-        pendingLayout = value
+        unsavedLayout.value = value
     }
 
     private suspend fun clearPendingLayout() {
         store.delete(LocalStoreKeys.PENDING_SHELF_LAYOUT)
-        pendingLayout = null
+        unsavedLayout.value = null
     }
 
     private suspend fun persistCache(value: CachedContainers) {
@@ -606,6 +680,8 @@ class OfflineFirstContainerRepository(
     }
 
     private companion object {
+        val LAYOUT_TASK_ID = AsyncTaskId("save-shelf-layout")
+
         /** Where containers were cached when shelves were narrower, newest first, with how many fit on a shelf then. */
         val NARROWER_CACHES = listOf(
             LocalStoreKeys.SIX_SLOT_CONTAINERS to ShelfLayout.SIX_SLOTS_PER_SHELF,

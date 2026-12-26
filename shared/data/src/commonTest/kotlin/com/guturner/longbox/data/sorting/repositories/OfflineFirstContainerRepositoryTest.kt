@@ -29,6 +29,7 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskStatus
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -878,4 +879,53 @@ class OfflineFirstContainerRepositoryTest {
     )
 
     private val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+
+    @Test
+    fun testAPausedLayoutStaysOnScreenUnsavedUntilResumed() = runTest {
+        // Given: a move made away from home, and its task paused (FEAT-52)
+        val store = InMemoryKeyValueStore()
+        val repo = newRepo(store)
+        repo.refreshContainers()
+        online = false
+        repo.updateContainerSlotMap(listOf("b", "a"))
+        repo.observeTasks().first().single().pause()
+        online = true
+
+        // When: the app restarts, refreshes, and another move is made
+        val restarted = newRepo(store)
+        restarted.refreshContainers()
+        restarted.updateContainerSlotMap(listOf("b", null, "a"))
+
+        // Then
+        assertTrue(layoutRequests.isEmpty())
+        assertEquals(listOf("b", null, "a"), restarted.slots())
+        assertEquals(AsyncTaskStatus.PAUSED, restarted.observeTasks().first().single().summary.status)
+
+        // When
+        restarted.observeTasks().first().single().resume()
+        restarted.observeTasks().first { it.isEmpty() }
+
+        // Then: only the latest is saved
+        assertEquals(listOf(UpdateContainerLayoutRequest(listOf("b", null, "a"))), layoutRequests)
+    }
+
+    @Test
+    fun testAStoppedLayoutPutsTheShelvesBack() = runTest {
+        // Given
+        val store = InMemoryKeyValueStore()
+        val repo = newRepo(store)
+        repo.refreshContainers()
+        online = false
+        repo.updateContainerSlotMap(listOf("b", "a"))
+        online = true
+
+        // When
+        repo.observeTasks().first().single().stop()
+        repo.observeContainerSlotMap().first { it == listOf("a", "b") }
+
+        // Then
+        assertTrue(layoutRequests.isEmpty())
+        assertEquals(emptyList(), repo.observeTasks().first())
+        assertNull(store.read(LocalStoreKeys.PENDING_SHELF_LAYOUT))
+    }
 }

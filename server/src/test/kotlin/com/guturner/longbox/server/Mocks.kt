@@ -1,5 +1,6 @@
 package com.guturner.longbox.server
 
+import com.guturner.longbox.domain.collecting.constants.CatalogLookupAction
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
@@ -255,6 +256,24 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
             )
         }
         return requeued.toList()
+    }
+
+    /** (entry, action) for every lookup controlled (FEAT-52), whether or not it was still waiting. */
+    val lookupActions = mutableListOf<Pair<UUID, CatalogLookupAction>>()
+
+    override suspend fun controlLookup(
+        userId: UUID,
+        entryId: UUID,
+        action: CatalogLookupAction,
+    ): Boolean {
+        lookupActions += entryId to action
+        val row = rows[entryId]?.takeIf { owners[entryId] == userId && it.state == ComicBookCollectionEntryLifecycleState.PENDING } ?: return false
+        rows[entryId] = when (action) {
+            CatalogLookupAction.PAUSE -> row.copy(isLookupPaused = true)
+            CatalogLookupAction.RESUME -> row.copy(isLookupPaused = false)
+            CatalogLookupAction.STOP -> row.copy(isLookupPaused = false, state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED)
+        }
+        return true
     }
 
     /** The user's copies of [issueId], with the alias saved for it, as the real store joins it. */
