@@ -118,7 +118,7 @@ Leave `limits` out and Longbox uses each provider's published limits, blocking w
 `METRON_REQUESTS_PER_MINUTE` (18) and `METRON_REQUESTS_PER_DAY` (4,500), ComicVine's `requestsPerHour` (180), and
 `EBAY_REQUESTS_PER_DAY` (4,500). A `limits` block replaces those.
 
-**The API Monitor** (home screen → Menu → API Monitor, in every app) charts each provider's requests over the last
+**The API Monitor** (Menu → API Monitor, on every page of every app) charts each provider's requests over the last
 hour, 24 hours or 7 days, by resource and outcome (succeeded, rate limited, failed, or held back at `blockAt`), and
 each limit's window against its warn and block thresholds. The thresholds are read-only there: they're this file's.
 Where the usage comes from:

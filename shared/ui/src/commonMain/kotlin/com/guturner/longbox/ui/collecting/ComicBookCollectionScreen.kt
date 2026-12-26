@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,28 +29,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,18 +79,24 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.LongboxRainbow
-import com.guturner.longbox.ui.components.BackAndHomeButtons
-import com.guturner.longbox.ui.components.BarcodeIcon
+import com.guturner.longbox.ui.components.AddDividerColor
+import com.guturner.longbox.ui.components.BigActionButton
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.LinkedByHandBadge
+import com.guturner.longbox.ui.components.ManualLookupColor
+import com.guturner.longbox.ui.components.ManualLookupIcon
 import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.PendingCover
 import com.guturner.longbox.ui.components.PendingScanStatus
-import com.guturner.longbox.ui.components.RainbowStripe
+import com.guturner.longbox.ui.components.ScanButton
 import com.guturner.longbox.ui.components.SearchTextField
 import com.guturner.longbox.ui.components.relativeTime
+import com.guturner.longbox.ui.navigation.LongboxNavigationBar
+import com.guturner.longbox.ui.navigation.NavigationActions
+import com.guturner.longbox.ui.navigation.PageMenuItem
+import com.guturner.longbox.ui.navigation.RefreshButton
 import com.guturner.longbox.ui.sorting.ComicBookDividerDialog
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
 import com.guturner.longbox.ui.sorting.ShelfSearchBar
@@ -107,92 +109,40 @@ import longbox.shared.ui.generated.resources.ic_comic_book_divider
 import org.jetbrains.compose.resources.painterResource
 
 /**
- * The library's hamburger menu (operational actions only). [showStoryArcs] is true only on Show All Comics
- * (FIX-74): opening an arc shows the whole collection, so offering it inside a container would drop the user
- * out of that container, and Back would land on the shelves instead of the container.
- */
-@Composable
-internal fun ComicBookCollectionMenu(
-    expanded: Boolean,
-    showStoryArcs: Boolean,
-    hasUnresolved: Boolean,
-    onDismiss: () -> Unit,
-    onAddManually: () -> Unit,
-    onBrowseArcs: () -> Unit,
-    onRemoveAllUnresolved: () -> Unit,
-    /** The library passes true only inside a container (FEAT-35), where a looked-up comic is added. */
-    showManualLookup: Boolean = true,
-) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        if (showManualLookup) {
-            DropdownMenuItem(
-                text = { Text("Manual UPC Lookup") },
-                onClick = {
-                    onDismiss()
-                    onAddManually()
-                },
-            )
-        }
-        if (showStoryArcs) {
-            DropdownMenuItem(
-                text = { Text("Story Arcs") },
-                onClick = {
-                    onDismiss()
-                    onBrowseArcs()
-                },
-            )
-        }
-        if (hasUnresolved) {
-            DropdownMenuItem(
-                text = { Text("Remove all unresolved") },
-                onClick = {
-                    onDismiss()
-                    onRemoveAllUnresolved()
-                },
-            )
-        }
-    }
-}
-
-/** The library's floating buttons, 10% under Material's 96dp large FAB so they cover less of the grid (FIX-96). */
-internal val CollectionFabSize = 86.dp
-
-/** The icons shrink with their buttons, from 48dp (FIX-96). */
-internal val CollectionFabIconSize = 43.dp
-
-/**
- * The library's floating buttons, stacked on the right: a new divider in front of the page showing, in the
- * rainbow's Digital Blue (FEAT-47), above Scan (FIX-96), so the thumb rests on Scan. A null callback leaves
- * its button out.
+ * A container's big floating buttons on the right, top to bottom: a new divider in front of the page showing
+ * (FEAT-47), Manual UPC Lookup (FEAT-53), and Scan (FIX-96), so the thumb rests on Scan. A null callback leaves its
+ * button out. Where the window is too short to stack them, as on a phone held sideways, they stand in a row.
  */
 @Composable
 internal fun ComicBookCollectionFabs(
     onAddDivider: (() -> Unit)?,
+    onAddManually: (() -> Unit)?,
     onScan: (() -> Unit)?,
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalAlignment = Alignment.End,
-    ) {
+    val buttons: @Composable () -> Unit = {
         if (onAddDivider != null) {
-            LargeFloatingActionButton(
+            BigActionButton(
+                icon = painterResource(Res.drawable.ic_comic_book_divider),
+                description = "Add divider",
+                containerColor = AddDividerColor,
                 onClick = onAddDivider,
-                modifier = Modifier.size(CollectionFabSize),
-                containerColor = LongboxRainbow[DIGITAL_BLUE],
-                contentColor = Color.White,
-            ) {
-                Icon(
-                    painterResource(Res.drawable.ic_comic_book_divider),
-                    contentDescription = "Add divider",
-                    modifier = Modifier.size(CollectionFabIconSize),
-                )
-            }
+            )
         }
-        // The barcode, large, in the same purple button that said "Scan" (FEAT-35).
-        if (onScan != null) {
-            LargeFloatingActionButton(onClick = onScan, modifier = Modifier.size(CollectionFabSize)) {
-                Icon(BarcodeIcon, contentDescription = "Scan", modifier = Modifier.size(CollectionFabIconSize))
-            }
+        if (onAddManually != null) {
+            BigActionButton(
+                icon = rememberVectorPainter(ManualLookupIcon),
+                description = "Manual UPC Lookup",
+                containerColor = ManualLookupColor,
+                onClick = onAddManually,
+            )
+        }
+        if (onScan != null) ScanButton(onScan)
+    }
+    BoxWithConstraints {
+        if (maxHeight < STACKED_BUTTONS_MIN_HEIGHT) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { buttons() }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.End) { buttons() }
         }
     }
 }
@@ -232,18 +182,15 @@ private enum class FacetKind(val label: String) {
     PUBLISHER("Publisher"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ComicBookCollectionScreen(
     viewModel: ComicBookCollectionViewModel,
     activeContainer: Container?,
-    onBack: () -> Unit,
-    onGoHome: () -> Unit,
+    navigation: NavigationActions,
     onOpenComic: (ComicBookId) -> Unit,
     onScan: (() -> Unit)?,
     onAddManually: () -> Unit,
     coverSize: CoverSize,
-    onCoverSizeChange: (CoverSize) -> Unit,
     containers: List<Container> = emptyList(),
     /** Containers whose comics are still syncing, so one doesn't look empty meanwhile (FIX-102). */
     syncingContainerIds: Set<ContainerId> = emptySet(),
@@ -262,7 +209,6 @@ internal fun ComicBookCollectionScreen(
     val arcSheet = rememberArcSheetVisibility(onReturnFromArcsPage = { storyArcs?.refresh() })
     val snackbar = remember { SnackbarHostState() }
     var openFacet by remember { mutableStateOf<FacetKind?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
     var moveSheetEntry by remember { mutableStateOf<ComicBookCollectionEntryId?>(null) }
     var showMultiMoveSheet by remember { mutableStateOf(false) }
@@ -285,9 +231,12 @@ internal fun ComicBookCollectionScreen(
     val showsBox = boxView && activeContainer != null
     // Where the page showing in the box view stands in the box, so a new divider goes in front of it (FEAT-47).
     var boxPosition by remember(activeContainer) { mutableStateOf(0) }
+    // On a phone, which of Sort and Filter the one button is (FEAT-53).
+    val sortOrFilter = remember { mutableStateOf(SortOrFilter.SORT) }
     // The divider dialog: adding one at a position, or changing one already in the box.
     var dividerDialog by remember { mutableStateOf<DividerDialog?>(null) }
     val dividerBox = state.box.takeIf { showsBox }
+    var isCarryingDivider by remember(activeContainer, boxView) { mutableStateOf(false) }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -299,22 +248,17 @@ internal fun ComicBookCollectionScreen(
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(
-                    title = {
-                        Text(
-                            activeContainer?.name ?: collectionTitle(state.totalInCollection),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            // From 1,000 comics the count runs off a phone's top bar at full size (FIX-95).
-                            style = if (activeContainer == null && shrinksCollectionTitle(state.totalInCollection)) {
-                                MaterialTheme.typography.titleMedium
-                            } else {
-                                LocalTextStyle.current
-                            },
-                        )
+                LongboxNavigationBar(
+                    title = activeContainer?.name ?: collectionTitle(state.totalInCollection),
+                    navigation = navigation,
+                    // On a phone, a box's name or the count runs out of room beside the icons at full size (FIX-95).
+                    shrinksTitle = true,
+                    pageMenuItems = if (state.comicBookCollectionEntries.any { it.comicBook == null }) {
+                        listOf(PageMenuItem("Remove all unresolved", viewModel::removeAllUnresolved))
+                    } else {
+                        emptyList()
                     },
-                    navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
-                    actions = {
+                    actions = { isNarrow ->
                         if (activeContainer != null) {
                             IconButton(onClick = { boxView = !boxView }) {
                                 Icon(
@@ -323,21 +267,15 @@ internal fun ComicBookCollectionScreen(
                                 )
                             }
                         }
-                        IconButton(onClick = viewModel::refresh) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
-                        }
-                        // Sort button; in a container, the order is saved for every device
-                        IconButton(onClick = { showSortDialog = true }) {
-                            Icon(Icons.Filled.Sort, contentDescription = "Sort")
-                        }
-                        // Filter button with dropdown
-                        Box {
-                            IconButton(onClick = { filterOpen = true }) {
-                                Icon(Icons.Filled.FilterList, contentDescription = "Filter")
-                            }
-                            if (hasActiveFilters) {
-                                Badge(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp)) {}
-                            }
+                        RefreshButton(viewModel::refresh)
+                        // Sorting a container saves the order for every device
+                        SortAndFilterButtons(
+                            isStacked = isNarrow,
+                            current = sortOrFilter,
+                            hasActiveFilters = hasActiveFilters,
+                            onSort = { showSortDialog = true },
+                            onFilter = { filterOpen = true },
+                        ) {
                             DropdownMenu(expanded = filterOpen, onDismissRequest = { filterOpen = false }) {
                                 FacetKind.entries.forEach { kind ->
                                     val count = selectedCounts[kind] ?: 0
@@ -361,26 +299,8 @@ internal fun ComicBookCollectionScreen(
                                 }
                             }
                         }
-                        // Hamburger menu (operational actions only). In a Box with its button, so the menu drops down
-                        // from the button rather than from the whole row of actions.
-                        Box {
-                            IconButton(onClick = { menuOpen = true }) {
-                                Icon(Icons.Filled.Menu, contentDescription = "Menu")
-                            }
-                            ComicBookCollectionMenu(
-                                expanded = menuOpen,
-                                showManualLookup = activeContainer != null,
-                                showStoryArcs = activeContainer == null,
-                                hasUnresolved = state.comicBookCollectionEntries.any { it.comicBook == null },
-                                onDismiss = { menuOpen = false },
-                                onAddManually = onAddManually,
-                                onBrowseArcs = onBrowseArcs,
-                                onRemoveAllUnresolved = viewModel::removeAllUnresolved,
-                            )
-                        }
                     },
                 )
-                RainbowStripe()
                 if (state.sync.isSyncing || state.isRefreshing) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
@@ -417,8 +337,13 @@ internal fun ComicBookCollectionScreen(
                     )
                 }
 
-                dividerBox != null || onScan != null -> ComicBookCollectionFabs(
+                // The buttons would cover Drop here.
+                isCarryingDivider -> Unit
+
+                activeContainer != null || onScan != null -> ComicBookCollectionFabs(
                     onAddDivider = dividerBox?.let { { dividerDialog = DividerDialog.Add(if (state.boxItems.isEmpty()) 0 else boxPosition) } },
+                    // Only inside a container, where a looked-up comic is added (FEAT-35).
+                    onAddManually = onAddManually.takeIf { activeContainer != null },
                     onScan = onScan,
                 )
             }
@@ -496,6 +421,7 @@ internal fun ComicBookCollectionScreen(
                     onEditDivider = { divider: ComicBookDivider -> dividerDialog = DividerDialog.Edit(divider) }.takeIf { dividerBox != null },
                     onMoveDivider = { divider: ComicBookDivider, position: Int -> viewModel.moveDivider(divider.id, position) }.takeIf { dividerBox != null },
                     onCurrentIndexChange = { boxPosition = it },
+                    onCarryingChange = { isCarryingDivider = it },
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -1023,17 +949,8 @@ private sealed interface DividerDialog {
 /** The library's title with its count: "Longbox · 1024". */
 internal fun collectionTitle(totalInCollection: Int): String = "Longbox · $totalInCollection"
 
-/**
- * Whether the library's title steps down to a smaller size: from [SMALLER_TITLE_FROM] comics, the four-digit
- * count no longer fits beside the top bar's buttons on a phone (FIX-95).
- */
-internal fun shrinksCollectionTitle(totalInCollection: Int): Boolean = totalInCollection >= SMALLER_TITLE_FROM
-
-/** The collection size at which the title's count gets its fourth digit. */
-internal const val SMALLER_TITLE_FROM = 1000
-
-/** Digital Blue's place in [LongboxRainbow]. */
-private const val DIGITAL_BLUE = 1
+/** Room for three big buttons stacked, clear of the bar and the search bar. */
+private val STACKED_BUTTONS_MIN_HEIGHT = 480.dp
 
 /** How thick the outline on the comic that starts the timeline segment is (FEAT-43). */
 private val SegmentStartBorder = 2.dp

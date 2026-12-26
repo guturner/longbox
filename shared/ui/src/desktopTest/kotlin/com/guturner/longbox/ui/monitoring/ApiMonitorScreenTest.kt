@@ -1,5 +1,7 @@
 package com.guturner.longbox.ui.monitoring
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -24,6 +26,10 @@ import com.guturner.longbox.domain.monitoring.entities.ApiUsageReport
 import com.guturner.longbox.domain.monitoring.entities.ApiWindowSeries
 import com.guturner.longbox.domain.monitoring.repositories.ApiUsageRepository
 import com.guturner.longbox.presentation.monitoring.views.ApiMonitorViewModel
+import com.guturner.longbox.ui.LocalPlatform
+import com.guturner.longbox.ui.PlatformServices
+import com.guturner.longbox.ui.ScannerContent
+import com.guturner.longbox.ui.navigation.NavigationActions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -73,13 +79,25 @@ class ApiMonitorScreenTest {
         }
     }
 
+    private val platform = object : PlatformServices {
+        override suspend fun requestGoogleIdToken(): String? = null
+
+        override val scanner: ScannerContent? = null
+    }
+
+    private fun ComposeUiTest.showMonitor(viewModel: ApiMonitorViewModel) = setContent {
+        CompositionLocalProvider(LocalPlatform provides platform) {
+            ApiMonitorScreen(viewModel, NavigationActions(onBack = {}, onGoHome = {}, onOpenSettings = {}, onOpenMenuItem = {}))
+        }
+    }
+
     @Test
     fun testTheChosenLimitShowsWithItsThresholds() = runComposeUiTest {
         // Given
         val vm = ApiMonitorViewModel(repository)
 
         // When
-        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+        showMonitor(vm)
 
         // Then: thresholds as read-only labels, and the card says who counted
         onNodeWithText("Warn at 16").assertExists()
@@ -94,7 +112,7 @@ class ApiMonitorScreenTest {
     fun testTappingABarShowsItsNumbers() = runComposeUiTest {
         // Given
         val vm = ApiMonitorViewModel(repository)
-        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+        showMonitor(vm)
         onNodeWithTag(BAR_DETAILS_TAG).assertTextContains("Tap or point at a bar", substring = true)
 
         // When: the last of four bars
@@ -109,7 +127,7 @@ class ApiMonitorScreenTest {
     fun testPointingWithAMouseShowsABarsNumbersToo() = runComposeUiTest {
         // Given
         val vm = ApiMonitorViewModel(repository)
-        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+        showMonitor(vm)
 
         // When
         onNodeWithTag(WINDOW_CHART_TAG).performMouseInput { moveTo(centerLeft.copy(x = 2f)) }
@@ -122,7 +140,7 @@ class ApiMonitorScreenTest {
     fun testFiltersChangeWhatsShown() = runComposeUiTest {
         // Given
         val vm = ApiMonitorViewModel(repository)
-        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+        showMonitor(vm)
 
         // When: ComicVine, then one of its resources, then a range
         onNodeWithText("ComicVine").performClick()
@@ -140,7 +158,7 @@ class ApiMonitorScreenTest {
     fun testAnOutcomeCanBeHidden() = runComposeUiTest {
         // Given
         val vm = ApiMonitorViewModel(repository)
-        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+        showMonitor(vm)
 
         // When
         onNodeWithText("Held back").performClick()
@@ -154,7 +172,7 @@ class ApiMonitorScreenTest {
         // Given
         answer = Result.Failure(ApplicationError.Offline)
         val vm = ApiMonitorViewModel(repository)
-        setContent { ApiMonitorScreen(vm, onBack = {}, onGoHome = {}) }
+        showMonitor(vm)
 
         // When
         answer = Result.Success(report)

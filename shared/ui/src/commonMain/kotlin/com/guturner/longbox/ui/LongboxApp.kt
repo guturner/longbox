@@ -6,17 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,10 +34,10 @@ import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.Container
-import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
@@ -66,14 +62,16 @@ import com.guturner.longbox.ui.collecting.ComicBookCollectionScreen
 import com.guturner.longbox.ui.collecting.ComicBookDetailScreen
 import com.guturner.longbox.ui.collecting.ComicDetailOrigin
 import com.guturner.longbox.ui.collecting.LinkComicBookDialog
-import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.LocalCoverImageLoader
 import com.guturner.longbox.ui.components.WindowFrame
 import com.guturner.longbox.ui.crediting.CreatorScreen
+import com.guturner.longbox.ui.logging.LogViewerDialog
 import com.guturner.longbox.ui.marketplace.PriceCheckDialog
 import com.guturner.longbox.ui.monitoring.ApiMonitorScreen
+import com.guturner.longbox.ui.navigation.NavigationActions
+import com.guturner.longbox.ui.navigation.NavigationMenuItem
 import com.guturner.longbox.ui.pulling.PullListScanScreen
 import com.guturner.longbox.ui.pulling.PullListScreen
 import com.guturner.longbox.ui.pulling.ReleasesScreen
@@ -81,6 +79,7 @@ import com.guturner.longbox.ui.scanning.BarcodeFormatPicker
 import com.guturner.longbox.ui.scanning.ManualEntryDialog
 import com.guturner.longbox.ui.scanning.ScanScreen
 import com.guturner.longbox.ui.session.SignInScreen
+import com.guturner.longbox.ui.settings.AppSettingsDialog
 import com.guturner.longbox.ui.sorting.ContainersScreen
 import com.guturner.longbox.ui.sorting.ShelfZoom
 import com.guturner.longbox.ui.sorting.StoryArcScreen
@@ -118,8 +117,6 @@ import kotlinx.serialization.Serializable
 )
 
 @Serializable internal data object ContainersRoute
-
-@Serializable internal data object HelpRoute
 
 /** The server's outside API usage against its limits (FEAT-40). */
 @Serializable internal data object ApiMonitorRoute
@@ -200,12 +197,16 @@ private fun SignedInApp(
     var priceCheck by remember { mutableStateOf<Pair<ComicBookCollectionEntry, Long>?>(null) }
     var linkingByHand by remember { mutableStateOf<Pair<ComicBookCollectionEntry, Long>?>(null) }
     val libraryHistory = remember { LibraryHistory() }
+    var showSettings by remember { mutableStateOf(false) }
+
+    /** Counts openings of Settings, so each one starts from the server's current seller list. */
+    var settingsOpenings by remember { mutableIntStateOf(0) }
+    var showLogs by remember { mutableStateOf(false) }
     // The same instance as LongboxApp's: one per window.
     val display: DisplaySettingsViewModel = viewModel { graph.newDisplaySettingsViewModel() }
     val displaySettings by display.state.collectAsStateWithLifecycle()
     val coverSize = CoverSize.entries.firstOrNull { it.name == displaySettings.coverSize } ?: CoverSize.MEDIUM
     val shelfZoom = ShelfZoom.entries.firstOrNull { it.name == displaySettings.shelfZoom } ?: ShelfZoom.DEFAULT
-    val setCoverSize: (CoverSize) -> Unit = { display.setCoverSize(it.name) }
 
     // Opens a new library screen showing [view]; back returns to the screen it was opened from (FIX-74).
     val openLibrary: (LibraryView) -> Unit = { view ->
@@ -215,6 +216,36 @@ private fun SignedInApp(
 
     // The whole collection, filtered to [filter] (a creator's or a story arc's comics), not one container's.
     val showInLibrary: (ComicBookCollectionQueryFilter) -> Unit = { filter -> openLibrary(LibraryView(filter = filter)) }
+
+    // The cog and the menu do the same on every page (FEAT-53). Picking the page already showing does nothing.
+    val navigation = NavigationActions(
+        onBack = navigator::back,
+        onGoHome = navigator::goHome,
+        onOpenSettings = {
+            settingsOpenings++
+            showSettings = true
+        },
+        onOpenMenuItem = { item ->
+            when (item) {
+                NavigationMenuItem.SHOW_ALL_COMICS -> {
+                    val showsAll = navigator.isShowing(LibraryRoute) && activeContainer == null && comicBookCollectionViewModel.currentFilter.isEmpty
+                    if (!showsAll) openLibrary(LibraryView())
+                }
+
+                NavigationMenuItem.NEW_RELEASES -> navigator.open(ReleasesRoute)
+
+                NavigationMenuItem.PULL_LIST -> navigator.open(PullListRoute)
+
+                NavigationMenuItem.STORY_ARCS -> navigator.open(StoryArcsRoute)
+
+                NavigationMenuItem.API_MONITOR -> navigator.open(ApiMonitorRoute)
+
+                NavigationMenuItem.LOGS -> showLogs = true
+
+                NavigationMenuItem.SIGN_OUT -> onSignOut()
+            }
+        },
+    )
 
     // The library view model is shared, so each library screen's view is saved when it's left and put back when
     // it shows again (FIX-74). This runs as navigation happens, before either screen draws, so nothing flickers.
@@ -250,33 +281,22 @@ private fun SignedInApp(
                 onFilterByContainer = { container ->
                     openLibrary(LibraryView(container, ComicBookCollectionQueryFilter(containerIds = setOf(container.id))))
                 },
-                coverSize = coverSize,
-                onCoverSizeChange = setCoverSize,
+                navigation = navigation.copy(onBack = null),
+                isBehindDialog = showSettings || showLogs,
                 shelfZoom = shelfZoom,
                 onShelfZoomChange = { display.setShelfZoom(it.name) },
-                onBrowseAll = { openLibrary(LibraryView()) },
-                onOpenReleases = { nav.navigate(ReleasesRoute) },
-                onOpenPullList = { nav.navigate(PullListRoute) },
-                onOpenHelp = { nav.navigate(HelpRoute) },
-                onOpenApiMonitor = { nav.navigate(ApiMonitorRoute) },
-                onSignOut = onSignOut,
-                themeMode = themeMode,
-                onThemeModeChange = onThemeModeChange,
                 onScanSearch = platform.scanner?.let { { nav.navigate(SearchScanRoute) } },
-                newPreferredSellersViewModel = graph::newPreferredSellersViewModel,
             )
         }
         composable<LibraryRoute> {
             ComicBookCollectionScreen(
                 viewModel = comicBookCollectionViewModel,
                 activeContainer = activeContainer,
-                onBack = navigator::back,
-                onGoHome = navigator::goHome,
+                navigation = navigation,
                 onOpenComic = { nav.navigate(ComicRoute(it.value)) },
                 onScan = platform.scanner?.let { { nav.navigate(ScanRoute(check = false, containerId = activeContainer?.id?.value)) } },
                 onAddManually = { showManualEntry = true },
                 coverSize = coverSize,
-                onCoverSizeChange = setCoverSize,
                 containers = containersState.containers,
                 syncingContainerIds = containersState.syncingContainerIds,
                 nowMillis = graph.nowMillis,
@@ -302,8 +322,7 @@ private fun SignedInApp(
             val vm = viewModel(key = "comic-${id.value}") { graph.newComicBookDetailViewModel(id) }
             ComicBookDetailScreen(
                 viewModel = vm,
-                onBack = navigator::back,
-                onGoHome = navigator::goHome,
+                navigation = navigation,
                 onOpenCreator = { nav.navigate(CreatorRoute(it.value)) },
                 onOpenStoryArc = { nav.navigate(StoryArcRoute(it.id.value, it.id.sourceName)) },
                 onRemoveCopy = comicBookCollectionViewModel::remove,
@@ -323,8 +342,7 @@ private fun SignedInApp(
             val vm = viewModel(key = "creator-${id.value}") { graph.newCreatorViewModel(id) }
             CreatorScreen(
                 viewModel = vm,
-                onBack = navigator::back,
-                onGoHome = navigator::goHome,
+                navigation = navigation,
                 onShowAsWriter = { showInLibrary(ComicBookCollectionQueryFilter(writerIds = setOf(id))) },
                 onShowAsArtist = { showInLibrary(ComicBookCollectionQueryFilter(artistIds = setOf(id))) },
             )
@@ -335,8 +353,7 @@ private fun SignedInApp(
             val vm = viewModel(key = "arc-${id.source}-${id.value}") { graph.newStoryArcViewModel(id) }
             StoryArcScreen(
                 viewModel = vm,
-                onBack = navigator::back,
-                onGoHome = navigator::goHome,
+                navigation = navigation,
                 onShowInLibrary = { showInLibrary(ComicBookCollectionQueryFilter(storyArcs = setOf(StoryArcKey.Catalog(id)))) },
             )
         }
@@ -344,10 +361,8 @@ private fun SignedInApp(
             val vm = viewModel { graph.newComicBookReleaseWeekViewModel() }
             ReleasesScreen(
                 vm,
-                onBack = navigator::back,
-                onGoHome = navigator::goHome,
+                navigation = navigation,
                 coverSize = coverSize,
-                onCoverSizeChange = setCoverSize,
                 onOpenComic = { nav.navigate(ComicRoute(it.value, ComicDetailOrigin.NEW_RELEASES.name)) },
             )
         }
@@ -356,8 +371,7 @@ private fun SignedInApp(
             StoryArcsScreen(
                 viewModel = storyArcsVm,
                 builderViewModel = builderVm,
-                onBack = navigator::back,
-                onGoHome = navigator::goHome,
+                navigation = navigation,
                 onOpenArc = { arc -> showInLibrary(ComicBookCollectionQueryFilter(storyArcs = setOf(StoryArcKey.of(arc)))) },
             )
         }
@@ -366,8 +380,7 @@ private fun SignedInApp(
             PullListScreen(
                 viewModel = pullListVm,
                 builderViewModel = builderVm,
-                onBack = navigator::back,
-                onGoHome = navigator::goHome,
+                navigation = navigation,
                 onScan = platform.scanner?.let { { nav.navigate(PullListScanRoute) } },
                 onOpenComic = { nav.navigate(ComicRoute(it.value, ComicDetailOrigin.PULL_LIST.name)) },
                 marketplaceName = pullListVm.marketplaceName,
@@ -380,10 +393,7 @@ private fun SignedInApp(
         }
         composable<ApiMonitorRoute> {
             val vm = viewModel { graph.newApiMonitorViewModel() }
-            ApiMonitorScreen(vm, onBack = navigator::back, onGoHome = navigator::goHome)
-        }
-        composable<HelpRoute> {
-            HelpScreen(onBack = navigator::back, onGoHome = navigator::goHome)
+            ApiMonitorScreen(vm, navigation)
         }
         composable<SearchScanRoute> {
             val scanner = platform.scanner ?: return@composable
@@ -429,133 +439,21 @@ private fun SignedInApp(
     }
 
     if (showManualEntry) ManualEntryDialog(manualScan, onDismiss = { showManualEntry = false })
-}
 
-// ── Help / docs screen (FEAT-17) ─────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun HelpScreen(
-    onBack: () -> Unit,
-    onGoHome: () -> Unit,
-) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Help") },
-                navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
-            )
-        },
-    ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            item {
-                HelpSection(
-                    "Getting started",
-                    "Open a container and tap the barcode button to add comics by scanning them. They go into that container. " +
-                        "No camera? Menu → Manual UPC Lookup, inside a container.",
-                )
-            }
-            item {
-                HelpSection(
-                    "Container types",
-                    "Stack — comics on the shelf, no size limit.\nShort box — up to 150 comics.\nLong box — up to 300 comics.\n\n" +
-                        "Tap a container on the home screen to browse its contents. " +
-                        "An hourglass on one means its comics are still syncing.",
-                )
-            }
-            item {
-                HelpSection(
-                    "Story arcs",
-                    "On Show All Comics, Menu → Story Arcs lists your arcs, the same on every device. Tap + to add a story arc or event " +
-                        "from the catalog, or make your own with a name, description, image and colour. Tap an arc to see its comics. " +
-                        "The sort button orders the list by name or alias, A to Z or Z to A, the same on every device.\n\n" +
-                        "To add comics to an arc by hand, open Story Arcs on a comic's page and tap the pencil, or long-press comics to select " +
-                        "them and tap Tag. + New arc there opens Story Arcs to add, change or delete arcs; come back and the list is " +
-                        "still open with your changes. Arcs show on the covers by colour and name; up to 3, then \"+N more\".",
-                )
-            }
-            item {
-                HelpSection(
-                    "API Monitor",
-                    "Menu → API Monitor, on the home screen, shows how much of Metron's, ComicVine's and eBay's limits the server has " +
-                        "used. Pick a range, a provider, one of its limits and a resource; tap or point at a bar for its numbers. The " +
-                        "dashed lines are where Longbox warns and where it holds requests back so a limit is never hit. They're set in " +
-                        "the server's integrations.yml and can't be changed in the app. Metron's and eBay's numbers come from them where " +
-                        "they say; ComicVine's are Longbox's own count.",
-                )
-            }
-            item {
-                HelpSection(
-                    "Aliases",
-                    "Give an issue your own title and issue number: on its page, tap the pencil beside the title. \"Batman: Rebirth\" #1 can " +
-                        "file as Batman #0.5, say. It goes with every copy of the issue, the same on every device, and the catalog's stay as they are. " +
-                        "Sort by Title Alias or Issue Number Alias to file comics by them (an issue without one sorts by its own), and search " +
-                        "finds them under series and issue. Story arcs take an alias the same way, sorted by Event / Arc Alias.",
-                )
-            }
-            item {
-                HelpSection(
-                    "Shelves",
-                    "Each shelf holds up to ${ShelfLayout.SLOTS_PER_SHELF} containers. Pinch, or hold Ctrl (⌘ on a Mac) and turn the mouse " +
-                        "wheel, to zoom: zoom all the way out to see a whole shelf across, zoom in to see how full each box is.\n\n" +
-                        "Zoomed in, a shelf can hold more than fits across: swipe sideways, or on a computer press the " +
-                        "← and → arrow keys, to see the rest, one container at a time.\n\n" +
-                        "Long-press a container and drag it to move it. Zoom out to reach a shelf's last slots.",
-                )
-            }
-            item {
-                HelpSection(
-                    "Search",
-                    "The search bar above the shelves searches your whole collection. Type words to match anywhere, or clauses joined by AND: " +
-                        "publisher IS DC Comics AND issue BETWEEN 30 AND 50, writer CONTAINS king, year >= 2020, arc IS Absolute Power, " +
-                        "character IS Batman. Fields: publisher, series, issue, writer, artist, creator, arc, character, year, container, barcode. " +
-                        "Suggestions complete what you're typing. Containers with matches stay in colour with a count; the rest fade.\n\n" +
-                        "The barcode button beside the search bar scans a comic and searches for it.",
-                )
-            }
-            item {
-                HelpSection(
-                    "Pull list",
-                    "Track new releases by publisher or series. Each Wednesday the list updates with that week's releases. Check off issues as you buy them. " +
-                        "Tap a comic here or in New Releases to see its details.",
-                )
-            }
-            item {
-                HelpSection(
-                    "Barcode scanning",
-                    "Comics use EAN-13 (12-digit) + EAN-5 (5-digit add-on) barcodes. Keep the full barcode in frame to capture all 17 digits — " +
-                        "the add-on identifies the specific cover and issue number.",
-                )
-            }
-            item {
-                HelpSection(
-                    "Processing comic",
-                    "Tiles labelled \"Processing comic\" are waiting for a catalog lookup (Metron). Tap the tile for details and to re-scan or remove it.",
-                )
-            }
-            item {
-                HelpSection(
-                    "Box view",
-                    "When browsing a container, tap the box icon in the top-right to switch between grid and box-browse view. " +
-                        "In box view, long-press the peek strip at the bottom to activate fast-scroll (3× drag speed).",
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HelpSection(
-    title: String,
-    body: String,
-) {
-    Column(Modifier.padding(vertical = 10.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(
-            body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
+    if (showSettings) {
+        val sellers = viewModel(key = "preferred-sellers-$settingsOpenings") { graph.newPreferredSellersViewModel() }
+        AppSettingsDialog(
+            coverSize = coverSize,
+            themeMode = themeMode,
+            onCoverSizeChange = { display.setCoverSize(it.name) },
+            onThemeModeChange = onThemeModeChange,
+            onDismiss = { showSettings = false },
+            preferredSellers = sellers,
         )
+    }
+
+    if (showLogs) {
+        val logEntries by AppLogger.logEntryFlow.collectAsState()
+        LogViewerDialog(entries = logEntries, onDismiss = { showLogs = false })
     }
 }

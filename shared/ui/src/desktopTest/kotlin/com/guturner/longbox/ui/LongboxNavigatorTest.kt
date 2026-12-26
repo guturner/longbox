@@ -54,6 +54,32 @@ class LongboxNavigatorTest {
     private fun nameOf(entry: NavBackStackEntry?): String? = entry?.destination?.route?.substringAfterLast('.')?.substringBefore('/')
 
     @Test
+    fun testTheMenuOpensAPageOnTopOfTheOneShowing() = runComposeUiTest {
+        // Given
+        openApp()
+        open(ReleasesRoute)
+
+        // When
+        runOnIdle { navigator.open(PullListRoute) }
+
+        // Then: back returns to where it was opened
+        assertEquals<Pair<String?, String?>>("PullListRoute" to "ReleasesRoute", screens())
+    }
+
+    @Test
+    fun testTheMenuDoesNothingForThePageShowing() = runComposeUiTest {
+        // Given
+        openApp()
+        open(PullListRoute)
+
+        // When
+        runOnIdle { navigator.open(PullListRoute) }
+
+        // Then
+        assertEquals<Pair<String?, String?>>("PullListRoute" to "ContainersRoute", screens())
+    }
+
+    @Test
     fun testHomeGoesToTheShelfFromDeepInTheLibrary() = runComposeUiTest {
         // Given
         openApp()

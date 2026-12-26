@@ -44,9 +44,6 @@ interface PlatformServices {
     /** Desktop only: open the app settings dialog. Null on mobile/web. */
     val onOpenSettings: (() -> Unit)? get() = null
 
-    /** Desktop only: quit the application. Null on mobile/web. */
-    val onQuit: (() -> Unit)? get() = null
-
     /**
      * Desktop only: the OS title bar is hidden and the app draws its own with these controls.
      * Null on mobile/web, which then show no window buttons at all.

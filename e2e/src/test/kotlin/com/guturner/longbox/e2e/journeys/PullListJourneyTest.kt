@@ -33,24 +33,22 @@ class PullListJourneyTest {
             waitForText("Absolute Batman")
 
             // When: back a week, to Batman, and on again
-            click("‹")
+            click("‹ Prev")
             waitForText("Pull List · Dec 16")
             waitForText("Batman")
-            click("›")
+            click("Next ›")
 
             // Then
             waitForText("Absolute Batman")
 
-            // When: refreshed from the menu, then the list edited
-            clickDescribed("Menu")
-            click("Refresh")
+            // When: refreshed from the bar
+            clickDescribed("Refresh")
             // When: an issue is skipped this week
             onAllNodes(hasText("Skip"))[0].revealed().performClick()
 
             // When: the list is edited: a series added by searching for it, and the exclusions looked at
-            clickDescribed("Menu")
-            click("Edit")
-            waitForText("Edit pull list")
+            clickDescribed("Edit pull list")
+            waitForText("Exclusions")
             clickDescribed("Add to pull list")
             clickTopmost("Title")
             typeInDialog("Spider")
@@ -104,9 +102,13 @@ class PullListJourneyTest {
             waitForText("Amazing Spider-Man", substring = true, timeoutMillis = 30_000)
             click("‹ Prev")
 
-            // When: the covers are made bigger
-            click("Size")
-            click("Covers: Large")
+            // When: the covers are made bigger, in Settings as everywhere else
+            waitForNoText("Size")
+            clickDescribed("Settings")
+            click("Cover Size")
+            click("Large")
+            click("Close")
+            waitForNoText("Cover Size")
         }
     }
 }

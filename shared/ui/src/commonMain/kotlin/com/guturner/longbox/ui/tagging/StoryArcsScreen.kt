@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,7 +29,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,22 +44,20 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.presentation.tagging.states.UserStoryArcRow
 import com.guturner.longbox.presentation.tagging.views.StoryArcBuilderViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
-import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.MetronAttribution
-import com.guturner.longbox.ui.components.RainbowStripe
+import com.guturner.longbox.ui.navigation.LongboxNavigationBar
+import com.guturner.longbox.ui.navigation.NavigationActions
 
 /**
- * "Story Arcs" (FEAT-33; Show All Comics menu only since FIX-74): the user's list of arcs, the same on every device. Tap an arc
+ * "Story Arcs" (FEAT-33): the user's list of arcs, the same on every device. Tap an arc
  * to see its comics; add catalog arcs or your own with the builder, and edit or remove them.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StoryArcsScreen(
     viewModel: UserStoryArcsViewModel,
     builderViewModel: StoryArcBuilderViewModel,
-    onBack: () -> Unit,
-    onGoHome: () -> Unit,
+    navigation: NavigationActions,
     onOpenArc: (UserStoryArc) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -81,9 +77,9 @@ internal fun StoryArcsScreen(
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(
-                    title = { Text("Story arcs") },
-                    navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
+                LongboxNavigationBar(
+                    title = "Story arcs",
+                    navigation = navigation,
                     actions = {
                         // The order is the account's, saved for every device (FIX-98).
                         IconButton(onClick = { sorting = true }) {
@@ -91,7 +87,6 @@ internal fun StoryArcsScreen(
                         }
                     },
                 )
-                RainbowStripe()
                 if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },

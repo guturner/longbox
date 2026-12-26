@@ -51,7 +51,6 @@ class TestPlatform(
     override val isCompactLayout: Boolean = false,
 ) : PlatformServices {
     val printed = mutableListOf<String>()
-    var quit = false
     var settingsOpened = false
 
     override suspend fun requestGoogleIdToken(): String = googleToken
@@ -87,7 +86,6 @@ class TestPlatform(
     }
 
     override val onOpenSettings: () -> Unit = { settingsOpened = true }
-    override val onQuit: () -> Unit = { quit = true }
 }
 
 /**
@@ -204,6 +202,13 @@ fun ComposeUiTest.waitForNoText(
     substring: Boolean = false,
     timeoutMillis: Long = 30_000,
 ) = waitUntil(timeoutMillis = timeoutMillis) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isEmpty() }
+
+/** Waits until nothing is described as [description]. */
+@OptIn(ExperimentalTestApi::class)
+fun ComposeUiTest.waitForNoDescription(
+    description: String,
+    timeoutMillis: Long = 30_000,
+) = waitUntil(timeoutMillis = timeoutMillis) { onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isEmpty() }
 
 /** Signs in on the sign-in screen, and waits for the shelf. */
 @OptIn(ExperimentalTestApi::class)

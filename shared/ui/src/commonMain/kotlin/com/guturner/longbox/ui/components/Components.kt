@@ -1,6 +1,5 @@
 package com.guturner.longbox.ui.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -9,12 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,9 +26,6 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.LongboxRainbow
-import longbox.shared.ui.generated.resources.Res
-import longbox.shared.ui.generated.resources.longbox_logo
-import org.jetbrains.compose.resources.painterResource
 
 /** Comic covers are close to 2:3 (6.625" x 10.25" trim). */
 const val COVER_ASPECT = 0.66f
@@ -101,38 +92,9 @@ fun CenteredMessage(
     }
 }
 
-/** App logo as a tappable home button: goes to the home screen (the shelf). */
-@Composable
-private fun HomeIconButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
-        Image(
-            painter = painterResource(Res.drawable.longbox_logo),
-            contentDescription = "Home",
-            modifier = Modifier.size(32.dp),
-        )
-    }
-}
-
-/**
- * The top bar's navigation on every screen below the shelf (FIX-69): back goes to the previous
- * screen, the Longbox logo goes all the way home.
- */
-@Composable
-fun BackAndHomeButtons(
-    onBack: () -> Unit,
-    onGoHome: () -> Unit,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-        }
-        HomeIconButton(onGoHome)
-    }
-}
-
 /**
  * Horizontal 7-stripe rainbow bar using the Longbox palette.
- * Place below any TopAppBar for the consistent 80s Digital Collector header accent.
+ * The consistent 80s Digital Collector accent under the navigation bar.
  */
 @Composable
 fun RainbowStripe(

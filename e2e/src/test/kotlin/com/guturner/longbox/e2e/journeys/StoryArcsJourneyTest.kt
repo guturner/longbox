@@ -42,8 +42,6 @@ class StoryArcsJourneyTest {
     private fun androidx.compose.ui.test.ComposeUiTest.openStoryArcs() {
         signIn()
         clickDescribed("Menu")
-        click("Show All Comics")
-        clickDescribed("Menu")
         click("Story Arcs")
         waitForText("Story arcs")
     }

@@ -13,13 +13,12 @@ class PlatformServicesDefaultsTest {
     }
 
     @Test
-    fun testABareShellHasNoQrCodesSettingsQuitOrWindowControls() {
+    fun testABareShellHasNoQrCodesSettingsOrWindowControls() {
         assertFalse(bare.supportsQrCode)
         assertNull(bare.generateQrCode("https://longbox.example/b/1", 256))
         assertNull(bare.qrLabelOutput)
         assertFalse(bare.isCompactLayout)
         assertNull(bare.onOpenSettings)
-        assertNull(bare.onQuit)
         assertNull(bare.windowControls)
     }
 

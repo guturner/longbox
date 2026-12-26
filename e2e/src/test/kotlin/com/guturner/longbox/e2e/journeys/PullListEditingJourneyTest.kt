@@ -94,7 +94,7 @@ class PullListEditingJourneyTest {
             waitForText("Absolute Batman")
 
             // When
-            click("Scan")
+            clickDescribed("Scan")
 
             // Then: the week's comics, to check off as they're scanned
             waitForDescription("not scanned", substring = true)

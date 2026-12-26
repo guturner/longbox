@@ -120,6 +120,8 @@ internal fun BoxBrowseContent(
     onMoveDivider: ((ComicBookDivider, Int) -> Unit)? = null,
     /** Told the position of the page showing, among everything in the box, for adding a divider in front of it. */
     onCurrentIndexChange: (Int) -> Unit = {},
+    /** Whether a divider is being carried, so the screen can clear the way to Drop here (FEAT-53). */
+    onCarryingChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // The divider picked up, if any: the box closes up behind it, with a last page to drop it at the end.
@@ -141,6 +143,7 @@ internal fun BoxBrowseContent(
     val canPickUp by rememberUpdatedState(onMoveDivider != null && !isSelectionMode)
     val moveDivider by rememberUpdatedState(onMoveDivider)
 
+    LaunchedEffect(carried != null) { onCarryingChange(carried != null) }
     LaunchedEffect(current, carried) {
         if (carried == null) onCurrentIndexChange(current)
     }

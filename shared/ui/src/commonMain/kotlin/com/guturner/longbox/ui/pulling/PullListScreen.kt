@@ -3,7 +3,6 @@ package com.guturner.longbox.ui.pulling
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,11 +16,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,7 +29,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,24 +50,27 @@ import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListEdit
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
 import com.guturner.longbox.ui.LocalPlatform
-import com.guturner.longbox.ui.components.BackAndHomeButtons
+import com.guturner.longbox.ui.components.BigActionButtonSize
 import com.guturner.longbox.ui.components.COVER_ASPECT
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.MetronAttribution
+import com.guturner.longbox.ui.components.ScanButton
+import com.guturner.longbox.ui.navigation.LongboxNavigationBar
+import com.guturner.longbox.ui.navigation.NavigationActions
+import com.guturner.longbox.ui.navigation.RefreshButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.grid.items as gridItems
 
 private val MONTH_ABBR = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PullListScreen(
     viewModel: PullListViewModel,
     builderViewModel: PullListBuilderViewModel,
-    onBack: () -> Unit,
-    onGoHome: () -> Unit,
+    navigation: NavigationActions,
     /** Opens the pull list scanner (FIX-87); null on platforms without a camera. */
     onScan: (() -> Unit)?,
     /** Opens a comic's detail page (FEAT-34); long-press still opens the exclude menu. */
@@ -91,7 +89,6 @@ internal fun PullListScreen(
         builderViewModel.start()
         building = true
     }
-    var menuOpen by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val platform = LocalPlatform.current
@@ -136,48 +133,28 @@ internal fun PullListScreen(
     val wed = state.week.wednesday
     val dateLabel = "${MONTH_ABBR[wed.month - 1]} ${wed.day}"
 
+    // There's nothing to check off until the week has comics.
+    val scan = onScan.takeIf { state.hasComicBooks }
+    // Room to scroll the last comic's buttons clear of the scan button.
+    val scanButtonRoom = if (scan != null) BigActionButtonSize + 32.dp else 0.dp
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    if (platform.isCompactLayout) {
-                        // Android: two-line title to avoid crowding the action buttons.
-                        Column {
-                            Text("Pull List", style = MaterialTheme.typography.titleMedium)
-                            Text(dateLabel, style = MaterialTheme.typography.labelSmall)
-                        }
-                    } else {
-                        Text("Pull List · $dateLabel")
-                    }
-                },
-                navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
+            LongboxNavigationBar(
+                title = "Pull List",
+                subtitle = dateLabel,
+                navigation = navigation,
+                center = { isNarrow -> WeekStepper(onPrevious = viewModel::previousWeek, onNext = viewModel::nextWeek, isNarrow = isNarrow) },
                 actions = {
-                    TextButton(onClick = viewModel::previousWeek) { Text("‹") }
-                    TextButton(onClick = viewModel::nextWeek) { Text("›") }
-                    if (onScan != null && state.hasComicBooks) {
-                        TextButton(onClick = onScan) { Text("Scan") }
-                    }
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Edit") },
-                                onClick = {
-                                    menuOpen = false
-                                    editing = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Refresh") },
-                                onClick = {
-                                    menuOpen = false
-                                    viewModel.refresh()
-                                },
-                            )
-                        }
+                    RefreshButton(viewModel::refresh)
+                    IconButton(onClick = { editing = true }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit pull list")
                     }
                 },
             )
+        },
+        floatingActionButton = {
+            if (scan != null) ScanButton(scan)
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -193,7 +170,7 @@ internal fun PullListScreen(
                 is Loadable.Ready -> {
                     if (comics.value.isEmpty() && state.entries.isEmpty()) {
                         CenteredMessage(
-                            "Your pull list is empty.\nOpen the menu and choose Edit to add the publishers and titles you buy each week.",
+                            "Your pull list is empty.\nTap the pencil to add the publishers and titles you buy each week.",
                             Modifier.weight(1f),
                         )
                     } else if (comics.value.isEmpty()) {
@@ -234,7 +211,7 @@ internal fun PullListScreen(
                             )
                         }
                         if (platform.isCompactLayout) {
-                            LazyColumn(Modifier.fillMaxSize().weight(1f)) {
+                            LazyColumn(Modifier.fillMaxSize().weight(1f), contentPadding = PaddingValues(bottom = scanButtonRoom)) {
                                 items(comics.value, key = { it.id.value }) { comic ->
                                     comicRow(comic)
                                     HorizontalDivider()
@@ -245,7 +222,7 @@ internal fun PullListScreen(
                             // so lay the same rows out as a grid of cards that fills the width.
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(minSize = PULL_LIST_WIDE_CELL_MIN_WIDTH),
-                                contentPadding = PaddingValues(12.dp),
+                                contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 12.dp + scanButtonRoom),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxSize().weight(1f),

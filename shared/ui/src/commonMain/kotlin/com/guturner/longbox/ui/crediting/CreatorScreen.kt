@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -22,27 +20,23 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
-import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.MetronAttribution
+import com.guturner.longbox.ui.navigation.LongboxNavigationBar
+import com.guturner.longbox.ui.navigation.NavigationActions
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CreatorScreen(
+internal fun CreatorScreen(
     viewModel: CreatorViewModel,
-    onBack: () -> Unit,
-    onGoHome: () -> Unit,
+    navigation: NavigationActions,
     onShowAsWriter: () -> Unit,
     onShowAsArtist: () -> Unit,
 ) {
     val creator by viewModel.comicBookCreator.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text((creator as? Loadable.Ready)?.value?.name ?: "Creator") },
-                navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
-            )
+            LongboxNavigationBar((creator as? Loadable.Ready)?.value?.name ?: "Creator", navigation, shrinksTitle = true)
         },
     ) { padding ->
         when (val c = creator) {
