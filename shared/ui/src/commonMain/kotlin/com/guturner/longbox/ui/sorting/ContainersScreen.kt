@@ -121,15 +121,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import longbox.shared.ui.generated.resources.Res
-import longbox.shared.ui.generated.resources.container_longbox_empty
-import longbox.shared.ui.generated.resources.container_longbox_full
-import longbox.shared.ui.generated.resources.container_longbox_half
-import longbox.shared.ui.generated.resources.container_shortbox_empty
-import longbox.shared.ui.generated.resources.container_shortbox_full
-import longbox.shared.ui.generated.resources.container_shortbox_half
-import longbox.shared.ui.generated.resources.container_stack_medium
-import longbox.shared.ui.generated.resources.container_stack_short
-import longbox.shared.ui.generated.resources.container_stack_tall
 import longbox.shared.ui.generated.resources.logo_batman
 import longbox.shared.ui.generated.resources.logo_conan
 import longbox.shared.ui.generated.resources.logo_dc
@@ -693,7 +684,7 @@ private fun ContainerPicture(
 ) {
     Box {
         Image(
-            painter = painterResource(containerImageRes(container.kind, container.entryCount)),
+            painter = painterResource(containerImageRes(container)),
             contentDescription = null,
             contentScale = ContentScale.Fit,
             modifier = Modifier.size(size),
@@ -832,29 +823,6 @@ private fun PillMenu(
                 },
             )
         }
-    }
-}
-
-private fun containerImageRes(
-    kind: ContainerKind,
-    entryCount: Int,
-) = when (kind) {
-    ContainerKind.STACK -> when {
-        entryCount >= 25 -> Res.drawable.container_stack_tall
-        entryCount >= 10 -> Res.drawable.container_stack_medium
-        else -> Res.drawable.container_stack_short
-    }
-
-    ContainerKind.SHORT_BOX -> when {
-        entryCount == 0 -> Res.drawable.container_shortbox_empty
-        entryCount.toFloat() / checkNotNull(kind.capacity) >= 0.75f -> Res.drawable.container_shortbox_full
-        else -> Res.drawable.container_shortbox_half
-    }
-
-    ContainerKind.LONG_BOX -> when {
-        entryCount.toFloat() / checkNotNull(kind.capacity) >= 0.75f -> Res.drawable.container_longbox_full
-        entryCount.toFloat() / checkNotNull(kind.capacity) >= 0.25f -> Res.drawable.container_longbox_half
-        else -> Res.drawable.container_longbox_empty
     }
 }
 

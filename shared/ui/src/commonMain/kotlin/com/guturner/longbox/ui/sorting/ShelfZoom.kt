@@ -169,8 +169,12 @@ internal fun fillFraction(container: Container): Float? = container.capacity?.le
 /** The count with the fill level: "108/148 · 72%" (a 150-comic box with two dividers), or "18 comics" for a stack. */
 internal fun fillText(container: Container): String {
     val capacity = container.capacity ?: return if (container.entryCount == 1) "1 comic" else "${container.entryCount} comics"
-    val percent = if (capacity == 0) 100 else container.entryCount * 100 / capacity
-    return "${container.entryCount}/$capacity · $percent%"
+    return "${container.entryCount}/$capacity · ${fillPercent(container)}%"
+}
+
+/** How full [container] is as the whole-number percent its label shows, over 100 if overfilled; null for a stack. */
+internal fun fillPercent(container: Container): Int? = container.capacity?.let { capacity ->
+    if (capacity == 0) 100 else container.entryCount * 100 / capacity
 }
 
 /**
