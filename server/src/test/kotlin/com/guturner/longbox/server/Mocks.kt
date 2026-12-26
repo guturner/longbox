@@ -634,7 +634,11 @@ class MockAuthStore : AuthStore {
         tokens[key(hash)] = StoredToken(userId, kind, familyId, expiresAt, usedAt = null, revokedAt = null)
         return 1
     }
-    override suspend fun findToken(hash: ByteArray): StoredToken? = tokens[key(hash)]
+
+    /** Revoked once anything in its family is, as [com.guturner.longbox.server.session.persistence.JdbcAuthStore] has it. */
+    override suspend fun findToken(hash: ByteArray): StoredToken? = tokens[key(hash)]?.let { token ->
+        token.copy(revokedAt = token.revokedAt ?: tokens.values.filter { it.familyId == token.familyId }.mapNotNull { it.revokedAt }.minOrNull())
+    }
     override suspend fun markUsed(
         hash: ByteArray,
         now: Instant,

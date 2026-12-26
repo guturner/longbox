@@ -12,22 +12,21 @@ coverage:
         target: 70%
         informational: true
 
-# Pure data holders and wiring code: no behavior worth unit-testing:
+# Pure data holders: no behavior worth unit-testing. The server's composition root (Application.kt, AppConfig.kt) is
+# measured: the end-to-end tests run it whole.
 ignore:
   - "**/dtos/**"
   - "**/states/**"
-  - "server/src/main/kotlin/**/Application.kt"
-  - "server/src/main/kotlin/**/common/AppConfig.kt"
-  # Android glue that only runs on a device: Activity/Application lifecycle, CameraX, Android Keystore.
-  # Kover can't measure on-device tests, so no test could ever count here. The testable logic lives
-  # in ComicBarcodeReading.kt, which stays measured.
+  # Android glue that only runs on a device: Activity/Application lifecycle, CameraX, the Android Keystore, and the
+  # pending scans notification's Android calls (FEAT-39). Kover excludes the same classes (coverageExcludedClasses in
+  # build.gradle.kts). Codecov can only leave out whole files, so a file that also holds tested code stays measured:
+  # Storage.kt (the Keystore beside the tested stores) and DesktopStorage.kt (the Windows Credential Manager beside them).
   - "androidApp/src/main/kotlin/**/MainActivity.kt"
   - "androidApp/src/main/kotlin/**/LongboxApplication.kt"
   - "androidApp/src/main/kotlin/**/CameraBarcodeScanner.kt"
-  - "androidApp/src/main/kotlin/**/Storage.kt"
-  # The pending scans notification's Android calls (FEAT-39); PendingScansNotifier and PendingScanNotice decide
-  # what it shows and stay measured.
   - "androidApp/src/main/kotlin/**/AndroidPendingScanNotifications.kt"
+  # The desktop app's main(), which only opens the window and wires it up.
+  - "desktopApp/src/desktopMain/kotlin/**/Main.kt"
 
 comment:
   layout: "diff, flags, files"

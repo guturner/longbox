@@ -34,6 +34,11 @@ import java.util.Base64
 class GoogleLoopbackSignIn(
     private val clientId: String,
     private val clientSecret: String,
+    /** Opens the consent page in the system browser; tests play the browser instead. */
+    private val openBrowser: (String) -> Unit = { Desktop.getDesktop().browse(URI(it)) },
+    /** Reaches Google's token endpoint; tests stand in for Google. */
+    private val http: () -> HttpClient = { HttpClient(OkHttp) },
+    private val timeoutMillis: Long = 5 * 60_000L,
 ) {
     private val random = SecureRandom()
 
@@ -69,9 +74,9 @@ class GoogleLoopbackSignIn(
                 parameters.append("state", state)
                 parameters.append("prompt", "select_account")
             }.buildString()
-            Desktop.getDesktop().browse(URI(authUrl))
+            openBrowser(authUrl)
 
-            val authCode = withTimeoutOrNull(5 * 60_000L) { code.await() } ?: return@withContext null
+            val authCode = withTimeoutOrNull(timeoutMillis) { code.await() } ?: return@withContext null
             exchange(authCode, verifier, redirectUri)
         } finally {
             server.stop(0)
@@ -82,7 +87,7 @@ class GoogleLoopbackSignIn(
         code: String,
         verifier: String,
         redirectUri: String,
-    ): String? = HttpClient(OkHttp).use { http ->
+    ): String? = http().use { http ->
         val response = http.submitForm(
             url = "https://oauth2.googleapis.com/token",
             formParameters = Parameters.build {

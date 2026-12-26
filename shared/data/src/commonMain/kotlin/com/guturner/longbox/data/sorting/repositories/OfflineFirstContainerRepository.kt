@@ -445,7 +445,12 @@ class OfflineFirstContainerRepository(
 
         return when (result) {
             is Result.Success -> {
-                val dto = result.value.body<ComicBookCollectionEntryDto>()
+                val dto = try {
+                    result.value.body<ComicBookCollectionEntryDto>()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
+                }
                 ComicBookCollectionEntryMapper.asComicBookCollectionEntry(dto)?.let { Result.Success(it) }
                     ?: Result.Failure(ApplicationError.Unexpected("invalid entry response"))
             }

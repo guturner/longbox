@@ -52,6 +52,8 @@ class ComicVineClient(
     budget: () -> RateLimiter = { RateLimiter(listOf(RateLimiter.Window(RateLimiter.HOUR, limits.requestsPerHour, waits = false))) },
     private val nowMillis: () -> Long = System::currentTimeMillis,
     private val usage: ApiUsageRecorder = ApiUsageRecorder.NONE,
+    /** ComicVine's API root. Only tests change it, to a stand-in on this machine. */
+    private val baseUrl: String = BASE,
 ) {
     private val log = LoggerFactory.getLogger(ComicVineClient::class.java)
     private val budgets = RESOURCES.associateWith { budget() }
@@ -93,7 +95,7 @@ class ComicVineClient(
         }
         pace.acquire()
 
-        val url = URLBuilder(BASE + path).apply {
+        val url = URLBuilder(baseUrl + path).apply {
             parameters.append("api_key", config.apiKey)
             parameters.append("format", "json")
             parameters.append("field_list", fields)

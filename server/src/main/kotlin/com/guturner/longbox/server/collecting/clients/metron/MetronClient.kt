@@ -12,6 +12,7 @@ import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssueLis
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronPage
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronSeriesListItem
 import com.guturner.longbox.server.common.ApiUsageRecorder
+import com.guturner.longbox.server.common.CredentialGuard
 import com.guturner.longbox.server.common.MetronConfig
 import com.guturner.longbox.server.common.ProviderUsageReporter
 import com.guturner.longbox.server.common.RateLimiter
@@ -37,7 +38,9 @@ import java.io.IOException
 /**
  * Thin, rate-limited client for https://metron.cloud/api/.
  *  - Credentials go in the Authorization header (HTTP Basic), never in URLs.
- *  - Pagination links are only followed if they stay on metron.cloud (OWASP API10:2023,
+ *  - Once Metron rejects them, the [guard] stops every further request until the server restarts. Repeating a
+ *    request with bad credentials is how this server's IP was nearly blocklisted.
+ *  - Pagination links are only followed if they stay on https://metron.cloud (OWASP API10:2023,
  *    unsafe consumption of APIs).
  *  - Every request is counted for the API Monitor through [usage], and Metron's own count of its burst and sustained
  *    limits, from its rate limit headers, is what [reported] gives it (FEAT-40).
@@ -48,7 +51,12 @@ class MetronClient(
     private val http: HttpClient = defaultHttpClient(),
     private val usage: ApiUsageRecorder = ApiUsageRecorder.NONE,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val guard: CredentialGuard = CredentialGuard("Metron"),
+    /** Metron's API root. Only tests change it, to a stand-in on this machine; pages are never followed off it. */
+    private val baseUrl: String = BASE,
 ) : ProviderUsageReporter {
+    private val base = Url(baseUrl)
+
     private val log = LoggerFactory.getLogger(MetronClient::class.java)
 
     /** What Metron's headers last said of each window, by its length in seconds. */
@@ -104,7 +112,7 @@ class MetronClient(
         maxPages = 1,
     )
 
-    private suspend inline fun <reified T> getOne(path: String): Result<T?> = when (val response = send(Url(BASE + path))) {
+    private suspend inline fun <reified T> getOne(path: String): Result<T?> = when (val response = send(Url(baseUrl + path))) {
         is Result.Failure -> response
 
         is Result.Success -> when (response.value.status) {
@@ -118,7 +126,7 @@ class MetronClient(
         params: Map<String, String>,
         maxPages: Int,
     ): Result<List<T>> {
-        var url: Url? = URLBuilder(BASE + path).apply {
+        var url: Url? = URLBuilder(baseUrl + path).apply {
             params.forEach { (k, v) -> parameters.append(k, v) }
         }.build()
         val results = mutableListOf<T>()
@@ -128,13 +136,14 @@ class MetronClient(
             if (response is Result.Failure) return response
             val page = (response as Result.Success).value.body<MetronPage<T>>()
             results += page.results
-            url = page.next?.let(::Url)?.takeIf { it.host == METRON_HOST && it.protocol.name == "https" }
+            url = page.next?.let(::Url)?.takeIf { it.host == base.host && it.port == base.port && it.protocol == base.protocol }
             pages++
         }
         return Result.Success(results)
     }
 
     private suspend fun send(url: Url): Result<HttpResponse> {
+        guard.reason?.let { return Result.Failure(ApplicationError.Unauthorized) }
         val resource = resourceOf(url)
         if (!limiter.acquire()) {
             usage.record(IntegrationId.METRON, resource, ApiRequestOutcome.HELD_BACK)
@@ -177,7 +186,7 @@ class MetronClient(
             }
 
             response.status == HttpStatusCode.Unauthorized || response.status == HttpStatusCode.Forbidden -> {
-                log.error("Metron rejected our credentials (HTTP {}); stopping retries", response.status.value)
+                guard.reject("HTTP ${response.status.value}")
                 Result.Failure(ApplicationError.Unauthorized)
             }
 

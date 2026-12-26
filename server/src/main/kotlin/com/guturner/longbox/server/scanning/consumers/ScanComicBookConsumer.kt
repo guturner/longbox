@@ -97,8 +97,8 @@ class ScanComicBookConsumer(
                     store.reschedule(scan.entryId, now().plus(OFFLINE_RECHECK), countAttempt = false)
 
                 is ApplicationError.Unauthorized -> {
-                    // Metron rejected our credentials. Defer for a long interval so we don't
-                    // hammer a 401 loop, but allow recovery if the admin updates credentials.
+                    // Metron rejected our credentials, and its client now sends nothing until a restart loads fixed
+                    // ones. Defer for a long interval, so the entry is picked up again after that restart.
                     log.error("Metron credentials rejected; deferring entry {} for {}h", scan.entryId, CREDENTIAL_RECHECK.toHours())
                     store.reschedule(scan.entryId, now().plus(CREDENTIAL_RECHECK), countAttempt = false)
                 }

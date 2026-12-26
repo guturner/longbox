@@ -1,0 +1,112 @@
+package com.guturner.longbox.e2e.journeys
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.performTextInput
+import com.guturner.longbox.e2e.Longbox
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** Scanning on the phone: into a box, a second copy, checking in a shop, and searching the shelf by barcode. */
+@OptIn(ExperimentalTestApi::class)
+class ScanJourneyTest {
+    private fun Seeded.library() = runBlocking {
+        phone.collectionRepository.refreshComicBookCollection()
+        phone.collectionRepository.observeComicBookCollectionEntries().first()
+    }
+
+    private fun Longbox.phone(camera: FakeCamera) = TestPlatform(googleToken(Longbox.OWNER), scanner = camera, isCompactLayout = true)
+
+    @Test
+    fun testComicsAreScannedIntoABoxAndASecondCopyIsAskedAbout() = Longbox.serve {
+        val account = seed(scans = mapOf("Batman #1" to Longbox.BATMAN_UPC + "00111"), boxed = emptyMap())
+        val camera = FakeCamera()
+        app(phone(camera)) {
+            // Given: the long box, opened, and its scanner
+            signIn()
+            click("Long Box 1", substring = true)
+            clickDescribed("Scan")
+
+            // When: a new comic is scanned
+            read(camera, Longbox.ABSOLUTE_BATMAN_UPC + "00111")
+
+            // Then: added into the box, counted for this session
+            waitForText("1 added this session")
+            eventuallyNow<Any> {
+                account.library().takeIf { library -> library.any { it.containerId == account.boxes.getValue("Long Box 1").id } }
+            }
+
+            // When: a comic already in the library is scanned
+            read(camera, Longbox.BATMAN_UPC + "00111")
+            waitForText("Already in your library")
+
+            // Then: asked about first, and a second copy added on the say-so
+            click("Add copy")
+            eventuallyNow<Any> { account.library().takeIf { library -> library.sumOf { it.copyCount } == 3 } }
+            click("Done")
+        }
+    }
+
+    @Test
+    fun testInAShopTheScannerSaysWhatsAlreadyOwned() = Longbox.serve {
+        val account = seed(scans = mapOf("Batman #1" to Longbox.BATMAN_UPC + "00111"), boxed = emptyMap())
+        val camera = FakeCamera()
+        app(phone(camera)) {
+            // Given: the scanner, checking rather than adding
+            signIn()
+            click("Long Box 1", substring = true)
+            clickDescribed("Scan")
+            click("Already In Collection?")
+
+            // When: a comic in the library is scanned, then one that isn't
+            read(camera, Longbox.BATMAN_UPC + "00111")
+            waitForText("You own this")
+            read(camera, Longbox.ABSOLUTE_BATMAN_UPC + "00111")
+
+            // Then: the one not owned can be added once bought
+            click("I bought it: add to collection")
+            eventuallyNow<Any> { account.library().takeIf { it.size == 2 } }
+        }
+    }
+
+    @Test
+    fun testTheShelfIsSearchedByScanningABarcode() = Longbox.serve {
+        seed()
+        val camera = FakeCamera()
+        app(phone(camera)) {
+            // Given
+            signIn()
+
+            // When: a comic's barcode is scanned from the shelf
+            clickDescribed("Scan to search")
+            read(camera, Longbox.BATMAN_UPC + "00111")
+
+            // Then: the box it's in is found
+            waitForDescription("matches", substring = true)
+        }
+    }
+
+    @Test
+    fun testWithoutACameraABarcodeIsTypedIn() = Longbox.serve {
+        val account = seed(scans = emptyMap(), boxed = emptyMap())
+        app {
+            // Given: the desktop, inside a box
+            signIn()
+            click("Long Box 1", substring = true)
+
+            // When: a barcode is typed in from the menu
+            clickDescribed("Menu")
+            click("Manual UPC Lookup")
+            val fields = onAllNodes(androidx.compose.ui.test.hasSetTextAction())
+            val count = fields.fetchSemanticsNodes().size
+            fields[count - 2].revealed().performTextInput(Longbox.BATMAN_UPC)
+            fields[count - 1].revealed().performTextInput("00111")
+            clickTopmost("Add")
+
+            // Then
+            eventuallyNow<Any> { account.library().takeIf { it.isNotEmpty() } }
+            assertEquals(1, account.library().size)
+        }
+    }
+}

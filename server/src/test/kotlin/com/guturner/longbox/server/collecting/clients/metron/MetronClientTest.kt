@@ -318,6 +318,26 @@ class MetronClientTest {
     }
 
     @Test
+    fun testNothingIsSentAgainOnceMetronRejectsTheCredentials() = runTest {
+        // Given: Metron refuses our credentials, with more scans and searches still to come
+        metron = { respondStatus(HttpStatusCode.Unauthorized) }
+        val client = client()
+        client.issuesByUpc("76194138548000111")
+
+        // When: everything else the server would have asked Metron
+        val results = listOf(
+            client.issuesByUpc("76194138548000222"),
+            client.issue(2),
+            client.arcs("Court of Owls"),
+            client.releases("2026-12-16", "2026-12-23", "DC Comics"),
+        )
+
+        // Then: one request with the bad credentials, never a second (repeating them is how the IP got blocklisted)
+        assertEquals(1, requests.size)
+        results.forEach { assertEquals(Result.Failure(ApplicationError.Unauthorized), it) }
+    }
+
+    @Test
     fun testServerErrorIsUnexpected() = runTest {
         // Given
         metron = { respondStatus(HttpStatusCode.BadGateway) }

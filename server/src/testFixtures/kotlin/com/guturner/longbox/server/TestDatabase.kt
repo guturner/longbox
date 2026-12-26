@@ -16,6 +16,7 @@ import kotlinx.serialization.json.Json
 import org.junit.Assume
 import org.testcontainers.DockerClientFactory
 import org.testcontainers.postgresql.PostgreSQLContainer
+import java.sql.DriverManager
 import java.time.Instant
 import java.util.UUID
 
@@ -23,15 +24,58 @@ import java.util.UUID
  * One real Postgres for the whole test JVM, migrated by Flyway exactly as production is. Tests call
  * [clean] before each case to get an empty, migrated database. With no Docker running the tests
  * are skipped, not failed, so `gradlew test` still works on a laptop without Docker.
+ *
+ * Set LONGBOX_TEST_DATABASE_URL (plus _USER and _PASSWORD) to use a Postgres that's already running instead,
+ * such as one on the NAS, or where Docker can't pull images. Each test JVM makes its own database there, named after
+ * the one in the URL, so the server's tests and the end-to-end suite can run at once without emptying each other's
+ * tables; it's dropped when the JVM exits. Never point it at a server with real data.
  */
 object TestDatabase {
     /** Same major version as deploy/local and deploy/synology. */
     private const val IMAGE = "postgres:17-alpine"
 
-    private val database: Database? by lazy {
-        if (!DockerClientFactory.instance().isDockerAvailable()) return@lazy null
-        val postgres = PostgreSQLContainer(IMAGE).apply { start() } // Ryuk stops it when the JVM exits
-        Database.connect(DatabaseConfig(postgres.jdbcUrl, postgres.username, postgres.password))
+    /** Where the test database is, or null when there's none to be had. */
+    private val databaseConfig: DatabaseConfig? by lazy {
+        val external = System.getenv("LONGBOX_TEST_DATABASE_URL")
+        when {
+            external != null -> ownDatabaseOn(
+                DatabaseConfig(
+                    external,
+                    System.getenv("LONGBOX_TEST_DATABASE_USER") ?: "postgres",
+                    System.getenv("LONGBOX_TEST_DATABASE_PASSWORD") ?: "postgres",
+                ),
+            )
+
+            !DockerClientFactory.instance().isDockerAvailable() -> null
+
+            else -> {
+                val postgres = PostgreSQLContainer(IMAGE).apply { start() } // Ryuk stops it when the JVM exits
+                DatabaseConfig(postgres.jdbcUrl, postgres.username, postgres.password)
+            }
+        }
+    }
+
+    /** Makes a database for this JVM alone on the server [shared] points at, and drops it again on the way out. */
+    private fun ownDatabaseOn(shared: DatabaseConfig): DatabaseConfig {
+        val name = shared.jdbcUrl.substringAfterLast('/').substringBefore('?') + "_" + ProcessHandle.current().pid()
+        fun onServer(sql: String) = DriverManager.getConnection(shared.jdbcUrl, shared.username, shared.password).use { connection ->
+            connection.createStatement().use { it.execute(sql) }
+        }
+        onServer("drop database if exists $name")
+        onServer("create database $name")
+        Runtime.getRuntime().addShutdownHook(Thread { runCatching { onServer("drop database if exists $name with (force)") } })
+        return shared.copy(
+            jdbcUrl =
+            shared.jdbcUrl.substringBeforeLast('/') + "/" + name + shared.jdbcUrl.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" },
+        )
+    }
+
+    private val database: Database? by lazy { databaseConfig?.let(Database::connect) }
+
+    /** The test database's settings, for tests that boot the whole server against it. Empties it first, like [clean]. */
+    fun cleanConfig(): DatabaseConfig {
+        clean()
+        return databaseConfig!!
     }
 
     /** Empties every table (keeping Flyway's history) and returns the database. */
