@@ -1,6 +1,7 @@
 package com.guturner.longbox.ui
 
 import androidx.navigation.NavController
+import androidx.navigation.NavDestination.Companion.hasRoute
 
 /** What the app's navigation buttons do (FIX-69). */
 internal class LongboxNavigator(private val nav: NavController) {
@@ -14,6 +15,14 @@ internal class LongboxNavigator(private val nav: NavController) {
     /** All the way home, to the shelf. */
     fun goHome() {
         nav.popBackStack(ContainersRoute, inclusive = false)
+    }
+
+    /** Whether [route], one without arguments, is the screen showing. */
+    fun isShowing(route: Any): Boolean = nav.currentDestination?.hasRoute(route::class) == true
+
+    /** Opens [route], one without arguments, on top of this screen; does nothing if it's the one showing (FEAT-53). */
+    fun open(route: Any) {
+        if (!isShowing(route)) nav.navigate(route)
     }
 
     /**

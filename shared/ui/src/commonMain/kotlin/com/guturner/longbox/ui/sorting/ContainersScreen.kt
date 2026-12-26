@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -33,19 +32,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -61,9 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -102,21 +94,17 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
-import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
-import com.guturner.longbox.presentation.marketplace.views.PreferredSellersViewModel
 import com.guturner.longbox.presentation.sorting.states.SearchState
 import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.ui.LocalPlatform
-import com.guturner.longbox.ui.ThemeMode
-import com.guturner.longbox.ui.components.CoverSize
-import com.guturner.longbox.ui.components.RainbowStripe
-import com.guturner.longbox.ui.logging.LogViewerDialog
+import com.guturner.longbox.ui.navigation.LongboxNavigationBar
+import com.guturner.longbox.ui.navigation.NavigationActions
+import com.guturner.longbox.ui.navigation.RefreshButton
 import com.guturner.longbox.ui.qrLabelFileName
 import com.guturner.longbox.ui.rainbowFor
-import com.guturner.longbox.ui.settings.AppSettingsDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,7 +115,6 @@ import longbox.shared.ui.generated.resources.logo_dc
 import longbox.shared.ui.generated.resources.logo_dynamite
 import longbox.shared.ui.generated.resources.logo_marvel
 import longbox.shared.ui.generated.resources.logo_titan_books
-import longbox.shared.ui.generated.resources.longbox_logo
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.painterResource
@@ -169,23 +156,13 @@ internal fun computeNearestSlot(
     return best
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ContainersScreen(
     viewModel: ContainerViewModel,
     onFilterByContainer: (Container) -> Unit,
-    coverSize: CoverSize,
-    onCoverSizeChange: (CoverSize) -> Unit,
-    onBrowseAll: () -> Unit = {},
-    onOpenReleases: () -> Unit = {},
-    onOpenPullList: () -> Unit = {},
-    onOpenHelp: () -> Unit = {},
-    onOpenApiMonitor: () -> Unit = {},
-    onSignOut: () -> Unit = {},
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
-    onThemeModeChange: (ThemeMode) -> Unit = {},
-    /** Makes the Settings → Marketplace section's view model (FEAT-42); null leaves that section out. */
-    newPreferredSellersViewModel: (() -> PreferredSellersViewModel)? = null,
+    navigation: NavigationActions,
+    /** Whether Settings or the logs are open over the shelves, and so have the keyboard. */
+    isBehindDialog: Boolean = false,
     shelfZoom: ShelfZoom = ShelfZoom.DEFAULT,
     onShelfZoomChange: (ShelfZoom) -> Unit = {},
     /** Opens the camera to search by barcode (FEAT-35); null where there's no camera. */
@@ -196,13 +173,7 @@ internal fun ContainersScreen(
     var showCreate by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<Container?>(null) }
     var labelTarget by remember { mutableStateOf<Container?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-
-    /** Counts openings of Settings, so each one starts from the server's current seller list. */
-    var settingsOpenings by remember { mutableIntStateOf(0) }
-    var showLogs by remember { mutableStateOf(false) }
-    val platform = LocalPlatform.current
+    val menuOpen = remember { mutableStateOf(false) }
     var dragInfo by remember { mutableStateOf<DragInfo?>(null) }
     // Key: flat slot index (shelf * ShelfLayout.SLOTS_PER_SHELF + place on the shelf)
     val slotPositions = remember { mutableStateMapOf<Int, Rect>() }
@@ -219,101 +190,12 @@ internal fun ContainersScreen(
 
     Scaffold(
         topBar = {
-            Column(Modifier.statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(
-                        painter = painterResource(Res.drawable.longbox_logo),
-                        contentDescription = "Longbox",
-                        modifier = Modifier.size(40.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        "Longbox",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading) {
-                        if (state.isLoading) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            settingsOpenings++
-                            showSettings = true
-                        },
-                    ) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.Menu, contentDescription = "Menu", tint = MaterialTheme.colorScheme.onSurface)
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Show All Comics") },
-                                onClick = {
-                                    menuOpen = false
-                                    onBrowseAll()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("New Releases") },
-                                onClick = {
-                                    menuOpen = false
-                                    onOpenReleases()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Pull List") },
-                                onClick = {
-                                    menuOpen = false
-                                    onOpenPullList()
-                                },
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("API Monitor") },
-                                onClick = {
-                                    menuOpen = false
-                                    onOpenApiMonitor()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Logs") },
-                                onClick = {
-                                    menuOpen = false
-                                    showLogs = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Help") },
-                                onClick = {
-                                    menuOpen = false
-                                    onOpenHelp()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sign Out") },
-                                onClick = {
-                                    menuOpen = false
-                                    onSignOut()
-                                },
-                            )
-                            platform.onQuit?.let { quit ->
-                                DropdownMenuItem(text = { Text("Quit") }, onClick = quit)
-                            }
-                        }
-                    }
-                }
-                RainbowStripe()
-            }
+            LongboxNavigationBar(
+                title = "Longbox",
+                navigation = navigation,
+                menuOpen = menuOpen,
+                actions = { RefreshButton(viewModel::refresh, isRefreshing = state.isLoading) },
+            )
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { showCreate = true }) {
@@ -357,7 +239,7 @@ internal fun ContainersScreen(
                     val shelfScroll = rememberScrollState()
                     val shelfFocus = remember { FocusRequester() }
                     val panScope = rememberCoroutineScope()
-                    val dialogOpen = menuOpen || showCreate || renameTarget != null || labelTarget != null || showSettings || showLogs
+                    val dialogOpen = menuOpen.value || showCreate || renameTarget != null || labelTarget != null || isBehindDialog
                     BoxWithConstraints(
                         Modifier
                             .weight(1f)
@@ -490,23 +372,6 @@ internal fun ContainersScreen(
             },
             onDismiss = { labelTarget = null },
         )
-    }
-
-    if (showSettings) {
-        val sellers = newPreferredSellersViewModel?.let { make -> viewModel(key = "preferred-sellers-$settingsOpenings") { make() } }
-        AppSettingsDialog(
-            coverSize = coverSize,
-            themeMode = themeMode,
-            onCoverSizeChange = onCoverSizeChange,
-            onThemeModeChange = onThemeModeChange,
-            onDismiss = { showSettings = false },
-            preferredSellers = sellers,
-        )
-    }
-
-    if (showLogs) {
-        val logEntries by AppLogger.logEntryFlow.collectAsState()
-        LogViewerDialog(entries = logEntries, onDismiss = { showLogs = false })
     }
 }
 

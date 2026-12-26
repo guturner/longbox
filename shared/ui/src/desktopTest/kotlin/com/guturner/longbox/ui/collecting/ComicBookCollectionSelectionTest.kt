@@ -1,5 +1,6 @@
 package com.guturner.longbox.ui.collecting
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -35,7 +36,11 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
+import com.guturner.longbox.ui.LocalPlatform
+import com.guturner.longbox.ui.PlatformServices
+import com.guturner.longbox.ui.ScannerContent
 import com.guturner.longbox.ui.components.CoverSize
+import com.guturner.longbox.ui.navigation.NavigationActions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -95,22 +100,28 @@ class ComicBookCollectionSelectionTest {
         RefreshComicBookCollectionUseCase(collection),
     )
 
+    private val platform = object : PlatformServices {
+        override suspend fun requestGoogleIdToken(): String? = null
+
+        override val scanner: ScannerContent? = null
+    }
+
     private fun ComposeUiTest.showLibrary() {
         setContent {
-            ComicBookCollectionScreen(
-                viewModel = library,
-                activeContainer = null,
-                onBack = {},
-                onGoHome = {},
-                onOpenComic = {},
-                onScan = null,
-                onAddManually = {},
-                coverSize = CoverSize.SMALL,
-                onCoverSizeChange = {},
-                storyArcs = storyArcs,
-                onBrowseArcs = { arcsPageOpened++ },
-                onPriceCheck = { priceChecked += it },
-            )
+            CompositionLocalProvider(LocalPlatform provides platform) {
+                ComicBookCollectionScreen(
+                    viewModel = library,
+                    activeContainer = null,
+                    navigation = NavigationActions(onBack = {}, onGoHome = {}, onOpenSettings = {}, onOpenMenuItem = {}),
+                    onOpenComic = {},
+                    onScan = null,
+                    onAddManually = {},
+                    coverSize = CoverSize.SMALL,
+                    storyArcs = storyArcs,
+                    onBrowseArcs = { arcsPageOpened++ },
+                    onPriceCheck = { priceChecked += it },
+                )
+            }
         }
         waitUntil(timeoutMillis = 5_000) { library.state.value.comicBookCollectionEntries.size == 3 }
     }

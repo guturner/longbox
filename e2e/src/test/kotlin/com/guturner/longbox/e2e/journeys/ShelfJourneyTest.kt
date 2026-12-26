@@ -130,8 +130,8 @@ class ShelfJourneyTest {
                 "Show All Comics" to "Longbox ·",
                 "New Releases" to "New Releases",
                 "Pull List" to "Pull List",
+                "Story Arcs" to "Story arcs",
                 "API Monitor" to "API Monitor",
-                "Help" to "Help",
             )) {
                 // When
                 clickDescribed("Menu")
@@ -148,11 +148,40 @@ class ShelfJourneyTest {
             click("Logs")
             waitForText("Close")
             click("Close")
+        }
+    }
 
-            // When: the desktop's own settings and quit
+    @Test
+    fun testTheMenuAndTheCogAreOnEveryPageAndBackReturnsToIt() = Longbox.serve {
+        seed()
+        app {
+            // Given: inside a box
+            signIn()
+            click("Long Box 1", substring = true)
+            waitForDescription("Manual UPC Lookup")
+
+            // When: the pull list is opened from there, and picked again while it shows
             clickDescribed("Menu")
-            onAllNodes(androidx.compose.ui.test.hasText("Quit")).fetchSemanticsNodes().takeIf { it.isNotEmpty() }?.let { click("Quit") }
-            assertTrue(platform.quit || onAllNodes(androidx.compose.ui.test.hasText("Quit")).fetchSemanticsNodes().isEmpty())
+            click("Pull List")
+            waitForDescription("Edit pull list")
+            clickDescribed("Menu")
+            clickTopmost("Pull List")
+
+            // Then: Settings opens there, and one Back is enough to be in the box again
+            clickDescribed("Settings")
+            waitForText("Cover Size")
+            click("Close")
+            clickDescribed("Back")
+            waitForDescription("Manual UPC Lookup")
+            waitForText("Long Box 1")
+
+            // When: every comic is shown from inside the box
+            clickDescribed("Menu")
+            click("Show All Comics")
+
+            // Then: the whole library, where Manual UPC Lookup has no box to add to
+            waitForText("Longbox · 3")
+            waitForNoDescription("Manual UPC Lookup")
         }
     }
 

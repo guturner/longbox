@@ -61,6 +61,8 @@ class BoxJourneyTest {
             // When: the divider is long-pressed, carried to the end, and dropped
             onAllNodes(hasContentDescription("Divider: Owls"))[0].performTouchInput { longClick() }
             waitForText("Drop here", substring = true)
+            // The big buttons step aside, as they'd cover Drop here
+            waitForNoDescription("Manual UPC Lookup")
             repeat(3) { flip() }
             waitForText("End of box")
             click("Drop here", substring = true)
@@ -81,8 +83,9 @@ class BoxJourneyTest {
             onAllNodes(hasContentDescription("Divider: Owls"))[0].performTouchInput { longClick() }
             click("Cancel")
 
-            // Then: where it was
+            // Then: where it was, and the big buttons are back
             waitForNoText("Drop here", substring = true)
+            waitForDescription("Manual UPC Lookup")
             assertEquals(0, account.boxOnTheServer().dividers.single().position)
         }
     }

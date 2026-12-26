@@ -13,13 +13,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,23 +42,21 @@ import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
-import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.ComicVineAttribution
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.LinkedByHandBadge
 import com.guturner.longbox.ui.components.MetronAttribution
-import com.guturner.longbox.ui.components.RainbowStripe
+import com.guturner.longbox.ui.navigation.LongboxNavigationBar
+import com.guturner.longbox.ui.navigation.NavigationActions
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
 import com.guturner.longbox.ui.tagging.UserStoryArcSheet
 import com.guturner.longbox.ui.tagging.rememberArcSheetVisibility
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ComicBookDetailScreen(
+internal fun ComicBookDetailScreen(
     viewModel: ComicBookDetailViewModel,
-    onBack: () -> Unit,
-    onGoHome: () -> Unit,
+    navigation: NavigationActions,
     onOpenCreator: (ComicBookCreatorId) -> Unit,
     onOpenStoryArc: (StoryArcRef) -> Unit,
     onRemoveCopy: (ComicBookCollectionEntryId) -> Unit,
@@ -94,13 +90,7 @@ fun ComicBookDetailScreen(
 
     Scaffold(
         topBar = {
-            Column {
-                TopAppBar(
-                    title = { Text((comic as? Loadable.Ready)?.value?.displayTitle ?: "") },
-                    navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
-                )
-                RainbowStripe()
-            }
+            LongboxNavigationBar((comic as? Loadable.Ready)?.value?.displayTitle ?: "", navigation, shrinksTitle = true)
         },
     ) { padding ->
         when (val c = comic) {

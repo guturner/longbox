@@ -73,7 +73,6 @@ fun main() {
                 ): ImageBitmap? = runCatching { drawQrLabel(content, sizePx, logoBytes, centerText, textAbove).toComposeImageBitmap() }.getOrNull()
                 override val qrLabelOutput: QrLabelOutput = QrLabelPrinter
                 override val onOpenSettings: () -> Unit = { showSettings = true }
-                override val onQuit: () -> Unit = ::exitApplication
             }
         }
 

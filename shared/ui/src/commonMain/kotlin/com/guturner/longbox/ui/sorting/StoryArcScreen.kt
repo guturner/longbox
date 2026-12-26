@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -20,26 +18,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
-import com.guturner.longbox.ui.components.BackAndHomeButtons
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.ComicVineAttribution
 import com.guturner.longbox.ui.components.MetronAttribution
+import com.guturner.longbox.ui.navigation.LongboxNavigationBar
+import com.guturner.longbox.ui.navigation.NavigationActions
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StoryArcScreen(
+internal fun StoryArcScreen(
     viewModel: StoryArcViewModel,
-    onBack: () -> Unit,
-    onGoHome: () -> Unit,
+    navigation: NavigationActions,
     onShowInLibrary: () -> Unit,
 ) {
     val arc by viewModel.storyArc.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text((arc as? Loadable.Ready)?.value?.name ?: "Event") },
-                navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
-            )
+            LongboxNavigationBar((arc as? Loadable.Ready)?.value?.name ?: "Event", navigation, shrinksTitle = true)
         },
     ) { padding ->
         when (val a = arc) {

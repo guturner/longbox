@@ -95,9 +95,8 @@ class ScanJourneyTest {
             signIn()
             click("Long Box 1", substring = true)
 
-            // When: a barcode is typed in from the menu
-            clickDescribed("Menu")
-            click("Manual UPC Lookup")
+            // When: a barcode is typed in, from the big button
+            clickDescribed("Manual UPC Lookup")
             val fields = onAllNodes(androidx.compose.ui.test.hasSetTextAction())
             val count = fields.fetchSemanticsNodes().size
             fields[count - 2].revealed().performTextInput(Longbox.BATMAN_UPC)

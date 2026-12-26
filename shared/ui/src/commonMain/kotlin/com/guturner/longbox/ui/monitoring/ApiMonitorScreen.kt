@@ -13,19 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -46,32 +40,26 @@ import com.guturner.longbox.presentation.monitoring.states.ApiMonitorChart
 import com.guturner.longbox.presentation.monitoring.states.ApiMonitorFormat
 import com.guturner.longbox.presentation.monitoring.states.ApiMonitorState
 import com.guturner.longbox.presentation.monitoring.views.ApiMonitorViewModel
-import com.guturner.longbox.ui.components.BackAndHomeButtons
+import com.guturner.longbox.ui.navigation.LongboxNavigationBar
+import com.guturner.longbox.ui.navigation.NavigationActions
+import com.guturner.longbox.ui.navigation.RefreshButton
 
 internal const val BAR_DETAILS_TAG = "api-bar-details"
 
 /** The server's outside API usage against the limits in its configuration (FEAT-40), from Menu → API Monitor. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ApiMonitorScreen(
     viewModel: ApiMonitorViewModel,
-    onBack: () -> Unit,
-    onGoHome: () -> Unit,
+    navigation: NavigationActions,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("API Monitor") },
-                navigationIcon = { BackAndHomeButtons(onBack, onGoHome) },
+            LongboxNavigationBar(
+                title = "API Monitor",
+                navigation = navigation,
                 actions = {
-                    IconButton(onClick = viewModel::refresh, enabled = !state.isRefreshing && state.report !is Loadable.Loading) {
-                        if (state.isRefreshing) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh")
-                        }
-                    }
+                    RefreshButton(viewModel::refresh, enabled = state.report !is Loadable.Loading, isRefreshing = state.isRefreshing)
                 },
             )
         },

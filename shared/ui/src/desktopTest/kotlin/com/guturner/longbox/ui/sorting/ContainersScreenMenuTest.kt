@@ -3,7 +3,6 @@ package com.guturner.longbox.ui.sorting
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -24,14 +23,14 @@ import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.ScannerContent
-import com.guturner.longbox.ui.components.CoverSize
+import com.guturner.longbox.ui.navigation.NavigationActions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** The shelves' header: Settings on its own cog, and the menu in its order; and the hourglass on a syncing container. */
+/** The shelves' bar, and the hourglass on a syncing container. */
 @OptIn(ExperimentalTestApi::class)
 class ContainersScreenMenuTest {
 
@@ -124,14 +123,12 @@ class ContainersScreenMenuTest {
                 ContainersScreen(
                     viewModel = viewModel,
                     onFilterByContainer = {},
-                    coverSize = CoverSize.MEDIUM,
-                    onCoverSizeChange = {},
-                    onBrowseAll = { opened += "Show All Comics" },
-                    onOpenReleases = { opened += "New Releases" },
-                    onOpenPullList = { opened += "Pull List" },
-                    onOpenHelp = { opened += "Help" },
-                    onOpenApiMonitor = { opened += "API Monitor" },
-                    onSignOut = { opened += "Sign Out" },
+                    navigation = NavigationActions(
+                        onBack = null,
+                        onGoHome = {},
+                        onOpenSettings = { opened += "Settings" },
+                        onOpenMenuItem = { opened += it.label },
+                    ),
                     shelfZoom = shelfZoom,
                 )
             }
@@ -139,59 +136,19 @@ class ContainersScreenMenuTest {
     }
 
     @Test
-    fun testTheMenuIsInItsOrderWithoutSettings() = runComposeUiTest {
-        // Given
-        showShelves()
-
-        // When
-        onNodeWithContentDescription("Menu").performClick()
-
-        // Then: top to bottom, with Settings on its cog instead
-        val items = listOf("Show All Comics", "New Releases", "Pull List", "API Monitor", "Logs", "Help", "Sign Out")
-        val tops = items.map { onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
-        assertEquals(tops.sorted(), tops)
-        assertEquals(0, onAllNodes(hasText("Settings") and hasClickAction()).fetchSemanticsNodes().size)
-    }
-
-    @Test
-    fun testTheSeparatorSitsAfterPullList() = runComposeUiTest {
-        // Given
-        showShelves()
-        onNodeWithContentDescription("Menu").performClick()
-
-        // Then: a gap between Pull List and API Monitor, where the divider is, wider than between the others
-        val pullList = onNodeWithText("Pull List").fetchSemanticsNode().boundsInRoot
-        val apiMonitor = onNodeWithText("API Monitor").fetchSemanticsNode().boundsInRoot
-        val releases = onNodeWithText("New Releases").fetchSemanticsNode().boundsInRoot
-        val step = pullList.top - releases.top
-        assert(apiMonitor.top - pullList.top > step) { "no separator after Pull List" }
-    }
-
-    @Test
-    fun testEachItemDoesItsJob() = runComposeUiTest {
-        // Given
-        showShelves()
-
-        // When
-        listOf("Show All Comics", "New Releases", "Pull List", "API Monitor", "Help", "Sign Out").forEach { item ->
-            onNodeWithContentDescription("Menu").performClick()
-            onNodeWithText(item).performClick()
-        }
-
-        // Then
-        assertEquals(listOf("Show All Comics", "New Releases", "Pull List", "API Monitor", "Help", "Sign Out"), opened)
-    }
-
-    @Test
-    fun testTheCogOpensSettings() = runComposeUiTest {
+    fun testTheShelvesBarHasRefreshTheCogAndTheMenuButNoBack() = runComposeUiTest {
         // Given
         showShelves()
 
         // When
         onNodeWithContentDescription("Settings").performClick()
+        onNodeWithContentDescription("Menu").performClick()
+        onNodeWithText("Story Arcs").performClick()
 
         // Then
-        onNodeWithText("Settings").assertExists()
+        assertEquals(listOf("Settings", "Story Arcs"), opened)
+        onNodeWithContentDescription("Refresh").assertExists()
+        onNodeWithContentDescription("Back").assertDoesNotExist()
     }
 
     private fun box(
