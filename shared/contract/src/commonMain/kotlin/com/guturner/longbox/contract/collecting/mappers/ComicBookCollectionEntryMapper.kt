@@ -1,10 +1,12 @@
 package com.guturner.longbox.contract.collecting.mappers
 
+import com.guturner.longbox.contract.collecting.dtos.CatalogLookupRequest
 import com.guturner.longbox.contract.collecting.dtos.ComicBookAliasDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
 import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper.asComicBook
 import com.guturner.longbox.contract.collecting.mappers.ComicBookMapper.asComicBookDto
 import com.guturner.longbox.contract.tagging.mappers.UserStoryArcMapper
+import com.guturner.longbox.domain.collecting.constants.CatalogLookupAction
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
@@ -25,6 +27,7 @@ object ComicBookCollectionEntryMapper {
         userStoryArcs = entry.userStoryArcs.map(UserStoryArcMapper::asUserStoryArcRefDto),
         linkedByHand = entry.isLinkedByHand,
         alias = entry.alias.takeUnless { it.isEmpty }?.let(::asComicBookAliasDto),
+        lookupPaused = entry.isLookupPaused,
     )
 
     fun asComicBookCollectionEntry(dto: ComicBookCollectionEntryDto): ComicBookCollectionEntry? {
@@ -50,8 +53,14 @@ object ComicBookCollectionEntryMapper {
             userStoryArcs = dto.userStoryArcs.map(UserStoryArcMapper::asUserStoryArcRef),
             isLinkedByHand = dto.linkedByHand,
             alias = dto.alias?.let(::asComicBookAlias) ?: ComicBookAlias.NONE,
+            isLookupPaused = dto.lookupPaused,
         )
     }
+
+    /** Null for an action this version doesn't know. */
+    fun asCatalogLookupAction(request: CatalogLookupRequest): CatalogLookupAction? = CatalogLookupAction.entries.firstOrNull { it.name == request.action }
+
+    fun asCatalogLookupRequest(action: CatalogLookupAction) = CatalogLookupRequest(action.name)
 
     fun asComicBookAliasDto(alias: ComicBookAlias) = ComicBookAliasDto(alias.title, alias.issueNumber)
 

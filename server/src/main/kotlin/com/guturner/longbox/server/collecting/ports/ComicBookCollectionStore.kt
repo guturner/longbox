@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.collecting.ports
 
+import com.guturner.longbox.domain.collecting.constants.CatalogLookupAction
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
@@ -94,6 +95,16 @@ interface ComicBookCollectionStore {
         entryId: UUID,
         everyCopy: Boolean = true,
     ): List<UUID>?
+
+    /**
+     * Pauses, resumes or stops the catalog lookup of [entryId], if it's the user's and still waiting (FEAT-52). Returns
+     * whether it was.
+     */
+    suspend fun controlLookup(
+        userId: UUID,
+        entryId: UUID,
+        action: CatalogLookupAction,
+    ): Boolean
 
     /** The user's copies of the catalog issue [issueId] (FEAT-48); empty when they have none. */
     suspend fun copiesOf(

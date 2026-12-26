@@ -61,6 +61,7 @@ camera ─► ZXing (UPC-A + EAN-5) ─► QueueComicBookScanUseCase (validates 
       ─► syncNow(): probe /healthz (server + DB) ─► replay outbox in order, idempotently
       ─► server: insert PENDING entry ─► ScanWorker drains at Metron's pace (≤18 req/min)
             └─ ResolveBarcodeUseCase: exact UPC+supplement, else retry as Cover A
+            └─ skips lookups paused or stopped from the Tasks screen
       ─► client refreshes ─► cache replaced with the server's copy
 ```
 
@@ -80,6 +81,25 @@ The NAS is only reachable at home (or over a VPN). Each client follows Android's
 ### "Already In Collection?" in a shop
 
 `CheckComicBookOwnershipUseCase` runs only against the cached library plus the outbox. Because the barcode encodes series (UPC) and issue/cover/printing (supplement), it can tell three cases apart: *you own this exact copy*, *you own this issue but a different cover/printing*, and *not owned*. Tapping **I bought it** queues an add that syncs when you get home.
+
+## Background tasks
+
+Anything the apps do asynchronously that changes the account's data, or keeps the device in step with it, is an `AsyncTask` (`domain/tasking`, FEAT-52): it has a `summary`, and can `pause`, `resume` and `stop`. The Tasks screen (Menu → Tasks, or any "Syncing…" message) lists them all, and the ones that finished since the app opened.
+
+A repository that works in the background implements `AsyncTaskRepository.observeTasks()` for its own work, and `AppGraph` lists it in `CombinedAsyncTaskRepository`. Do both for anything new, and it's on the screen.
+
+| Task | Run by | Paused | Stopped |
+|---|---|---|---|
+| Add scan, remove comic | `OfflineFirstComicBookCollectionRepository`, one per outbox change | skipped, while the rest of the outbox goes on | dropped from the outbox: the scan isn't added, the comic comes back. Too late once it's sent |
+| Sync library | the same, one for the whole sync | nothing is sent or fetched | this sync ends; the next starts when something asks for one |
+| Look up comic | the server's `ScanComicBookConsumer` | `collection_entry.lookup_state`, so for every device | the scan stays, as not in the catalog, and isn't rechecked until it's scanned again |
+| Sync pull list | `OfflineFirstPullListRepository`, all changes together since their order matters | changes wait, new ones too | unsent changes are lost |
+| Save shelf layout | `OfflineFirstContainerRepository` | shown here, not saved | the shelves go back to the server's |
+| Move comics | `InMemoryAsyncTaskRunnerRepository`, for work made of steps | after the steps under way | comics not moved yet stay put |
+
+- Pausing never interrupts a request already sent; it takes effect before the next one.
+- What waits on the device keeps its pause there, next to it, so it's still paused after a restart. A lookup's pause is the server's: `PUT /api/v1/collection/{entryId}/lookup`.
+- Not tasks: a screen fetching what it shows, a change saved in one request while you wait, and the server's own upkeep (refreshing details, clearing old usage), which belongs to no account.
 
 ## Container grid layout
 

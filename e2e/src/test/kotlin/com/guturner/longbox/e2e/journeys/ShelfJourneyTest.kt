@@ -131,6 +131,7 @@ class ShelfJourneyTest {
                 "New Releases" to "New Releases",
                 "Pull List" to "Pull List",
                 "Story Arcs" to "Story arcs",
+                "Tasks" to "Finished",
                 "API Monitor" to "API Monitor",
             )) {
                 // When

@@ -84,6 +84,7 @@ import com.guturner.longbox.ui.sorting.ContainersScreen
 import com.guturner.longbox.ui.sorting.ShelfZoom
 import com.guturner.longbox.ui.sorting.StoryArcScreen
 import com.guturner.longbox.ui.tagging.StoryArcsScreen
+import com.guturner.longbox.ui.tasking.TasksScreen
 import kotlinx.serialization.Serializable
 
 @Serializable internal data object LibraryRoute
@@ -120,6 +121,9 @@ import kotlinx.serialization.Serializable
 
 /** The server's outside API usage against its limits (FEAT-40). */
 @Serializable internal data object ApiMonitorRoute
+
+/** What's working in the background, to pause or stop (FEAT-52). */
+@Serializable internal data object TasksRoute
 
 /** The camera, to search the shelves by barcode (FEAT-35). */
 @Serializable internal data object SearchScanRoute
@@ -238,6 +242,8 @@ private fun SignedInApp(
 
                 NavigationMenuItem.STORY_ARCS -> navigator.open(StoryArcsRoute)
 
+                NavigationMenuItem.TASKS -> navigator.open(TasksRoute)
+
                 NavigationMenuItem.API_MONITOR -> navigator.open(ApiMonitorRoute)
 
                 NavigationMenuItem.LOGS -> showLogs = true
@@ -304,6 +310,7 @@ private fun SignedInApp(
                 onBrowseArcs = { nav.navigate(StoryArcsRoute) },
                 onPriceCheck = { entry -> priceCheck = entry to graph.nowMillis() },
                 onLinkByHand = { entry -> linkingByHand = entry to graph.nowMillis() },
+                onOpenTasks = { navigator.open(TasksRoute) },
             )
             priceCheck?.let { (entry, openedAt) ->
                 // Keyed by when it opened, so each Price Check starts fresh rather than showing an old answer.
@@ -394,6 +401,10 @@ private fun SignedInApp(
         composable<ApiMonitorRoute> {
             val vm = viewModel { graph.newApiMonitorViewModel() }
             ApiMonitorScreen(vm, navigation)
+        }
+        composable<TasksRoute> {
+            val vm = viewModel { graph.newTasksViewModel() }
+            TasksScreen(vm, navigation, graph.nowMillis)
         }
         composable<SearchScanRoute> {
             val scanner = platform.scanner ?: return@composable

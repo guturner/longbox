@@ -31,10 +31,13 @@ import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.entities.StoryArcKey
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
+import com.guturner.longbox.domain.sorting.usecases.MoveComicBooksToContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.SaveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
 import com.guturner.longbox.presentation.Fixtures
+import com.guturner.longbox.presentation.MockAsyncTaskRunnerRepository
 import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.MockContainerRepository
 import com.guturner.longbox.presentation.MockSyncRepository
@@ -62,6 +65,7 @@ class ComicBookCollectionViewModelTest {
     private val comicBookCollectionRepository = MockComicBookCollectionRepository()
     private val containerRepository = MockContainerRepository()
     private val syncRepository = MockSyncRepository()
+    private val taskRunner = MockAsyncTaskRunnerRepository()
     private lateinit var viewModel: ComicBookCollectionViewModel
 
     private val dcComicBook = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)
@@ -84,6 +88,7 @@ class ComicBookCollectionViewModelTest {
         syncRepository = syncRepository,
         containerRepository = containerRepository,
         checkContainerRoomUseCase = containerRepository?.let { CheckContainerRoomUseCase(comicBookCollectionRepository, it) },
+        moveComicBooksToContainerUseCase = containerRepository?.let { MoveComicBooksToContainerUseCase(it, taskRunner) },
     )
 
     /** Makes [C1] a short box (150 comics) holding [count] comics. */
@@ -1332,5 +1337,59 @@ class ComicBookCollectionViewModelTest {
         val E3 = ComicBookCollectionEntryId("e3")
         val C1 = ContainerId("c1")
         val C2 = ContainerId("c2")
+    }
+
+    @Test
+    fun testMovingASelectionIsOneTaskAndStoppedPartWayLeavesTheRestAlone() {
+        // Given (FEAT-52)
+        containerRepository.containers.value = listOf(Fixtures.container(C1.value, name = "Long Box 1"))
+        taskRunner.stopAfter = 1
+        viewModel.enterSelectionMode(E1)
+        viewModel.toggleSelection(E2)
+
+        // When
+        viewModel.moveSelectedTo(C1)
+
+        // Then: nothing stays grayed out, and stopping it is no failure
+        assertEquals(listOf(Triple(AsyncTaskKind.MOVE_COMICS, "Long Box 1", 2)), taskRunner.runs.toList())
+        assertEquals(listOf(E1 to C1), containerRepository.moves)
+        assertTrue(viewModel.state.value.pendingMoveEntries.isEmpty())
+        assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun testTheSyncBannerTellsPausedFromSyncing() {
+        // Given (FEAT-52)
+        val home = SyncState(isServerReachable = true, pendingChanges = 3, lastSyncedAtEpochMillis = 0)
+        val banners = listOf(
+            home.copy(pausedChanges = 1) to "Syncing 2 change(s)…",
+            home.copy(pausedChanges = 3) to "3 change(s) paused",
+            home.copy(isPaused = true) to "Syncing is paused · 3 change(s) queued",
+            home.copy(pendingChanges = 0, isPaused = true, isServerReachable = false) to "Syncing is paused",
+        )
+
+        for ((sync, banner) in banners) {
+            // When
+            syncRepository.state.value = sync
+
+            // Then
+            assertEquals(banner, viewModel.state.value.syncBanner)
+        }
+    }
+
+    @Test
+    fun testAPausedLookupIsNeitherProcessingNorPolledFor() {
+        // Given (FEAT-52)
+        comicBookCollectionRepository.entries.value = listOf(
+            Fixtures.comicBookCollectionEntry(E1, state = ComicBookCollectionEntryLifecycleState.PENDING).copy(isLookupPaused = true),
+        )
+        val before = comicBookCollectionRepository.refreshCount
+
+        // When
+        advancePastPollInterval()
+
+        // Then
+        assertEquals(0, viewModel.state.value.pendingCount)
+        assertEquals(before, comicBookCollectionRepository.refreshCount)
     }
 }

@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.collecting.persistence
 
+import com.guturner.longbox.domain.collecting.constants.CatalogLookupAction
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.common.ComicBookId
@@ -674,5 +675,60 @@ class JdbcCollectionStoreTest {
         const val BARCODE = "761941385480"
         const val OTHER_BARCODE = "75960609558200111"
         const val PERIODICAL_BARCODE = "07148602498902"
+    }
+
+    @Test
+    fun testAPausedLookupIsNotClaimedUntilResumed() = runTest {
+        // Given (FEAT-52)
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        val byStranger = store.controlLookup(stranger, entryId, CatalogLookupAction.PAUSE)
+        val paused = store.controlLookup(owner, entryId, CatalogLookupAction.PAUSE)
+
+        // Then
+        assertEquals(false to true, byStranger to paused)
+        assertEquals(true, store.find(owner, entryId)?.isLookupPaused)
+        assertNull(store.claimNextDue(later, maxNotFoundRetries = 3))
+
+        // When
+        store.controlLookup(owner, entryId, CatalogLookupAction.RESUME)
+
+        // Then
+        assertEquals(false, store.find(owner, entryId)?.isLookupPaused)
+        assertEquals(entryId, store.claimNextDue(later, maxNotFoundRetries = 3)?.entryId)
+    }
+
+    @Test
+    fun testAStoppedLookupIsNeverRetriedUntilScannedAgain() = runTest {
+        // Given (FEAT-52)
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // When
+        store.controlLookup(owner, entryId, CatalogLookupAction.STOP)
+
+        // Then
+        assertEquals("LOOKUP_FAILED", db.entryRow(entryId).status)
+        assertNull(store.claimNextDue(later, maxNotFoundRetries = 3))
+
+        // When
+        store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+
+        // Then
+        assertEquals(entryId, store.claimNextDue(later, maxNotFoundRetries = 3)?.entryId)
+    }
+
+    @Test
+    fun testALookupPausedTooLateStillEndsAndIsRecheckedAsUsual() = runTest {
+        // Given: paused while the catalog was being asked (FEAT-52)
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
+        store.controlLookup(owner, entryId, CatalogLookupAction.PAUSE)
+
+        // When
+        store.markNotFound(entryId, retryAt = later)
+
+        // Then
+        assertEquals(false, store.find(owner, entryId)?.isLookupPaused)
+        assertEquals(entryId, store.claimNextDue(later, maxNotFoundRetries = 3)?.entryId)
     }
 }

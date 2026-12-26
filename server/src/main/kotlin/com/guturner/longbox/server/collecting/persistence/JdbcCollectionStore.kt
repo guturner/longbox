@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.collecting.persistence
 
+import com.guturner.longbox.domain.collecting.constants.CatalogLookupAction
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
@@ -31,7 +32,7 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
         val arcs = attachedStoryArcs(userId)
         prepare(
             """
-            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
+            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand, e.lookup_state,
                    e.container_id, c.name as container_name, i.payload::text as payload,
                    a.title_alias, a.issue_number_alias
             from collection_entry e
@@ -82,7 +83,7 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
     ): ComicBookCollectionEntry? = db.transaction {
         prepare(
             """
-            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
+            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand, e.lookup_state,
                    e.container_id, c.name as container_name, i.payload::text as payload,
                    a.title_alias, a.issue_number_alias
             from collection_entry e
@@ -102,7 +103,7 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
     ): List<ComicBookCollectionEntry> = db.transaction {
         prepare(
             """
-            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand,
+            select e.id, e.scanned_code, e.status, e.owned_cover_name, e.added_at, e.copy_count, e.linked_by_hand, e.lookup_state,
                    e.container_id, c.name as container_name, i.payload::text as payload,
                    a.title_alias, a.issue_number_alias
             from collection_entry e
@@ -177,7 +178,7 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
             if (existingStatus == "LOOKUP_FAILED") {
                 // Reset so the ScanWorker picks it up again on the next poll.
                 prepare(
-                    "update collection_entry set status = 'PENDING', attempts = 0, next_attempt_at = now() where id = ?",
+                    "update collection_entry set status = 'PENDING', attempts = 0, next_attempt_at = now(), lookup_state = 'QUEUED' where id = ?",
                     existingId,
                 ).update()
                 // Clear any negative cache for every variant of this series UPC so Metron is
@@ -235,6 +236,7 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
             """
             select id, user_id, scanned_code, attempts, status from collection_entry
             where next_attempt_at <= ?
+              and lookup_state = 'QUEUED'
               and (status = 'PENDING' or (status = 'LOOKUP_FAILED' and attempts < ?))
             order by next_attempt_at
             limit 1
@@ -345,7 +347,7 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
             """
             update collection_entry
             set status = 'PENDING', issue_id = null, owned_cover_name = null, linked_by_hand = false,
-                attempts = 0, next_attempt_at = now()
+                attempts = 0, next_attempt_at = now(), lookup_state = 'QUEUED'
             where user_id = ? and scanned_code = ? and linked_by_hand and (? or id = ?)
             returning id
             """.trimIndent(),
@@ -354,6 +356,21 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
             everyCopy,
             entryId,
         ).queryList { it.getObject("id", UUID::class.java) }
+    }
+
+    override suspend fun controlLookup(
+        userId: UUID,
+        entryId: UUID,
+        action: CatalogLookupAction,
+    ): Boolean = db.transaction {
+        // Only a scan still waiting: one just matched, or given up on, is left as it is. When it's next due doesn't
+        // change either, so pausing and resuming can't skip the wait the catalog asked for.
+        val change = when (action) {
+            CatalogLookupAction.PAUSE -> "lookup_state = 'PAUSED'"
+            CatalogLookupAction.RESUME -> "lookup_state = 'QUEUED'"
+            CatalogLookupAction.STOP -> "lookup_state = 'STOPPED', status = 'LOOKUP_FAILED'"
+        }
+        prepare("update collection_entry set $change where user_id = ? and id = ? and status = 'PENDING'", userId, entryId).update() == 1
     }
 
     private fun Connection.scannedCode(
@@ -367,7 +384,13 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
         retryAt: Instant,
     ) = db.transaction {
         prepare(
-            "update collection_entry set status = 'LOOKUP_FAILED', attempts = attempts + 1, next_attempt_at = ? where id = ?",
+            """
+            update collection_entry
+            set status = 'LOOKUP_FAILED', attempts = attempts + 1, next_attempt_at = ?,
+                -- Paused while it was being looked up: that lookup is over, and the daily rechecks go on.
+                lookup_state = case lookup_state when 'STOPPED' then 'STOPPED' else 'QUEUED' end
+            where id = ?
+            """.trimIndent(),
             retryAt,
             entryId,
         ).update()

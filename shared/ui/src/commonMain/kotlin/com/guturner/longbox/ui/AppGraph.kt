@@ -20,6 +20,9 @@ import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepositor
 import com.guturner.longbox.data.settings.repositories.KeyValueStoreDisplaySettingsRepository
 import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
 import com.guturner.longbox.data.tagging.repositories.OfflineFirstUserStoryArcRepository
+import com.guturner.longbox.data.tasking.repositories.CombinedAsyncTaskRepository
+import com.guturner.longbox.data.tasking.repositories.InMemoryAsyncTaskHistoryRepository
+import com.guturner.longbox.data.tasking.repositories.InMemoryAsyncTaskRunnerRepository
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
@@ -70,6 +73,7 @@ import com.guturner.longbox.domain.sorting.usecases.DeleteContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.LabelContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.MoveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.MoveComicBookToContainerUseCase
+import com.guturner.longbox.domain.sorting.usecases.MoveComicBooksToContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.RemoveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.RenameContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.SaveComicBookDividerUseCase
@@ -81,6 +85,8 @@ import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import com.guturner.longbox.domain.tagging.usecases.DeleteUserStoryArcUseCase
 import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
 import com.guturner.longbox.domain.tagging.usecases.SortUserStoryArcsUseCase
+import com.guturner.longbox.domain.tasking.repositories.AsyncTaskHistoryRepository
+import com.guturner.longbox.domain.tasking.repositories.AsyncTaskRepository
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.collecting.views.LinkComicBookViewModel
@@ -99,6 +105,7 @@ import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
 import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
 import com.guturner.longbox.presentation.tagging.views.StoryArcBuilderViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
+import com.guturner.longbox.presentation.tasking.views.TasksViewModel
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -134,10 +141,15 @@ class AppGraph(
     /** Cover size, light or dark, and shelf zoom: this device's own, by design (see DisplaySettings). */
     private val displaySettingsRepository = KeyValueStoreDisplaySettingsRepository(localStore, appScope)
 
-    private val offlineFirst = OfflineFirstComicBookCollectionRepository(api, localStore, appScope, nowMillis)
+    /** What the Tasks screen shows (FEAT-52): each repository that works in the background reports its own tasks. */
+    private val taskHistory: AsyncTaskHistoryRepository = InMemoryAsyncTaskHistoryRepository(nowMillis)
+    private val taskRunner = InMemoryAsyncTaskRunnerRepository(taskHistory, nowMillis)
+
+    private val offlineFirst = OfflineFirstComicBookCollectionRepository(api, localStore, appScope, taskHistory, nowMillis)
     private val collectionRepository: ComicBookCollectionRepository = offlineFirst
     val syncRepository: SyncRepository = offlineFirst
-    private val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis)
+    private val offlineFirstContainers = OfflineFirstContainerRepository(api, localStore, appScope, taskHistory, nowMillis)
+    private val containerRepository: ContainerRepository = offlineFirstContainers
     private val comicBookCatalogRepository = LongboxApiComicBookCatalogRepository(api, offlineFirst)
     private val catalogSearchRepository: ComicBookCatalogSearchRepository = LongboxApiComicBookCatalogSearchRepository(api)
 
@@ -168,7 +180,9 @@ class AppGraph(
     private val lookupStoryArcInCatalog = LookupStoryArcInCatalogUseCase(comicBookCatalogRepository)
     private val lookupWeeklyPullList = LookupWeeklyPullListUseCase(comicBookCatalogRepository, clock)
     private val streamWeeklyReleases = StreamWeeklyReleasesUseCase(comicBookCatalogRepository)
-    private val pullList: PullListRepository = OfflineFirstPullListRepository(api, localStore, appScope)
+    private val offlineFirstPullList = OfflineFirstPullListRepository(api, localStore, appScope, taskHistory)
+    private val pullList: PullListRepository = offlineFirstPullList
+    private val tasks: AsyncTaskRepository = CombinedAsyncTaskRepository(listOf(taskRunner, offlineFirst, offlineFirstPullList, offlineFirstContainers))
 
     /** Where "Find on eBay" and the sold-listings link go (FEAT-42). Plain links: no eBay keys needed. */
     private val marketplaceLinks: ComicBookMarketplaceLinkRepository = EbayMarketplaceLinks()
@@ -202,6 +216,8 @@ class AppGraph(
 
     internal fun newApiMonitorViewModel() = ApiMonitorViewModel(apiUsageRepository)
 
+    internal fun newTasksViewModel() = TasksViewModel(tasks, taskHistory, syncRepository)
+
     internal fun newDisplaySettingsViewModel() = DisplaySettingsViewModel(
         displaySettingsRepository,
         ChangeDisplaySettingsUseCase(displaySettingsRepository),
@@ -223,7 +239,7 @@ class AppGraph(
         checkContainerRoom,
         arcAliases,
         saveComicBookDivider,
-        moveComicBookToContainerUseCase = moveComicBookToContainer,
+        moveComicBooksToContainerUseCase = MoveComicBooksToContainerUseCase(containerRepository, taskRunner),
         createContainerUseCase = createContainer,
         takeComicBookOutOfContainerUseCase = TakeComicBookOutOfContainerUseCase(containerRepository),
         sortLibraryUseCase = SortLibraryUseCase(containerRepository),

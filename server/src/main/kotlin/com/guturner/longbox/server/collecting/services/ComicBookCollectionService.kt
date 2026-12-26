@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.collecting.services
 
+import com.guturner.longbox.domain.collecting.constants.CatalogLookupAction
 import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
@@ -165,6 +166,19 @@ class ComicBookCollectionService(
         val requeued = store.unlinkByHand(userId, id, everyCopy) ?: return Result.Failure(ApplicationError.NotFound)
         requeued.forEach { containerContents?.entryChanged(it) }
         if (requeued.isNotEmpty()) worker.wakeUp()
+        return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
+    }
+
+    /**
+     * Pauses, resumes or stops the catalog lookup of the scan [id] (FEAT-52), and answers the entry as it now stands:
+     * one the catalog matched meanwhile stays matched.
+     */
+    suspend fun controlLookup(
+        userId: UUID,
+        id: UUID,
+        action: CatalogLookupAction,
+    ): Result<ComicBookCollectionEntry> {
+        if (store.controlLookup(userId, id, action) && action == CatalogLookupAction.RESUME) worker.wakeUp()
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.NotFound)
     }
 

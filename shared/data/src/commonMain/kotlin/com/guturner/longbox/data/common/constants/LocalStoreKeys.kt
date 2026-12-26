@@ -17,6 +17,10 @@ object LocalStoreKeys {
     const val LEGACY_SLOT_MAP = "slot-map-v1"
     const val PENDING_SHELF_LAYOUT = "shelf-layout-pending-v3"
 
+    /** Present while saving the shelf layout, or sending the pull list's changes, is paused (FEAT-52). */
+    const val SHELF_LAYOUT_PAUSED = "shelf-layout-paused-v1"
+    const val PULL_LIST_PAUSED = "pull-list-paused-v1"
+
     /** Saved when shelves held 6 containers; widened to 12 per shelf once, then deleted (FEAT-50). */
     const val SIX_SLOT_CONTAINERS = "containers-cache-v2"
     const val SIX_SLOT_PENDING_SHELF_LAYOUT = "shelf-layout-pending-v2"

@@ -38,13 +38,19 @@ data class ComicBookCollectionState(
     /** Banner shown below the filter row; null when everything is synced and reachable. */
     val syncBanner: String?
         get() = when {
+            sync.isPaused && sync.pendingChanges > 0 -> "Syncing is paused · ${sync.pendingChanges} change(s) queued"
+
+            sync.isPaused -> "Syncing is paused"
+
             !sync.isServerReachable && sync.pendingChanges > 0 ->
                 "Can't reach server · ${sync.pendingChanges} change(s) queued · open Tailscale to sync"
 
             !sync.isServerReachable ->
                 "Can't reach server · showing cached library · open Tailscale to connect"
 
-            sync.pendingChanges > 0 -> "Syncing ${sync.pendingChanges} change(s)…"
+            sync.pendingChanges > sync.pausedChanges -> "Syncing ${sync.pendingChanges - sync.pausedChanges} change(s)…"
+
+            sync.pausedChanges > 0 -> "${sync.pausedChanges} change(s) paused"
 
             else -> null
         }

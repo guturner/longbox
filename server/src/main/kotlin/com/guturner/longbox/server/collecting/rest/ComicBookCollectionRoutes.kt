@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.collecting.rest
 
+import com.guturner.longbox.contract.collecting.dtos.CatalogLookupRequest
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
 import com.guturner.longbox.contract.collecting.dtos.ComicBookAliasDto
 import com.guturner.longbox.contract.collecting.dtos.LinkEntryRequest
@@ -89,6 +90,16 @@ fun Route.comicBookCollectionRoutes(
                 delete("{entryId}/link") {
                     val entryId = call.uuidParameter("entryId") ?: return@delete call.respondError(ApplicationError.NotFound)
                     call.respondOutcome(collection.unlinkByHand(call.userId(), entryId)) {
+                        ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(it)
+                    }
+                }
+
+                // The Tasks screen pausing, resuming or stopping a scan's catalog lookup (FEAT-52).
+                put("{entryId}/lookup") {
+                    val entryId = call.uuidParameter("entryId") ?: return@put call.respondError(ApplicationError.NotFound)
+                    val action = ComicBookCollectionEntryMapper.asCatalogLookupAction(call.receive<CatalogLookupRequest>())
+                        ?: return@put call.respondError(ApplicationError.InvalidInput("Unknown lookup action."))
+                    call.respondOutcome(collection.controlLookup(call.userId(), entryId, action)) {
                         ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(it)
                     }
                 }

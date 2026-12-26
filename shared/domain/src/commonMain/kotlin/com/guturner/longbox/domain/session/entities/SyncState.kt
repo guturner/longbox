@@ -10,4 +10,8 @@ data class SyncState(
     val pendingChanges: Int,
     val lastSyncedAtEpochMillis: Long?,
     val isSyncing: Boolean = false,
+    /** Of [pendingChanges], those held until they're resumed (FEAT-52). */
+    val pausedChanges: Int = 0,
+    /** Nothing is sent or fetched until syncing is resumed (FEAT-52). */
+    val isPaused: Boolean = false,
 )

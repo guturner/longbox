@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.collecting.rest
 
+import com.guturner.longbox.contract.collecting.dtos.CatalogLookupRequest
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
 import com.guturner.longbox.contract.collecting.dtos.ComicBookAliasDto
 import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
@@ -588,5 +589,29 @@ class ComicBookCollectionRoutesTest {
         // Then: best effort, the scan lands unsorted rather than being lost
         assertEquals(HttpStatusCode.Accepted, response.status)
         assertNull(response.body<ComicBookCollectionEntryDto>().containerId)
+    }
+
+    @Test
+    fun testALookupIsPausedResumedAndStoppedByItsOwnerOnly() = testApplication {
+        // Given (FEAT-52)
+        api()
+        val owner = signedIn()
+        val friend = signedIn(FRIEND_GOOGLE_TOKEN)
+        val id = owner.scan().body<ComicBookCollectionEntryDto>().id
+        suspend fun HttpClient.control(
+            action: String,
+            entryId: String = id,
+        ) = put("$API_V1/collection/$entryId/lookup") { jsonBody(CatalogLookupRequest(action)) }
+
+        // When / Then
+        assertEquals(HttpStatusCode.NotFound, friend.control("PAUSE").status)
+        assertTrue(owner.control("PAUSE").body<ComicBookCollectionEntryDto>().lookupPaused)
+        assertFalse(owner.control("RESUME").body<ComicBookCollectionEntryDto>().lookupPaused)
+        assertEquals("LOOKUP_FAILED", owner.control("STOP").body<ComicBookCollectionEntryDto>().state)
+
+        // Then: once it's over there's nothing to pause, and nonsense is refused
+        assertFalse(owner.control("PAUSE").body<ComicBookCollectionEntryDto>().lookupPaused)
+        assertEquals(HttpStatusCode.BadRequest, owner.control("EXPLODE").status)
+        assertEquals(HttpStatusCode.NotFound, owner.control("PAUSE", entryId = "not-an-id").status)
     }
 }

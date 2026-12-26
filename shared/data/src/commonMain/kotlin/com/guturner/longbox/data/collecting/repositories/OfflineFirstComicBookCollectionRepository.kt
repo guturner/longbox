@@ -1,6 +1,7 @@
 package com.guturner.longbox.data.collecting.repositories
 
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
+import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
 import com.guturner.longbox.contract.collecting.mappers.ComicBookCollectionEntryMapper
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
@@ -13,10 +14,13 @@ import com.guturner.longbox.data.common.constants.LocalStoreKeys
 import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.data.session.entities.PendingChange
 import com.guturner.longbox.data.session.entities.PendingChangeOutbox
+import com.guturner.longbox.data.tasking.entities.ActionAsyncTask
+import com.guturner.longbox.domain.collecting.constants.CatalogLookupAction
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.common.ApplicationError
+import com.guturner.longbox.domain.common.AsyncTaskId
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
@@ -26,25 +30,44 @@ import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.repositories.ComicBookScanRepository
 import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.session.repositories.SyncRepository
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskOutcome
+import com.guturner.longbox.domain.tasking.constants.AsyncTaskStatus
+import com.guturner.longbox.domain.tasking.entities.AsyncTask
+import com.guturner.longbox.domain.tasking.entities.AsyncTaskProgress
+import com.guturner.longbox.domain.tasking.entities.AsyncTaskSummary
+import com.guturner.longbox.domain.tasking.repositories.AsyncTaskHistoryRepository
+import com.guturner.longbox.domain.tasking.repositories.AsyncTaskRepository
+import io.ktor.client.call.body
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.http.takeFrom
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -55,16 +78,28 @@ import kotlin.uuid.Uuid
  *  - Writes go to a durable outbox first and are replayed, in order, whenever the home server
  *    (and its database) is reachable. Each queued scan carries a client id, so replays are idempotent.
  *  - After the outbox drains, the cache is replaced by the server's copy ("cache bust").
+ *
+ * Its tasks (FEAT-52) are the sync itself, each change in the outbox, and each scan the server is still looking up.
  */
 @OptIn(ExperimentalUuidApi::class)
 class OfflineFirstComicBookCollectionRepository(
     private val apiClient: LongboxApiClient,
     private val store: KeyValueStore,
     private val scope: CoroutineScope,
+    private val taskHistory: AsyncTaskHistoryRepository? = null,
     private val nowMillis: () -> Long,
 ) : ComicBookCollectionRepository,
     ComicBookScanRepository,
-    SyncRepository {
+    SyncRepository,
+    AsyncTaskRepository {
+
+    /** How far a sync is through the outbox (FEAT-52). */
+    private data class OutboxRun(
+        val sendingId: String? = null,
+        /** Changes the server has, or may have, but hasn't confirmed: too late to stop. */
+        val sentIds: Set<String> = emptySet(),
+        val progress: AsyncTaskProgress? = null,
+    )
 
     private val json = apiClient.json
     private val comicBookCollectionCache = MutableStateFlow<CachedComicBookCollection?>(null)
@@ -79,6 +114,16 @@ class OfflineFirstComicBookCollectionRepository(
     private val serverSyncMutex = Mutex()
     private val pendingChangeOutboxMutex = Mutex()
     private val loaded = CompletableDeferred<Unit>()
+    private val outboxRun = MutableStateFlow(OutboxRun())
+
+    /** The sync under way, to stop it. */
+    private var currentSync: Job? = null
+
+    /** Counts stops, so a sync asked for before one doesn't start after it. */
+    private val syncStops = MutableStateFlow(0)
+
+    /** The user stopped a sync: none starts by itself until something asks for one. */
+    private var isAutoSyncHeld = false
 
     override val state: StateFlow<SyncState> = serverSyncState.asStateFlow()
 
@@ -97,10 +142,7 @@ class OfflineFirstComicBookCollectionRepository(
             } ?: PendingChangeOutbox()
 
             serverSyncState.update {
-                it.copy(
-                    pendingChanges = pendingChangeOutbox.value.changes.size,
-                    lastSyncedAtEpochMillis = comicBookCollectionCache.value?.syncedAtEpochMillis,
-                )
+                it.withOutbox(pendingChangeOutbox.value).copy(lastSyncedAtEpochMillis = comicBookCollectionCache.value?.syncedAtEpochMillis)
             }
 
             loaded.complete(Unit)
@@ -111,17 +153,18 @@ class OfflineFirstComicBookCollectionRepository(
             // When there are server-side PENDING entries (awaiting Metron resolution), poll at a
             // shorter interval so the UI updates within seconds of ScanWorker resolving a scan.
             while (true) {
-                val hasPending = comicBookCollectionCache.value?.entries?.any { it.state == "PENDING" } == true
+                val hasPending = comicBookCollectionCache.value?.entries?.any { it.state == PENDING && !it.lookupPaused } == true
 
                 delay(
                     when {
                         !serverSyncState.value.isServerReachable -> OFFLINE_PROBE_INTERVAL_MS
-                        hasPending || pendingChangeOutbox.value.changes.isNotEmpty() -> PENDING_POLL_INTERVAL_MS
+                        hasPending || pendingChangeOutbox.value.sendable.isNotEmpty() -> PENDING_POLL_INTERVAL_MS
                         else -> ONLINE_INTERVAL_MS
                     },
                 )
 
-                if (!serverSyncState.value.isServerReachable || pendingChangeOutbox.value.changes.isNotEmpty() || hasPending) {
+                val hasWork = !serverSyncState.value.isServerReachable || pendingChangeOutbox.value.sendable.isNotEmpty() || hasPending
+                if (hasWork && !isAutoSyncHeld) {
                     syncNow()
                 }
             }
@@ -172,7 +215,7 @@ class OfflineFirstComicBookCollectionRepository(
         if (id.value.startsWith(LOCAL_PREFIX)) {
             // Never reached the server: just drop it from the outbox.
             val changeId = id.value.removePrefix(LOCAL_PREFIX)
-            updateOutbox { changes -> changes.filterNot { it.id == changeId } }
+            dropFromOutbox(changeId)
         } else {
             enqueue(PendingChange.RemoveComicBookCollectionEntry(Uuid.random().toString(), nowMillis(), id.value))
             scope.launch { syncNow() }
@@ -181,9 +224,31 @@ class OfflineFirstComicBookCollectionRepository(
         return Result.Success(Unit)
     }
 
-    override suspend fun syncNow(): Result<Unit> = serverSyncMutex.withLock {
-        loaded.await()
+    /** While syncing is paused this does nothing, and says so through [state] rather than failing (FEAT-52). */
+    override suspend fun syncNow(): Result<Unit> {
+        val stopsBefore = syncStops.value
+        return serverSyncMutex.withLock {
+            loaded.await()
+            if (pendingChangeOutbox.value.isSyncPaused || syncStops.value != stopsBefore) return@withLock Result.Success(Unit)
+            isAutoSyncHeld = false
+            coroutineScope {
+                val run = async { sync() }
+                currentSync = run
+                try {
+                    run.await()
+                } catch (e: CancellationException) {
+                    // Stopped by the user, unless whoever asked for it has gone too.
+                    currentCoroutineContext().ensureActive()
+                    isAutoSyncHeld = true
+                    Result.Success(Unit)
+                } finally {
+                    currentSync = null
+                }
+            }
+        }
+    }
 
+    private suspend fun sync(): Result<Unit> {
         serverSyncState.update {
             it.copy(
                 isSyncing = true,
@@ -211,9 +276,16 @@ class OfflineFirstComicBookCollectionRepository(
 
             val done = mutableSetOf<String>()
 
+            /** Of [done], those the server will never take. */
+            val refused = mutableSetOf<String>()
+
             var stoppedWith: Result.Failure? = null
-            for (change in pendingChangeOutbox.value.changes) {
-                if (pendingChangeOutbox.value.changes.none { it.id == change.id }) continue // canceled meanwhile
+            val toSend = pendingChangeOutbox.value.sendable
+            for ((index, change) in toSend.withIndex()) {
+                if (pendingChangeOutbox.value.isSyncPaused) break
+                if (pendingChangeOutbox.value.sendable.none { it.id == change.id }) continue // stopped or paused meanwhile
+
+                outboxRun.update { it.copy(change.id, it.sentIds + change.id, AsyncTaskProgress(index, toSend.size)) }
 
                 when (val result = replay(change)) {
                     is Result.Success<*> -> done += change.id
@@ -223,6 +295,7 @@ class OfflineFirstComicBookCollectionRepository(
                         is ApplicationError.InvalidBarcode, is ApplicationError.InvalidInput, ApplicationError.NotFound -> {
                             AppLogger.warn("Sync", "Outbox change ${change.id} dropped permanently: ${result.error}")
                             done += change.id
+                            refused += change.id
                         }
 
                         // Transient (connection dropped, signed out, throttled): stop, keep order, retry later.
@@ -235,12 +308,18 @@ class OfflineFirstComicBookCollectionRepository(
                 }
             }
 
+            outboxRun.update { it.copy(sendingId = null) }
+
+            // Paused part way (FEAT-52): what was sent is sent again, harmlessly, once it's resumed.
+            val isPaused = pendingChangeOutbox.value.isSyncPaused
+
             // Fetch before dropping replayed changes, so queued items don't blink out of the comic book collection
             // between "sent" and "server copy cached". Replays are idempotent if this fetch fails.
-            val fresh = if (stoppedWith == null) apiClient.get<CollectionResponse> { url.takeFrom("$API_V1/collection") } else null
+            val fresh = if (stoppedWith == null && !isPaused) apiClient.get<CollectionResponse> { url.takeFrom("$API_V1/collection") } else null
             if (fresh is Result.Success) {
                 AppLogger.info("Sync", "Collection refreshed: ${fresh.value.entries.size} entries")
                 val previous = comicBookCollectionCache.value
+                recordFinishedLookups(previous?.entries.orEmpty(), fresh.value.entries)
                 persistCache(
                     CachedComicBookCollection(
                         entries = fresh.value.entries,
@@ -268,28 +347,230 @@ class OfflineFirstComicBookCollectionRepository(
                         true
                     }
                 }
+                recordSentChanges(confirmed, refused)
                 updateOutbox { changes -> changes.filterNot { it.id in confirmed } }
+                // One the server has but hasn't filed yet can be stopped again: it's only waiting here.
+                outboxRun.update { it.copy(sentIds = emptySet()) }
             } else {
                 // No fresh copy: drop only completed removals (and hide them in the cache);
                 // completed adds stay queued and are safely re-sent next time.
                 val removals = pendingChangeOutbox.value.changes.filterIsInstance<PendingChange.RemoveComicBookCollectionEntry>().filter { it.id in done }
                 if (removals.isNotEmpty()) {
                     val gone = removals.map { it.entryId }.toSet()
+                    recordSentChanges(removals.map { it.id }.toSet(), refused)
                     comicBookCollectionCache.value?.let { persistCache(it.copy(entries = it.entries.filterNot { e -> e.id in gone })) }
                     updateOutbox { changes -> changes.filterNot { c -> removals.any { it.id == c.id } } }
                 }
             }
 
-            stoppedWith?.let { return it }
-            if (fresh is Result.Failure) {
-                return fresh
-            } else {
-                Result.Success(Unit)
-            }
+            if (isPaused) return Result.Success(Unit)
+            val failure = stoppedWith ?: fresh as? Result.Failure
+            taskHistory?.recordFinishedTask(syncSummary(), if (failure == null) AsyncTaskOutcome.DONE else AsyncTaskOutcome.FAILED)
+            return failure ?: Result.Success(Unit)
         } finally {
+            outboxRun.update { it.copy(sendingId = null, progress = null) }
             serverSyncState.update { it.copy(isSyncing = false) }
         }
     }
+
+    // ---- tasks (FEAT-52) ----
+
+    override fun observeTasks(): Flow<List<AsyncTask>> = flow {
+        loaded.await()
+        emitAll(
+            combine(
+                comicBookCollectionCache,
+                pendingChangeOutbox,
+                outboxRun,
+                serverSyncState.map { it.isSyncing }.distinctUntilChanged(),
+            ) { cached, outbox, run, isSyncing -> tasksOf(cached, outbox, run, isSyncing) },
+        )
+    }
+
+    private fun tasksOf(
+        cached: CachedComicBookCollection?,
+        outbox: PendingChangeOutbox,
+        run: OutboxRun,
+        isSyncing: Boolean,
+    ): List<AsyncTask> {
+        val removedIds = outbox.changes.filterIsInstance<PendingChange.RemoveComicBookCollectionEntry>().map { it.entryId }.toSet()
+        val sync = if (isSyncing || outbox.isSyncPaused || outbox.sendable.isNotEmpty()) listOf(syncTask(outbox, run, isSyncing)) else emptyList()
+        val changes = outbox.changes.mapNotNull { change -> summaryOf(change, cached)?.let { changeTask(change, it, outbox, run) } }
+        val lookups = cached?.entries.orEmpty().filter { it.isBeingLookedUp && it.id !in removedIds }.map(::lookupTask)
+        return sync + changes + lookups
+    }
+
+    private fun syncSummary() = AsyncTaskSummary(SYNC_TASK_ID, AsyncTaskKind.SYNC_LIBRARY)
+
+    private fun syncTask(
+        outbox: PendingChangeOutbox,
+        run: OutboxRun,
+        isSyncing: Boolean,
+    ) = ActionAsyncTask(
+        syncSummary().copy(
+            status = statusOf(outbox.isSyncPaused, isSyncing),
+            progress = run.progress,
+            // Waiting, there's no sync to stop; what it would send can be stopped on its own lines.
+            canStop = isSyncing && !outbox.isSyncPaused,
+        ),
+        onPause = { setSyncPaused(true) },
+        onResume = {
+            setSyncPaused(false)
+            scope.launch { syncNow() }
+            Result.Success(Unit)
+        },
+        onStop = {
+            currentSync?.let { sync ->
+                syncStops.update { it + 1 }
+                sync.cancel()
+                taskHistory?.recordFinishedTask(syncSummary(), AsyncTaskOutcome.STOPPED)
+            }
+            Result.Success(Unit)
+        },
+    )
+
+    private suspend fun setSyncPaused(isPaused: Boolean): Result<Unit> {
+        changeOutbox { it.copy(isSyncPaused = isPaused) }
+        return Result.Success(Unit)
+    }
+
+    /** What [change] shows as; null for the container changes an older version queued, which are never sent. */
+    private fun summaryOf(
+        change: PendingChange,
+        cached: CachedComicBookCollection?,
+    ): AsyncTaskSummary? = when (change) {
+        is PendingChange.QueueComicBookScan -> AsyncTaskSummary(
+            AsyncTaskId("change-${change.id}"),
+            AsyncTaskKind.ADD_SCAN,
+            subject = listOfNotNull(change.barcode, change.addOn).joinToString(" "),
+            startedAtEpochMillis = change.createdAtEpochMillis,
+        )
+
+        is PendingChange.RemoveComicBookCollectionEntry -> AsyncTaskSummary(
+            AsyncTaskId("change-${change.id}"),
+            AsyncTaskKind.REMOVE_COMIC,
+            subject = cached?.entries?.firstOrNull { it.id == change.entryId }?.let(::nameOf),
+            startedAtEpochMillis = change.createdAtEpochMillis,
+        )
+
+        is PendingChange.CreateContainer, is PendingChange.MoveToContainer, is PendingChange.RemoveFromContainer -> null
+    }
+
+    private fun changeTask(
+        change: PendingChange,
+        summary: AsyncTaskSummary,
+        outbox: PendingChangeOutbox,
+        run: OutboxRun,
+    ) = ActionAsyncTask(
+        summary.copy(status = statusOf(change.id in outbox.pausedIds, run.sendingId == change.id), canStop = change.id !in run.sentIds),
+        onPause = {
+            changeOutbox { it.copy(pausedIds = it.pausedIds + change.id) }
+            Result.Success(Unit)
+        },
+        onResume = {
+            changeOutbox { it.copy(pausedIds = it.pausedIds - change.id) }
+            scope.launch { syncNow() }
+            Result.Success(Unit)
+        },
+        onStop = {
+            if (change.id in outboxRun.value.sentIds) {
+                Result.Failure(ApplicationError.InvalidInput("Too late to stop: the server already has it."))
+            } else {
+                dropFromOutbox(change.id)
+                Result.Success(Unit)
+            }
+        },
+    )
+
+    private fun lookupSummary(entry: ComicBookCollectionEntryDto) = AsyncTaskSummary(
+        AsyncTaskId("lookup-${entry.id}"),
+        AsyncTaskKind.LOOK_UP_COMIC,
+        subject = nameOf(entry),
+        // Whether it's this scan's turn at the catalog is the server's to know.
+        status = if (entry.lookupPaused) AsyncTaskStatus.PAUSED else AsyncTaskStatus.WAITING,
+        startedAtEpochMillis = entry.addedAtEpochMillis,
+    )
+
+    private fun lookupTask(entry: ComicBookCollectionEntryDto) = ActionAsyncTask(
+        lookupSummary(entry),
+        onPause = { controlLookup(entry, CatalogLookupAction.PAUSE) },
+        onResume = { controlLookup(entry, CatalogLookupAction.RESUME) },
+        onStop = { controlLookup(entry, CatalogLookupAction.STOP) },
+    )
+
+    /** The lookup runs on the server, so this needs it, and holds for every device on the account. */
+    private suspend fun controlLookup(
+        entry: ComicBookCollectionEntryDto,
+        action: CatalogLookupAction,
+    ): Result<Unit> {
+        val response = apiClient.send {
+            method = HttpMethod.Put
+            url.takeFrom("$API_V1/collection/${entry.id}/lookup")
+            contentType(ContentType.Application.Json)
+            setBody(ComicBookCollectionEntryMapper.asCatalogLookupRequest(action))
+        }
+        val answered = when (response) {
+            is Result.Failure -> return response
+
+            is Result.Success -> try {
+                response.value.body<ComicBookCollectionEntryDto>()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                return Result.Failure(ApplicationError.Unexpected("Unexpected server response"))
+            }
+        }
+        if (action == CatalogLookupAction.STOP && answered.comicBook == null) {
+            taskHistory?.recordFinishedTask(lookupSummary(entry), AsyncTaskOutcome.STOPPED)
+        } else {
+            recordFinishedLookups(listOf(entry), listOf(answered))
+        }
+        comicBookCollectionCache.value?.let { cached -> persistCache(cached.copy(entries = cached.entries.map { if (it.id == answered.id) answered else it })) }
+        return Result.Success(Unit)
+    }
+
+    /** Scans being looked up in [before] that aren't in [now]: found, or not in the catalog. */
+    private fun recordFinishedLookups(
+        before: List<ComicBookCollectionEntryDto>,
+        now: List<ComicBookCollectionEntryDto>,
+    ) {
+        val nowById = now.associateBy { it.id }
+        before.filter { it.isBeingLookedUp }.mapNotNull { nowById[it.id] }.filterNot { it.isBeingLookedUp }.forEach { entry ->
+            taskHistory?.recordFinishedTask(lookupSummary(entry), if (entry.comicBook == null) AsyncTaskOutcome.FAILED else AsyncTaskOutcome.DONE)
+        }
+    }
+
+    private fun recordSentChanges(
+        ids: Set<String>,
+        refused: Set<String>,
+    ) = pendingChangeOutbox.value.changes.filter { it.id in ids }.forEach { change ->
+        summaryOf(change, comicBookCollectionCache.value)?.let {
+            taskHistory?.recordFinishedTask(it, if (change.id in refused) AsyncTaskOutcome.FAILED else AsyncTaskOutcome.DONE)
+        }
+    }
+
+    /** Takes a change the server doesn't have out of the outbox: a scan isn't added, and a removed comic comes back. */
+    private suspend fun dropFromOutbox(changeId: String) {
+        pendingChangeOutbox.value.changes.firstOrNull { it.id == changeId }
+            ?.let { summaryOf(it, comicBookCollectionCache.value) }
+            ?.let { taskHistory?.recordFinishedTask(it, AsyncTaskOutcome.STOPPED) }
+        updateOutbox { changes -> changes.filterNot { it.id == changeId } }
+    }
+
+    private fun statusOf(
+        isPaused: Boolean,
+        isRunning: Boolean,
+    ) = when {
+        isPaused -> AsyncTaskStatus.PAUSED
+        isRunning -> AsyncTaskStatus.RUNNING
+        else -> AsyncTaskStatus.WAITING
+    }
+
+    private val ComicBookCollectionEntryDto.isBeingLookedUp: Boolean get() = state == PENDING && comicBook == null
+
+    /** The comic once it's known, else the barcode as scanned. */
+    private fun nameOf(entry: ComicBookCollectionEntryDto): String =
+        entry.comicBook?.let { "${it.series.name} #${it.issueNumber}" } ?: listOf(entry.scannedBarcode.take(UPC_LENGTH), entry.scannedBarcode.drop(UPC_LENGTH))
+            .filter { it.isNotEmpty() }.joinToString(" ")
 
     // ---- read-through helpers used by the catalog for offline detail views ----
 
@@ -379,15 +660,29 @@ class OfflineFirstComicBookCollectionRepository(
 
     private suspend fun enqueue(change: PendingChange) = updateOutbox { it + change }
 
-    private suspend fun updateOutbox(change: (List<PendingChange>) -> List<PendingChange>) = pendingChangeOutboxMutex.withLock {
-        val value = PendingChangeOutbox(change(pendingChangeOutbox.value.changes))
-        // Persist before publishing, so a crash never loses a scan the UI already showed as added.
-        store.write(LocalStoreKeys.OUTBOX, json.encodeToString(PendingChangeOutbox.serializer(), value))
-        pendingChangeOutbox.value = value
-        serverSyncState.update { it.copy(pendingChanges = value.changes.size) }
+    private suspend fun updateOutbox(change: (List<PendingChange>) -> List<PendingChange>) = changeOutbox { outbox ->
+        val changes = change(outbox.changes)
+        outbox.copy(changes = changes, pausedIds = outbox.pausedIds.filterTo(mutableSetOf()) { id -> changes.any { it.id == id } })
     }
 
-    private suspend fun persistCache(value: CachedComicBookCollection) {
+    /** Runs to the end even if the sync doing it is stopped, so what's kept and what's shown never differ. */
+    private suspend fun changeOutbox(change: (PendingChangeOutbox) -> PendingChangeOutbox) = withContext(NonCancellable) {
+        pendingChangeOutboxMutex.withLock {
+            val value = change(pendingChangeOutbox.value)
+            // Persist before publishing, so a crash never loses a scan the UI already showed as added.
+            store.write(LocalStoreKeys.OUTBOX, json.encodeToString(PendingChangeOutbox.serializer(), value))
+            pendingChangeOutbox.value = value
+            serverSyncState.update { it.withOutbox(value) }
+        }
+    }
+
+    private fun SyncState.withOutbox(outbox: PendingChangeOutbox) = copy(
+        pendingChanges = outbox.changes.size,
+        pausedChanges = outbox.changes.count { it.id in outbox.pausedIds },
+        isPaused = outbox.isSyncPaused,
+    )
+
+    private suspend fun persistCache(value: CachedComicBookCollection) = withContext(NonCancellable) {
         store.write(LocalStoreKeys.COMIC_BOOK_COLLECTION, json.encodeToString(CachedComicBookCollection.serializer(), value))
         comicBookCollectionCache.value = value
         serverSyncState.update { it.copy(lastSyncedAtEpochMillis = value.syncedAtEpochMillis) }
@@ -395,6 +690,9 @@ class OfflineFirstComicBookCollectionRepository(
 
     private companion object {
         const val LOCAL_PREFIX = "local-"
+        const val PENDING = "PENDING"
+        const val UPC_LENGTH = 12
+        val SYNC_TASK_ID = AsyncTaskId("sync-library")
         const val OFFLINE_PROBE_INTERVAL_MS = 30_000L
         const val PENDING_POLL_INTERVAL_MS = 10_000L
         const val ONLINE_INTERVAL_MS = 60_000L
