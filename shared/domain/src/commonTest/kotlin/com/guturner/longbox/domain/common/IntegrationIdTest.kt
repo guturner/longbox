@@ -54,4 +54,12 @@ class IntegrationIdTest {
         assertTrue(IssueDetails("Summary.", listOf(arc)).hasSummary)
         assertTrue(IssueDetails("Summary.", listOf(arc)).hasStoryArcs)
     }
+
+    @Test
+    fun testNoNameIsNoIntegration() {
+        // Then
+        assertNull(IntegrationId.parse(null))
+        assertNull(IntegrationId.parse("  "))
+        assertEquals("Marvel", IntegrationId("marvel").displayName)
+    }
 }

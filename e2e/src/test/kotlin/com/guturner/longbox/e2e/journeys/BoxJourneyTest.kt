@@ -6,6 +6,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import com.guturner.longbox.domain.common.Result
@@ -173,6 +174,20 @@ class BoxJourneyTest {
                 }
                     .takeIf { it.isEmpty() }
             }
+        }
+    }
+
+    @Test
+    fun testScanningABoxsLabelOpensThatBox() = Longbox.serve {
+        // Given: the QR code stuck on the box, scanned with the phone's own camera
+        val account = seed()
+        app(scannedLabel = account.boxes.getValue("1.1 - Court of Owls").id) {
+            // When: signed in, which has to come first
+            click("Sign in with Google")
+
+            // Then: straight to what's in it
+            waitForText("1 of 1")
+            onNodeWithText("1.1 - Court of Owls").assertExists()
         }
     }
 }

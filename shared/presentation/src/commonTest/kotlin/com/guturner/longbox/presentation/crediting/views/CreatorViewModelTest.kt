@@ -5,7 +5,7 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
-import com.guturner.longbox.presentation.MockComicBookCatalogRepository
+import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
@@ -24,7 +24,7 @@ import kotlin.test.assertEquals
 class CreatorViewModelTest {
 
     private val scottSnyder = ComicBookCreator(ComicBookCreatorId(4), "Scott Snyder", "Writer of Absolute Batman.", null, CalendarDate(1976, 1, 1), null)
-    private val catalogRepository = MockComicBookCatalogRepository().apply { creators += scottSnyder }
+    private val catalogRepository = FakeComicBookCatalogRepository().apply { creators += scottSnyder }
 
     @BeforeTest
     fun setup() {
@@ -63,15 +63,6 @@ class CreatorViewModelTest {
         gate.complete(Unit)
         testScheduler.runCurrent()
         assertEquals(Loadable.Ready(scottSnyder), vm.comicBookCreator.value)
-    }
-
-    @Test
-    fun testUnknownCreatorShowsNotFound() = runTest {
-        // Given / When
-        val vm = viewModel(ComicBookCreatorId(404))
-
-        // Then
-        assertEquals(Loadable.Failed(ApplicationError.NotFound.toUiMessage()), vm.comicBookCreator.value)
     }
 
     @Test

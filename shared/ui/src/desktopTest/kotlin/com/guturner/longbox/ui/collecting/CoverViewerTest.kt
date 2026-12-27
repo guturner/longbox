@@ -1,6 +1,7 @@
 package com.guturner.longbox.ui.collecting
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -8,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.runComposeUiTest
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.ui.LocalPlatform
@@ -15,6 +18,7 @@ import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.ScannerContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -72,5 +76,20 @@ class CoverViewerTest {
 
         // Then
         assertTrue(closed)
+    }
+
+    @Test
+    fun testAPinchZoomsInAndLooksAround() = runComposeUiTest {
+        // Given
+        showCover()
+
+        // When: two fingers apart
+        onNodeWithTag(COVER_VIEWER_TAG).performTouchInput {
+            pinch(center + Offset(-40f, 0f), center + Offset(-200f, 0f), center + Offset(40f, 0f), center + Offset(200f, 0f))
+        }
+
+        // Then
+        assertTrue(zoom.scale > 1f)
+        assertFalse(closed)
     }
 }

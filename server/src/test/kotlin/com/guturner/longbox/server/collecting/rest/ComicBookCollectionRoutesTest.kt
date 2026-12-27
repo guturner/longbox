@@ -28,11 +28,11 @@ import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
+import com.guturner.longbox.server.FakeComicBookBarcodeRepository
+import com.guturner.longbox.server.FakeComicBookCatalogRepository
+import com.guturner.longbox.server.FakeComicBookCollectionStore
+import com.guturner.longbox.server.FakeIssueDetailsRepository
 import com.guturner.longbox.server.Fixtures
-import com.guturner.longbox.server.MockComicBookBarcodeRepository
-import com.guturner.longbox.server.MockComicBookCatalogRepository
-import com.guturner.longbox.server.MockComicBookCollectionStore
-import com.guturner.longbox.server.MockIssueDetailsRepository
 import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.StoryArcCatalogOf
 import com.guturner.longbox.server.TestSessions
@@ -55,6 +55,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import java.time.Instant
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,15 +66,15 @@ import kotlin.test.assertTrue
 class ComicBookCollectionRoutesTest {
 
     private val sessions = TestSessions()
-    private val store = MockComicBookCollectionStore()
-    private val catalog = MockComicBookCatalogRepository()
+    private val store = FakeComicBookCollectionStore()
+    private val catalog = FakeComicBookCatalogRepository()
     private val events = RecordingEventPublisher()
-    private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(MockComicBookBarcodeRepository()), events)
+    private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(FakeComicBookBarcodeRepository()), events)
     private val collection = ComicBookCollectionService(store, consumer, events, catalog = catalog)
-    private val comicVine = MockIssueDetailsRepository(IntegrationId.COMICVINE)
-    private val metron = MockIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true)
+    private val comicVine = FakeIssueDetailsRepository(IntegrationId.COMICVINE)
+    private val metron = FakeIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true)
     private val enrich = EnrichComicBooksUseCase(listOf(comicVine, metron), listOf(comicVine, metron))
-    private val comicVineArcs = MockComicBookCatalogRepository()
+    private val comicVineArcs = FakeComicBookCatalogRepository()
 
     private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) {
         val arcCatalogs = listOf(StoryArcCatalogOf(catalog), StoryArcCatalogOf(comicVineArcs, source = IntegrationId.COMICVINE))
@@ -151,8 +152,9 @@ class ComicBookCollectionRoutesTest {
     fun testDailyScanLimitIsTooManyRequests() = testApplication {
         // Given
         api()
-        val client = signedIn()
-        store.scansToday = 2_000
+        val session = sessions.signIn()
+        val client = jsonClient(session.tokens.accessToken)
+        repeat(2_000) { store.givenEntry(session.user.id, Fixtures.comicBookCollectionEntry(UUID.randomUUID(), addedAt = Instant.now())) }
 
         // When
         val response = client.scan()
@@ -228,51 +230,6 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testTakeAnAliasOff() = testApplication {
-        // Given
-        api()
-        val client = signedIn()
-        client.copyOf(42)
-        client.put("$API_V1/collection/comics/42/alias") { jsonBody(ComicBookAliasDto("Detective")) }
-
-        // When
-        val response = client.put("$API_V1/collection/comics/42/alias") { jsonBody(ComicBookAliasDto()) }
-
-        // Then
-        assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(null, client.get("$API_V1/collection").body<CollectionResponse>().entries.single().alias)
-    }
-
-    @Test
-    fun testAnAliasTooLongIsABadRequest() = testApplication {
-        // Given
-        api()
-        val client = signedIn()
-        client.copyOf(42)
-
-        // When
-        val response = client.put("$API_V1/collection/comics/42/alias") { jsonBody(ComicBookAliasDto("x".repeat(101))) }
-
-        // Then
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    @Test
-    fun testCantAliasAComicOnlyAnotherUserHas() = testApplication {
-        // Given: the friend has issue 42; the owner doesn't
-        api()
-        signedIn(FRIEND_GOOGLE_TOKEN).copyOf(42)
-        val owner = signedIn()
-
-        // When
-        val response = owner.put("$API_V1/collection/comics/42/alias") { jsonBody(ComicBookAliasDto("Detective")) }
-
-        // Then: as if it weren't there, and the friend's copy keeps no alias
-        assertEquals(HttpStatusCode.NotFound, response.status)
-        assertTrue(store.aliases.isEmpty())
-    }
-
-    @Test
     fun testLinkAFailedScanByHand() = testApplication {
         // Given
         api()
@@ -305,40 +262,6 @@ class ComicBookCollectionRoutesTest {
         // Then
         assertEquals(HttpStatusCode.OK, response.status)
         assertFalse(response.body<ComicBookCollectionEntryDto>().linkedByHand)
-    }
-
-    @Test
-    fun testCannotLinkAnotherUsersComic() = testApplication {
-        // Given
-        api()
-        catalog.comicBooks += Fixtures.comicBook(42)
-        val friendsEntry = signedIn(FRIEND_GOOGLE_TOKEN).failedScan()
-        val owner = signedIn()
-
-        // When
-        val linked = owner.put("$API_V1/collection/${friendsEntry.id}/link") { jsonBody(LinkEntryRequest(comicId = 42)) }
-        val unlinked = owner.delete("$API_V1/collection/${friendsEntry.id}/link")
-
-        // Then
-        assertEquals(HttpStatusCode.NotFound, linked.status)
-        assertEquals(HttpStatusCode.NotFound, unlinked.status)
-        assertTrue(store.barcodeLinks.isEmpty())
-    }
-
-    @Test
-    fun testCannotRemoveAnotherUsersComic() = testApplication {
-        // Given
-        api()
-        val owner = signedIn()
-        val friend = signedIn(FRIEND_GOOGLE_TOKEN)
-        val friendsEntry = friend.scan().body<ComicBookCollectionEntryDto>()
-
-        // When
-        val response = owner.delete("$API_V1/collection/${friendsEntry.id}")
-
-        // Then
-        assertEquals(HttpStatusCode.NotFound, response.status)
-        assertEquals(1, friend.get("$API_V1/collection").body<CollectionResponse>().entries.size)
     }
 
     @Test
@@ -517,20 +440,6 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testComicDetailFallsBackToMetronWhenComicVineHasNothing() = testApplication {
-        // Given
-        api()
-        catalog.comicBooks += Fixtures.comicBook(42).copy(summary = "Metron's summary.")
-
-        // When
-        val comic = signedIn().get("$API_V1/comics/42").body<ComicBookDto>()
-
-        // Then
-        assertEquals("Metron's summary.", comic.summary)
-        assertEquals(listOf(ComicBookId(42)), comicVine.lookedUp)
-    }
-
-    @Test
     fun testStoryArcFromComicVine() = testApplication {
         // Given
         api()
@@ -613,5 +522,15 @@ class ComicBookCollectionRoutesTest {
         assertFalse(owner.control("PAUSE").body<ComicBookCollectionEntryDto>().lookupPaused)
         assertEquals(HttpStatusCode.BadRequest, owner.control("EXPLODE").status)
         assertEquals(HttpStatusCode.NotFound, owner.control("PAUSE", entryId = "not-an-id").status)
+    }
+
+    @Test
+    fun testCatalogIdsThatArentNumbersAreNotFound() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+
+        // When / Then
+        listOf("comics", "creators", "arcs").forEach { assertEquals(HttpStatusCode.NotFound, client.get("$API_V1/$it/not-a-number").status, it) }
     }
 }

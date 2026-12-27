@@ -25,6 +25,8 @@ ignore:
   - "androidApp/src/main/kotlin/**/LongboxApplication.kt"
   - "androidApp/src/main/kotlin/**/CameraBarcodeScanner.kt"
   - "androidApp/src/main/kotlin/**/AndroidPendingScanNotifications.kt"
+  # The server's test fixtures: stand-ins for Metron, eBay and Postgres, shared with the end-to-end tests.
+  - "server/src/testFixtures/**"
   # The desktop app's main(), which only opens the window and wires it up.
   - "desktopApp/src/desktopMain/kotlin/**/Main.kt"
 

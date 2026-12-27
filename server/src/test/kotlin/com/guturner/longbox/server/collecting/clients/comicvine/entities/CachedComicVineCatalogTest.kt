@@ -9,8 +9,8 @@ import com.guturner.longbox.domain.common.CharacterId
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.server.FakeCrossReferences
 import com.guturner.longbox.server.Fixtures
-import com.guturner.longbox.server.MockCrossReferences
 import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.collecting.clients.comicvine.ComicVineClient
 import com.guturner.longbox.server.collecting.clients.comicvine.ComicVineLimits
@@ -43,7 +43,7 @@ class CachedComicVineCatalogTest {
     private val paths = mutableListOf<String>()
     private var status: HttpStatusCode = HttpStatusCode.OK
     private var body: (String) -> String = { path -> if (path.startsWith("/api/story_arc/")) ComicVineSamples.STORY_ARC else ComicVineSamples.ISSUE }
-    private val crossReferences = MockCrossReferences()
+    private val crossReferences = FakeCrossReferences()
 
     private val comic = Fixtures.comicBook(153866)
 

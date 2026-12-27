@@ -14,9 +14,9 @@ import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
+import com.guturner.longbox.presentation.FakeContainerRepository
 import com.guturner.longbox.presentation.Fixtures
-import com.guturner.longbox.presentation.MockComicBookCollectionRepository
-import com.guturner.longbox.presentation.MockContainerRepository
 import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -41,8 +41,8 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class ContainerViewModelTest {
 
-    private val containerRepository = MockContainerRepository()
-    private val comicBookCollectionRepository = MockComicBookCollectionRepository()
+    private val containerRepository = FakeContainerRepository()
+    private val comicBookCollectionRepository = FakeComicBookCollectionRepository()
 
     @BeforeTest
     fun setup() {
@@ -199,7 +199,7 @@ class ContainerViewModelTest {
         vm.moveContainerToSlot(ContainerId("a"), targetSlot = 2)
 
         // Then
-        assertEquals(listOf(listOf<String?>("c", "b", "a")), containerRepository.savedSlotMaps)
+        assertEquals(listOf<String?>("c", "b", "a"), containerRepository.slotMap.value)
         assertEquals(listOf("c", "b", "a"), vm.slotIds())
     }
 
@@ -227,7 +227,7 @@ class ContainerViewModelTest {
         vm.moveContainerToSlot(ContainerId("a"), targetSlot = 0)
 
         // Then
-        assertTrue(containerRepository.savedSlotMaps.isEmpty())
+        assertTrue(containerRepository.slotMap.value.isEmpty())
     }
 
     @Test
@@ -240,7 +240,7 @@ class ContainerViewModelTest {
         vm.moveContainerToSlot(ContainerId("deleted"), targetSlot = 3)
 
         // Then
-        assertTrue(containerRepository.savedSlotMaps.isEmpty())
+        assertTrue(containerRepository.slotMap.value.isEmpty())
     }
 
     @Test
@@ -252,24 +252,38 @@ class ContainerViewModelTest {
         vm.createContainer("Long Box 1", ContainerKind.LONG_BOX)
 
         // Then
-        assertEquals(listOf("Long Box 1" to ContainerKind.LONG_BOX), containerRepository.createdContainers)
-        assertEquals(listOf("Long Box 1"), vm.state.value.containers.map { it.name })
+        assertEquals(listOf("Long Box 1" to ContainerKind.LONG_BOX), vm.state.value.containers.map { it.name to it.kind })
         assertFalse(vm.state.value.isLoading)
         assertNull(vm.state.value.message)
     }
 
     @Test
-    fun testCreateContainerFailureShowsMessage() = runTest {
+    fun testAChangeThatFailsSaysWhyAndChangesNothing() = runTest {
         // Given
+        val box = Fixtures.container("box", name = "Old Name")
+        containerRepository.containers.value = listOf(box)
         containerRepository.createContainerError = ApplicationError.Offline
+        containerRepository.renameError = ApplicationError.Offline
+        containerRepository.labelError = ApplicationError.Offline
+        containerRepository.deleteError = ApplicationError.Offline
         val vm = viewModel()
 
-        // When
-        vm.createContainer("Long Box 1", ContainerKind.LONG_BOX)
+        val changes = listOf<() -> Unit>(
+            { vm.createContainer("Long Box 1", ContainerKind.LONG_BOX) },
+            { vm.renameContainer(box.id, "New Name") },
+            { vm.updateLabel(box.id, ContainerLabel(ContainerLabelLogo.BATMAN)) },
+            { vm.deleteContainer(box.id) },
+        )
+        for (change in changes) {
+            // When
+            vm.dismissMessage()
+            change()
 
-        // Then
-        assertEquals(ApplicationError.Offline.toUiMessage(), vm.state.value.message)
-        assertFalse(vm.state.value.isLoading, "A failed create must not leave the spinner running")
+            // Then
+            assertEquals(ApplicationError.Offline.toUiMessage(), vm.state.value.message)
+            assertFalse(vm.state.value.isLoading, "A failed change must not leave the spinner running")
+            assertEquals(listOf(box), vm.state.value.containers)
+        }
     }
 
     @Test
@@ -282,23 +296,8 @@ class ContainerViewModelTest {
         vm.renameContainer(ContainerId("box"), "New Name")
 
         // Then
-        assertEquals(listOf(ContainerId("box") to "New Name"), containerRepository.renames)
         assertEquals("New Name", vm.state.value.containersById.getValue(ContainerId("box")).name)
         assertNull(vm.state.value.message)
-    }
-
-    @Test
-    fun testRenameFailureShowsMessage() = runTest {
-        // Given
-        containerRepository.containers.value = listOf(Fixtures.container("box"))
-        containerRepository.renameError = ApplicationError.NotFound
-        val vm = viewModel()
-
-        // When
-        vm.renameContainer(ContainerId("box"), "New Name")
-
-        // Then
-        assertEquals(ApplicationError.NotFound.toUiMessage(), vm.state.value.message)
     }
 
     @Test
@@ -311,23 +310,7 @@ class ContainerViewModelTest {
         vm.deleteContainer(ContainerId("a"))
 
         // Then
-        assertEquals(listOf(ContainerId("a")), containerRepository.deletedContainers)
         assertEquals(listOf("b"), vm.state.value.containers.map { it.id.value })
-    }
-
-    @Test
-    fun testDeleteFailureShowsMessage() = runTest {
-        // Given
-        containerRepository.containers.value = listOf(Fixtures.container("a"))
-        containerRepository.deleteError = ApplicationError.Offline
-        val vm = viewModel()
-
-        // When
-        vm.deleteContainer(ContainerId("a"))
-
-        // Then: still listed, and the user is told why
-        assertEquals(listOf("a"), vm.state.value.containers.map { it.id.value })
-        assertEquals(ApplicationError.Offline.toUiMessage(), vm.state.value.message)
     }
 
     @Test
@@ -341,22 +324,7 @@ class ContainerViewModelTest {
         vm.updateLabel(ContainerId("box"), label)
 
         // Then
-        assertEquals(listOf<Pair<ContainerId, ContainerLabel?>>(ContainerId("box") to label), containerRepository.labelUpdates)
         assertEquals(label, vm.state.value.containersById.getValue(ContainerId("box")).label)
-    }
-
-    @Test
-    fun testUpdateLabelFailureShowsMessage() = runTest {
-        // Given
-        containerRepository.containers.value = listOf(Fixtures.container("box"))
-        containerRepository.labelError = ApplicationError.Offline
-        val vm = viewModel()
-
-        // When: clearing the label
-        vm.updateLabel(ContainerId("box"), null)
-
-        // Then
-        assertEquals(ApplicationError.Offline.toUiMessage(), vm.state.value.message)
     }
 
     @Test

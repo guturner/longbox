@@ -9,10 +9,10 @@ import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
+import com.guturner.longbox.presentation.FakeComicBookCatalogSearchRepository
+import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
+import com.guturner.longbox.presentation.FakePullListRepository
 import com.guturner.longbox.presentation.Fixtures
-import com.guturner.longbox.presentation.MockComicBookCatalogSearchRepository
-import com.guturner.longbox.presentation.MockComicBookCollectionRepository
-import com.guturner.longbox.presentation.MockPullListRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.pulling.states.PullListBuilderStep
@@ -43,12 +43,12 @@ class PullListBuilderViewModelTest {
     private val savageDragon = ComicBookSeriesSummary(ComicBookSeriesId(501), "Savage Dragon (1993)", image, yearBegan = 1993)
     private val savageAvengers = ComicBookSeriesSummary(ComicBookSeriesId(600), "Savage Avengers (2019)", marvel, yearBegan = 2019)
 
-    private val search = MockComicBookCatalogSearchRepository().apply {
+    private val search = FakeComicBookCatalogSearchRepository().apply {
         publishers += listOf(image, marvel)
         series += listOf(saga, savageDragon, savageAvengers)
     }
-    private val pullListRepository = MockPullListRepository()
-    private val collectionRepository = MockComicBookCollectionRepository()
+    private val pullListRepository = FakePullListRepository()
+    private val collectionRepository = FakeComicBookCollectionRepository()
 
     @BeforeTest
     fun setup() {

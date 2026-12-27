@@ -11,9 +11,9 @@ import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
+import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
+import com.guturner.longbox.presentation.FakePullListRepository
 import com.guturner.longbox.presentation.Fixtures
-import com.guturner.longbox.presentation.MockComicBookCatalogRepository
-import com.guturner.longbox.presentation.MockPullListRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.pulling.states.PullListScanState
@@ -49,8 +49,8 @@ class PullListViewModelTest {
 
     private val clock = Clock { CalendarDate(2024, 10, 2) } // a Wednesday: new comic book day
 
-    private val pullListRepository = MockPullListRepository()
-    private val catalogRepository = MockComicBookCatalogRepository()
+    private val pullListRepository = FakePullListRepository()
+    private val catalogRepository = FakeComicBookCatalogRepository()
 
     @BeforeTest
     fun setup() {
@@ -329,7 +329,7 @@ class PullListViewModelTest {
         vm.toggleCheck(dcComic.id)
 
         // Then
-        assertEquals(listOf(THIS_WEEK.start to dcComic.id), pullListRepository.pickUpToggles)
+        assertEquals(setOf(dcComic.id), pullListRepository.pickedUp(THIS_WEEK.start))
         assertEquals(setOf(dcComic.id), vm.state.value.checkedComicIds)
 
         // When: tapped again to undo
@@ -349,7 +349,6 @@ class PullListViewModelTest {
         vm.toggleSkip(dcComic.id)
 
         // Then
-        assertEquals(listOf(THIS_WEEK.start to dcComic.id), pullListRepository.skipToggles)
         assertEquals(setOf(dcComic.id), vm.state.value.skippedComicIds)
         assertTrue(vm.state.value.checkedComicIds.isEmpty(), "Skipping is not the same as picking up")
     }
@@ -506,7 +505,7 @@ class PullListViewModelTest {
 
         // Then
         assertEquals(UpcScanResult.CHECKED, result)
-        assertEquals(listOf(THIS_WEEK.start to paddedUpcComic.id), pullListRepository.pickUpToggles)
+        assertEquals(setOf(paddedUpcComic.id), pullListRepository.pickedUp(THIS_WEEK.start))
     }
 
     @Test
@@ -521,7 +520,7 @@ class PullListViewModelTest {
 
         // Then
         assertEquals(UpcScanResult.NOT_FOUND, result)
-        assertTrue(pullListRepository.pickUpToggles.isEmpty())
+        assertTrue(pullListRepository.pickedUp(THIS_WEEK.start).isEmpty())
     }
 
     @Test
@@ -541,7 +540,7 @@ class PullListViewModelTest {
         // Then: kept for later, not lost
         assertNull(vm.scanState.value)
         assertEquals(UpcScanResult.QUEUED, result)
-        assertTrue(pullListRepository.pickUpToggles.isEmpty())
+        assertTrue(pullListRepository.pickedUp(THIS_WEEK.start).isEmpty())
 
         // When: the week loads
         gate.complete(Unit)
@@ -598,7 +597,7 @@ class PullListViewModelTest {
 
         // Then
         assertEquals(UpcScanResult.NOT_READY, result)
-        assertTrue(pullListRepository.pickUpToggles.isEmpty())
+        assertTrue(pullListRepository.pickedUp(THIS_WEEK.start).isEmpty())
     }
 
     @Test
@@ -614,7 +613,7 @@ class PullListViewModelTest {
         vm.checkOffByUpc("759606095582", "00111")
 
         // Then: recorded against the week on screen, not the week the app opened on
-        assertEquals(listOf(NEXT_WEEK.start to comic.id), pullListRepository.pickUpToggles)
+        assertEquals(setOf(comic.id), pullListRepository.pickedUp(NEXT_WEEK.start))
     }
 
     @Test
@@ -693,7 +692,7 @@ class PullListViewModelTest {
         assertEquals(UpcScanResult.ALREADY_SCANNED, second)
         assertEquals(1, vm.scanState.value?.scannedCount)
         assertTrue(vm.scanState.value!!.items.single().isScanned)
-        assertEquals(listOf(THIS_WEEK.start to comic.id), pullListRepository.pickUpToggles)
+        assertEquals(setOf(comic.id), pullListRepository.pickedUp(THIS_WEEK.start))
         assertEquals(setOf(comic.id), vm.state.value.checkedComicIds)
     }
 
@@ -712,7 +711,6 @@ class PullListViewModelTest {
         // Then: still checked off
         assertEquals(UpcScanResult.CHECKED, result)
         assertEquals(setOf(comic.id), vm.state.value.checkedComicIds)
-        assertEquals(1, pullListRepository.pickUpToggles.size)
     }
 
     @Test
@@ -747,7 +745,7 @@ class PullListViewModelTest {
         vm.checkOffByUpc("759606095582", "00111")
 
         // Then
-        assertEquals(listOf(THIS_WEEK.start to comic.id), pullListRepository.pickUpToggles)
+        assertEquals(setOf(comic.id), pullListRepository.pickedUp(THIS_WEEK.start))
     }
 
     @Test
@@ -865,7 +863,7 @@ class PullListViewModelTest {
         // Then: checked off without scanning again, once
         assertTrue(vm.scanState.value!!.items.single().isScanned)
         assertTrue(vm.scanState.value!!.pendingScans.isEmpty())
-        assertEquals(listOf(THIS_WEEK.start to comic.id), pullListRepository.pickUpToggles)
+        assertEquals(setOf(comic.id), pullListRepository.pickedUp(THIS_WEEK.start))
         assertEquals(listOf<QueuedScanOutcome>(QueuedScanOutcome.CheckedOff(comic)), outcomes)
         assertEquals(UpcScanResult.ALREADY_SCANNED, vm.checkOffByUpc("759606095582", "00111"))
     }
@@ -938,7 +936,7 @@ class PullListViewModelTest {
         // Then
         assertEquals(listOf<QueuedScanOutcome>(QueuedScanOutcome.NotFound), outcomes)
         assertTrue(vm.scanState.value!!.pendingScans.isEmpty())
-        assertTrue(pullListRepository.pickUpToggles.isEmpty())
+        assertTrue(pullListRepository.pickedUp(THIS_WEEK.start).isEmpty())
     }
 
     @Test
@@ -958,7 +956,7 @@ class PullListViewModelTest {
         testScheduler.runCurrent()
 
         // Then
-        assertEquals(listOf(THIS_WEEK.start to comic.id), pullListRepository.pickUpToggles)
+        assertEquals(setOf(comic.id), pullListRepository.pickedUp(THIS_WEEK.start))
     }
 
     @Test
@@ -977,7 +975,7 @@ class PullListViewModelTest {
         testScheduler.runCurrent()
 
         // Then
-        assertTrue(pullListRepository.pickUpToggles.isEmpty())
+        assertTrue(pullListRepository.pickedUp(THIS_WEEK.start).isEmpty())
     }
 
     @Test

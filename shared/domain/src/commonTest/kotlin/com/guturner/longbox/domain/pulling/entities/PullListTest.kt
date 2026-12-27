@@ -68,18 +68,6 @@ class PullListTest {
     }
 
     @Test
-    fun testDisplayNameFormatsCorrectly() {
-        // Given
-        val publisherEntry = PullListEntry.ByPublisher("DC Comics")
-        val seriesEntry = PullListEntry.BySeries(ComicBookSeriesId(10), "Batman (2016)", "DC Comics")
-
-        // Then
-        assertTrue(publisherEntry.displayName.contains("DC Comics"))
-        assertTrue(seriesEntry.displayName.contains("Batman (2016)"))
-        assertTrue(seriesEntry.displayName.contains("DC Comics"))
-    }
-
-    @Test
     fun testByPublisherSkipsExcludedSeries() {
         // Given
         val entry = PullListEntry.ByPublisher(

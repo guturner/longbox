@@ -10,6 +10,8 @@ import com.guturner.longbox.server.common.MonitoredProvider
 import com.guturner.longbox.server.common.ReportedUsage
 import com.guturner.longbox.server.monitoring.ports.ApiUsageRow
 import com.guturner.longbox.server.monitoring.ports.ApiUsageStore
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,6 +24,7 @@ class ApiUsageServiceTest {
     private class MemoryStore : ApiUsageStore {
         val rows = mutableListOf<ApiUsageRow>()
         var failing = false
+        var failingPrune = false
         var prunedBefore: Long? = null
 
         override suspend fun add(rows: List<ApiUsageRow>) {
@@ -32,6 +35,7 @@ class ApiUsageServiceTest {
         override suspend fun since(minute: Long) = rows.filter { it.minute >= minute }
 
         override suspend fun pruneBefore(minute: Long) {
+            if (failingPrune) error("database down")
             prunedBefore = minute
             rows.removeAll { it.minute < minute }
         }
@@ -251,5 +255,43 @@ class ApiUsageServiceTest {
 
     private companion object {
         const val MINUTE = 60_000L
+    }
+
+    @Test
+    fun testOnceStartedCountsAreSavedAndOldOnesForgottenOnTheirOwn() = runTest {
+        // Given
+        val job = service.start(this, flushEveryMillis = 30_000)
+        store.rows += row(IntegrationId.METRON, "issue", minutesAgo = 9L * 24 * 60, requests = 1)
+        service.record(IntegrationId.METRON, "issue", ApiRequestOutcome.SUCCEEDED)
+
+        // When
+        advanceTimeBy(30_001)
+
+        // Then
+        assertEquals(listOf(noon), store.rows.map { it.minute })
+
+        // When: one more just before the server stops
+        service.record(IntegrationId.METRON, "arc", ApiRequestOutcome.SUCCEEDED)
+        job.cancelAndJoin()
+
+        // Then: a last save on the way out
+        assertEquals(listOf("issue", "arc"), store.rows.map { it.resource })
+    }
+
+    @Test
+    fun testAPruneThatFailsDoesntStopTheSaving() = runTest {
+        // Given
+        store.failingPrune = true
+        val job = service.start(this, flushEveryMillis = 30_000)
+        service.record(IntegrationId.METRON, "issue", ApiRequestOutcome.SUCCEEDED)
+        advanceTimeBy(30_001)
+
+        // When
+        service.record(IntegrationId.METRON, "arc", ApiRequestOutcome.SUCCEEDED)
+        advanceTimeBy(30_000)
+        job.cancelAndJoin()
+
+        // Then
+        assertEquals(listOf("issue", "arc"), store.rows.map { it.resource })
     }
 }

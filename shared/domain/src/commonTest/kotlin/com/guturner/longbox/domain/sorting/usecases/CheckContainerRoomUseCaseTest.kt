@@ -1,7 +1,7 @@
 package com.guturner.longbox.domain.sorting.usecases
 
-import com.guturner.longbox.domain.MockComicBookCollectionRepository
-import com.guturner.longbox.domain.MockContainerRepository
+import com.guturner.longbox.domain.FakeComicBookCollectionRepository
+import com.guturner.longbox.domain.FakeContainerRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
@@ -23,8 +23,8 @@ class CheckContainerRoomUseCaseTest {
     private val boxId = ContainerId("box")
     private val otherBoxId = ContainerId("other")
 
-    private val collection = MockComicBookCollectionRepository()
-    private val containers = MockContainerRepository()
+    private val collection = FakeComicBookCollectionRepository()
+    private val containers = FakeContainerRepository()
     private val checkRoom = CheckContainerRoomUseCase(collection, containers)
 
     private fun container(

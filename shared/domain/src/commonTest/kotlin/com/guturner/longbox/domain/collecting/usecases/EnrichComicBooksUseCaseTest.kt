@@ -1,7 +1,7 @@
 package com.guturner.longbox.domain.collecting.usecases
 
+import com.guturner.longbox.domain.FakeIssueDetailsRepository
 import com.guturner.longbox.domain.Fixtures
-import com.guturner.longbox.domain.MockIssueDetailsRepository
 import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
@@ -20,7 +20,7 @@ import kotlin.test.assertTrue
 
 class EnrichComicBooksUseCaseTest {
 
-    private val comicVine = MockIssueDetailsRepository(IntegrationId.COMICVINE)
+    private val comicVine = FakeIssueDetailsRepository(IntegrationId.COMICVINE)
 
     /** Answers with each comic's own details, as Metron does. */
     private val metron = object : IssueDetailsRepository {

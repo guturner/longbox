@@ -142,8 +142,8 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
     }
 
     /**
-     * Idempotent on (user, clientMutationId): a replayed offline scan returns the id of the entry
-     * created the first time instead of inserting a duplicate.
+     * Idempotent on (user, clientMutationId): a replayed offline scan returns what it did the first
+     * time, whether it created the entry, added a copy or retried a lookup, and changes nothing.
      * De-dupe on (user, scanned_code):
      *  - LOOKUP_FAILED entry: reset to PENDING (attempts = 0) so the ScanWorker retries. Also
      *    deletes any negative cache row in catalog_upc for this UPC prefix so Metron is queried
@@ -163,6 +163,9 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
             prepare("select id from collection_entry where user_id = ? and client_mutation_id = ?", userId, clientMutationId)
                 .querySingle { it.getObject("id", UUID::class.java) }
                 ?.let { return@transaction it to false }
+            prepare("select entry_id, is_copy from collection_rescan where user_id = ? and client_mutation_id = ?", userId, clientMutationId)
+                .querySingle { it.getObject("entry_id", UUID::class.java) to it.getBoolean("is_copy") }
+                ?.let { return@transaction it }
         }
         val existing = if (!mergeSameCode) {
             null
@@ -175,7 +178,17 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
         }
         if (existing != null) {
             val (existingId, existingStatus) = existing
-            if (existingStatus == "LOOKUP_FAILED") {
+            val isRetry = existingStatus == "LOOKUP_FAILED"
+            if (clientMutationId != null) {
+                prepare(
+                    "insert into collection_rescan (user_id, client_mutation_id, entry_id, is_copy) values (?, ?, ?, ?)",
+                    userId,
+                    clientMutationId,
+                    existingId,
+                    !isRetry,
+                ).update()
+            }
+            if (isRetry) {
                 // Reset so the ScanWorker picks it up again on the next poll.
                 prepare(
                     "update collection_entry set status = 'PENDING', attempts = 0, next_attempt_at = now(), lookup_state = 'QUEUED' where id = ?",

@@ -41,6 +41,7 @@ The `:architecture` module runs [ArchUnit](https://www.archunit.org/) over the c
 - **Presentation:** no Compose or networking; ViewModels are named `*ViewModel` and live in `views` packages; they change data only through use cases.
 - **Data / UI:** data repositories implement the domain's interfaces, in `repositories` packages; `AppGraph` is the only UI code that touches `:shared:data`, Ktor, or the domain's repositories and use cases.
 - **Server:** `rest` goes through `services`, never `ports`, `persistence` or `clients`; services know nothing of the contract or of `persistence`; `ports` know nothing of their implementations; `persistence` and `clients` keep their own formats, never the contract's; the Metron, ComicVine and eBay clients are only reached through the domain's interfaces, wired in `Application.module`.
+- **Tests:** no mocking libraries or `Mock*` classes; every `Fake*Store` runs the same `*StoreContract` as its `Jdbc*Store`. See [How Longbox is tested](../CONTRIBUTING.md#how-longbox-is-tested).
 
 **Why Kotlin Multiplatform plus Compose Multiplatform for all three clients:** Android, desktop (JVM) and server-side JVM are *Stable* targets, and Compose UI is Stable on Android and desktop. Web on Kotlin/Wasm is *Beta* ([kotlinlang.org, stability of supported platforms](https://kotlinlang.org/docs/multiplatform/supported-platforms.html)). Beta is acceptable for a personal web client. If it bites, Kotlin/JS (Stable) is the fallback.
 
@@ -74,7 +75,7 @@ The NAS is only reachable at home (or over a VPN). Each client follows Android's
 - **Read path:** `observeEntries()` = cached server library ⊕ queued local adds ⊖ queued removals.
 - **Write path:** the outbox is persisted *before* the UI is updated, using atomic file replace (`AtomicFile` on Android, `ATOMIC_MOVE` on Windows), so a crash never loses a scan.
 - **Reconnect:** probe every 30 s while away and on every `onResume`. When `/healthz` (which also pings Postgres) returns 200, replay in order, then fetch the library and replace the cache.
-- **Idempotency:** each queued scan has a device-generated UUID (`clientMutationId`). The server has a unique index on `(user_id, client_mutation_id)`, so a replay after a dropped connection can never add a duplicate. Deletes are idempotent (404 on replay counts as done).
+- **Idempotency:** each queued scan has a device-generated UUID (`clientMutationId`). The server keeps it, on the entry the scan created or in `collection_rescan` if it added a copy or retried a lookup, so a replay after a dropped connection can never add a duplicate or count a copy twice. Deletes are idempotent (404 on replay counts as done).
 - **Conflicts:** none in practice. Adds are append-only and deletes target server ids, and the server stays the source of truth.
 - **Why no Kafka or SQS:** the queue has to be reachable when *nothing else is*. A broker on the NAS is offline when you are, and SQS needs an internet connection the shop basement may not have. The server-side lookup queue lives in Postgres (`FOR UPDATE SKIP LOCKED`), so the stack stays two containers.
 

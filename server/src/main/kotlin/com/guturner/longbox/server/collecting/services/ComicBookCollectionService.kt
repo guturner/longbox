@@ -80,8 +80,8 @@ class ComicBookCollectionService(
             ?: now()
         // A newsstand code names only a month (FIX-101): another scan of it may be another year's issue, so its own copy.
         val (id, isCopyIncrement) = store.insertPending(userId, barcode.fullBarcode, addedAt, clientMutationId, mergeSameCode = !barcode.isPeriodical)
+        val entry = store.find(userId, id)
         if (isCopyIncrement) {
-            val entry = store.find(userId, id)
             val newCopyCount = entry?.copyCount ?: 1
             events.publish(ComicBookCollectionEntryEvent.CopyRescanned(id, now(), newCopyCount))
         } else {
@@ -90,7 +90,9 @@ class ComicBookCollectionService(
         }
         // Atomically assign the container requested by the client (best-effort: scan succeeds even if the
         // container id is invalid or doesn't belong to this user — the entry just lands unorganised).
-        if (!isCopyIncrement && targetContainerId != null) fileScan(userId, id, targetContainerId)
+        // A copy of a filed comic stays with it; one of an unfiled comic is filed, or the device would re-send it forever.
+        val isFiledAlready = isCopyIncrement && entry?.containerId != null
+        if (!isFiledAlready && targetContainerId != null) fileScan(userId, id, targetContainerId)
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.Unexpected("insert failed"))
     }
 

@@ -59,7 +59,7 @@ object MonitoringFixtures {
 }
 
 /** Answers with [answer] for each range asked; [gate] holds the answer back. */
-class MockApiUsageRepository : ApiUsageRepository {
+class FakeApiUsageRepository : ApiUsageRepository {
     val asked = mutableListOf<ApiUsageRange>()
     var answer: (ApiUsageRange) -> Result<ApiUsageReport> = { Result.Success(MonitoringFixtures.report(it)) }
     var gate: CompletableDeferred<Unit>? = null

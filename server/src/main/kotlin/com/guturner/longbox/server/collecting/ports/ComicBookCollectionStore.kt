@@ -37,6 +37,7 @@ interface ComicBookCollectionStore {
      * Returns (entryId, isCopyIncrement). isCopyIncrement is true when the same code was
      * already in the collection and the copy_count was bumped rather than a new row inserted. With [mergeSameCode]
      * false, as for a 1976-1993 newsstand code that may be another year's issue (FIX-101), it's always a new row.
+     * A [clientMutationId] seen before is a replay: it returns what it did the first time and changes nothing.
      */
     suspend fun insertPending(
         userId: UUID,

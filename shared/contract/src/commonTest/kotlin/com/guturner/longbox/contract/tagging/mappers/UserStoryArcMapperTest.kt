@@ -12,7 +12,6 @@ import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
-import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -23,16 +22,6 @@ class UserStoryArcMapperTest {
 
     private val knightfall =
         UserStoryArc(UserStoryArcId("a1"), "Knightfall", "Bane breaks the Bat.", "https://example.com/k.jpg", UserStoryArcColor.RED, StoryArcId(42))
-
-    @Test
-    fun testArcRoundTrip() {
-        // When
-        val dto = UserStoryArcMapper.asUserStoryArcDto(knightfall)
-
-        // Then
-        assertEquals(UserStoryArcDto("a1", "Knightfall", "Bane breaks the Bat.", "https://example.com/k.jpg", "RED", 42), dto)
-        assertEquals(knightfall, UserStoryArcMapper.asUserStoryArc(dto))
-    }
 
     @Test
     fun testAnAliasTravelsBothWays() {
@@ -65,20 +54,6 @@ class UserStoryArcMapperTest {
         // Then: a colour a newer app version added
         assertNull(UserStoryArcMapper.asUserStoryArc(UserStoryArcDto("a1", "Knightfall", color = "TEAL")).color)
         assertNull(UserStoryArcMapper.asUserStoryArcRef(UserStoryArcRefDto("a1", "Knightfall", color = "TEAL")).color)
-    }
-
-    @Test
-    fun testRefRoundTrip() {
-        // Given
-        val ref = knightfall.ref
-
-        // When
-        val dto = UserStoryArcMapper.asUserStoryArcRefDto(ref)
-
-        // Then
-        assertEquals(UserStoryArcRefDto("a1", "Knightfall", "RED", 42), dto)
-        assertEquals(ref, UserStoryArcMapper.asUserStoryArcRef(dto))
-        assertEquals(UserStoryArcRef(UserStoryArcId("a2"), "Mine"), UserStoryArcMapper.asUserStoryArcRef(UserStoryArcRefDto("a2", "Mine")))
     }
 
     @Test

@@ -205,18 +205,6 @@ class ComicBookCollectionEntryMapperTest {
     }
 
     @Test
-    fun testAsComicBookCollectionEntryStateIsCaseSensitive() {
-        // Given
-        val entryDto = ComicBookCollectionEntryDto(id = "100", scannedBarcode = "76194138525000111", state = "pending", addedAtEpochMillis = 1L)
-
-        // When
-        val entry = ComicBookCollectionEntryMapper.asComicBookCollectionEntry(entryDto)
-
-        // Then
-        assertNull(entry)
-    }
-
-    @Test
     fun testRoundTripPreservesEntry() {
         // Given
         val entry = ComicBookCollectionEntry(

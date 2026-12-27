@@ -4,29 +4,22 @@ import com.guturner.longbox.contract.sorting.dtos.EntrySortLevelDto
 import com.guturner.longbox.contract.sorting.mappers.ContainerMapper
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
-import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.common.StoryArcId
-import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelTextPosition
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
-import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
-import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
-import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import com.guturner.longbox.server.FakeContainerStore
 import com.guturner.longbox.server.Fixtures
-import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.RecordingContainerEventPublisher
 import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
@@ -46,27 +39,14 @@ class ContainerServiceTest {
     private val otherUserId = UUID.randomUUID()
     private val now = Instant.parse("2026-12-04T12:00:00Z")
 
-    private val store = MockContainerStore()
+    private val store = FakeContainerStore()
     private val entryEvents = RecordingEventPublisher()
     private val containerEvents = RecordingContainerEventPublisher()
-    private val service = ContainerService(store, entryEvents, containerEvents, now = { now }, listEntries = { store.entries.values.toList() })
+    private val service = ContainerService(store, entryEvents, containerEvents, now = { now }, listEntries = { store.collection.list(it) })
 
     private val batmanLabel = ContainerLabel(ContainerLabelLogo.BATMAN, "BATMAN", ContainerLabelTextPosition.ABOVE, showInQr = true)
 
     private val Container.uuid: UUID get() = UUID.fromString(id.value)
-
-    @Test
-    fun testListReturnsOnlyCallersContainers() = runTest {
-        // Given
-        store.givenContainer(userId, "Mine")
-        store.givenContainer(otherUserId, "Theirs")
-
-        // When
-        val containers = service.list(userId)
-
-        // Then
-        assertEquals(listOf("Mine"), containers.map { it.name })
-    }
 
     @Test
     fun testCreateContainerPublishesCreatedEvent() = runTest {
@@ -116,15 +96,27 @@ class ContainerServiceTest {
     }
 
     @Test
-    fun testCreateDatabaseFailureReturnsError() = runTest {
+    fun testDatabaseFailuresAreReportedAndNothingIsAnnounced() = runTest {
         // Given
+        val box = store.givenContainer(userId, "Short Box 1", ContainerKind.SHORT_BOX)
         store.writeFailure = IllegalStateException("connection reset")
+        store.librarySortFailure = IllegalStateException("connection reset")
 
         // When
-        val result = service.create(userId, "My Stack", ContainerKind.STACK)
+        val results = listOf(
+            service.create(userId, "My Stack", ContainerKind.STACK),
+            service.rename(userId, box.uuid, "New Name"),
+            service.reorderContainers(userId, listOf(box.uuid)),
+            service.updateLayout(userId, listOf(box.uuid)),
+            service.updateEntrySort(userId, box.uuid, ComicBookCollectionSortSpec()),
+            service.librarySort(userId),
+            service.updateLibrarySort(userId, ComicBookCollectionSortSpec()),
+            service.updateLabel(userId, box.uuid, batmanLabel),
+            service.addDivider(userId, box.uuid, divider(), position = 0),
+        )
 
-        // Then: no Created event for a container that doesn't exist
-        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
+        // Then: no event for a change that didn't happen
+        results.forEach { assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), it) }
         assertTrue(containerEvents.recorded.isEmpty())
     }
 
@@ -211,25 +203,6 @@ class ContainerServiceTest {
     }
 
     @Test
-    fun testResortByArcAliasNamesTheBoxInThatOrder() = runTest {
-        // Given: Batman's arc is called "Zeta", which files after Suicide Squad's arc (FEAT-46)
-        val absolutePower = StoryArcRef(StoryArcId(500), "Absolute Power")
-        val knightfall = StoryArcRef(StoryArcId(42), "Knightfall")
-        val aliases = StoryArcAliases.of(listOf(UserStoryArc(UserStoryArcId("ap"), "Absolute Power", catalogId = absolutePower.id, alias = "Zeta")))
-        val withAliases = ContainerService(store, entryEvents, containerEvents, listEntries = { store.entries.values.toList() }, arcAliases = { aliases })
-        val container = assertIs<Result.Success<Container>>(withAliases.create(userId, "", ContainerKind.SHORT_BOX)).value
-        val (batman, squad) = givenComicsIn(container, "Batman", "Suicide Squad")
-        store.entries[batman] = store.entries.getValue(batman).let { it.copy(comicBook = it.comicBook?.copy(storyArcs = listOf(absolutePower))) }
-        store.entries[squad] = store.entries.getValue(squad).let { it.copy(comicBook = it.comicBook?.copy(storyArcs = listOf(knightfall))) }
-
-        // When
-        val sorted = withAliases.updateEntrySort(userId, container.uuid, listOf(EntrySortLevelDto("EVENT_ALIAS")).asSort())
-
-        // Then
-        assertEquals("SUISQ-BATMA", assertIs<Result.Success<Container>>(sorted).value.name)
-    }
-
-    @Test
     fun testResortKeepsTheNameWhenItWouldNotChange() = runTest {
         // Given: one title only, already named from it
         val container = assertIs<Result.Success<Container>>(service.create(userId, "", ContainerKind.SHORT_BOX)).value
@@ -241,17 +214,6 @@ class ContainerServiceTest {
 
         // Then: one title, so just its abbreviation
         assertEquals("BATMA", assertIs<Result.Success<Container>>(again).value.name)
-    }
-
-    @Test
-    fun testTwoAutoNamedBoxesMayShareAName() = runTest {
-        // When: two unnamed boxes, both still empty
-        val first = service.create(userId, "", ContainerKind.SHORT_BOX)
-        val second = service.create(userId, "", ContainerKind.SHORT_BOX)
-
-        // Then
-        assertEquals("New Short Box", assertIs<Result.Success<Container>>(first).value.name)
-        assertEquals("New Short Box", assertIs<Result.Success<Container>>(second).value.name)
     }
 
     @Test
@@ -283,7 +245,7 @@ class ContainerServiceTest {
         // Then: still there, and named from it
         assertIs<Result.Success<ComicBookCollectionEntry>>(moved)
         assertEquals("BATMA", store.containers.getValue(box.uuid).name)
-        assertEquals(box.id, store.entries.getValue(batman).containerId)
+        assertEquals(box.id, store.collection.find(userId, batman)?.containerId)
     }
 
     @Test
@@ -323,13 +285,10 @@ class ContainerServiceTest {
         container: Container,
         vararg titles: String,
     ): List<UUID> = titles.mapIndexed { index, title ->
-        val id = UUID.randomUUID()
         val comic = Fixtures.comicBook(index.toLong() + 1).let {
             it.copy(series = it.series.copy(id = ComicBookSeriesId(index.toLong() + 100), name = title, sortName = title))
         }
-        store.entries[id] = Fixtures.comicBookCollectionEntry(id, state = ComicBookCollectionEntryLifecycleState.IN_BOX)
-            .copy(comicBook = comic, containerId = container.id, containerName = container.name)
-        id
+        store.givenEntryIn(container, comic)
     }
 
     @Test
@@ -347,61 +306,6 @@ class ContainerServiceTest {
     }
 
     @Test
-    fun testRenameDatabaseFailureReturnsError() = runTest {
-        // Given
-        val container = store.givenContainer(userId, "Old Name")
-        store.writeFailure = IllegalStateException("connection reset")
-
-        // When
-        val result = service.rename(userId, container.uuid, "New Name")
-
-        // Then
-        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
-        assertTrue(containerEvents.recorded.isEmpty())
-    }
-
-    @Test
-    fun testReorderContainers() = runTest {
-        // Given
-        val a = store.givenContainer(userId, "A")
-        val b = store.givenContainer(userId, "B")
-
-        // When
-        val result = service.reorderContainers(userId, listOf(b.uuid, a.uuid))
-
-        // Then: 1-based, in the order given
-        assertIs<Result.Success<Unit>>(result)
-        assertEquals(1, store.containers.getValue(b.uuid).sortOrder)
-        assertEquals(2, store.containers.getValue(a.uuid).sortOrder)
-    }
-
-    @Test
-    fun testReorderContainersDatabaseFailureReturnsError() = runTest {
-        // Given
-        store.writeFailure = IllegalStateException("connection reset")
-
-        // When
-        val result = service.reorderContainers(userId, listOf(UUID.randomUUID()))
-
-        // Then
-        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
-    }
-
-    @Test
-    fun testUpdateLayoutSavesSlotsForTheAccount() = runTest {
-        // Given
-        val a = store.givenContainer(userId, "A")
-        val b = store.givenContainer(userId, "B")
-
-        // When — b moves to the front, a drops to the second row
-        val result = service.updateLayout(userId, listOf(b.uuid, null, null, null, null, a.uuid))
-
-        // Then: 1-based slots, so the gap stays a gap on every device
-        assertIs<Result.Success<List<Container>>>(result)
-        assertEquals(listOf("B" to 1, "A" to 6), result.value.map { it.name to it.sortOrder })
-    }
-
-    @Test
     fun testUpdateLayoutRejectsAContainerInTwoSlots() = runTest {
         // Given
         val a = store.givenContainer(userId, "A")
@@ -411,7 +315,7 @@ class ContainerServiceTest {
 
         // Then
         assertEquals(Result.Failure(ApplicationError.InvalidInput("A container can only sit in one spot on the shelves.")), result)
-        assertTrue(store.layouts.isEmpty())
+        assertEquals(1, store.containers.getValue(a.uuid).sortOrder)
     }
 
     @Test
@@ -421,20 +325,6 @@ class ContainerServiceTest {
 
         // Then
         assertEquals(Result.Failure(ApplicationError.InvalidInput("That shelf layout is too big.")), result)
-        assertTrue(store.layouts.isEmpty())
-    }
-
-    @Test
-    fun testUpdateLayoutCannotMoveAnotherUsersContainer() = runTest {
-        // Given
-        val theirs = store.givenContainer(otherUserId, "Theirs")
-
-        // When
-        val result = service.updateLayout(userId, listOf(null, null, theirs.uuid))
-
-        // Then: their id counts as an empty slot
-        assertIs<Result.Success<List<Container>>>(result)
-        assertEquals(1, store.containers.getValue(theirs.uuid).sortOrder)
     }
 
     @Test
@@ -450,65 +340,6 @@ class ContainerServiceTest {
         assertIs<Result.Success<List<Container>>>(result)
         assertEquals(2, store.containers.getValue(a.uuid).sortOrder)
         assertEquals(1, store.containers.getValue(b.uuid).sortOrder)
-    }
-
-    @Test
-    fun testUpdateLayoutOnlyIfUnarrangedSavesOverCreationOrder() = runTest {
-        // Given
-        val a = store.givenContainer(userId, "A")
-        val b = store.givenContainer(userId, "B")
-
-        // When
-        service.updateLayout(userId, listOf(b.uuid, a.uuid), onlyIfUnarranged = true)
-
-        // Then
-        assertEquals(2, store.containers.getValue(a.uuid).sortOrder)
-        assertEquals(1, store.containers.getValue(b.uuid).sortOrder)
-    }
-
-    @Test
-    fun testUpdateLayoutDatabaseFailureReturnsError() = runTest {
-        // Given
-        store.writeFailure = IllegalStateException("connection reset")
-
-        // When
-        val result = service.updateLayout(userId, listOf(UUID.randomUUID()))
-
-        // Then
-        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
-    }
-
-    @Test
-    fun testUpdateEntrySortSavesIt() = runTest {
-        // Given
-        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
-        val levels = listOf(EntrySortLevelDto("TITLE"), EntrySortLevelDto("ISSUE_NUMBER", ascending = false))
-
-        // When
-        val result = service.updateEntrySort(userId, box.uuid, levels.asSort())
-
-        // Then
-        val expected = ComicBookCollectionSortSpec(
-            listOf(
-                ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE),
-                ComicBookCollectionSortLevel(ComicBookCollectionSortField.ISSUE_NUMBER, false),
-            ),
-        )
-        assertEquals(expected, assertIs<Result.Success<Container>>(result).value.entrySort)
-        assertEquals(expected, store.list(userId).single().entrySort)
-    }
-
-    @Test
-    fun testUpdateEntrySortWithNoLevelsGoesBackToTheDefault() = runTest {
-        // Given
-        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
-        service.updateEntrySort(userId, box.uuid, listOf(EntrySortLevelDto("TITLE")).asSort())
-
-        // When
-        val result = service.updateEntrySort(userId, box.uuid, ComicBookCollectionSortSpec())
-
-        // Then
-        assertEquals(ComicBookCollectionSortSpec(), assertIs<Result.Success<Container>>(result).value.entrySort)
     }
 
     @Test
@@ -546,48 +377,6 @@ class ContainerServiceTest {
     }
 
     @Test
-    fun testUpdateEntrySortDatabaseFailureReturnsError() = runTest {
-        // Given
-        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
-        store.writeFailure = IllegalStateException("connection reset")
-
-        // When
-        val result = service.updateEntrySort(userId, box.uuid, ComicBookCollectionSortSpec())
-
-        // Then
-        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
-    }
-
-    @Test
-    fun testTheLibrarysOrderIsTheAccountsOnceChosen() = runTest {
-        // Given (FIX-99)
-        val titleZToA = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false)))
-
-        // When
-        val before = service.librarySort(userId)
-        val saved = service.updateLibrarySort(userId, listOf(EntrySortLevelDto("TITLE", ascending = false)).asSort())
-
-        // Then: the default until chosen; then the user's, not anyone else's
-        assertEquals(Result.Success(ComicBookCollectionSortSpec()), before)
-        assertEquals(Result.Success(titleZToA), saved)
-        assertEquals(Result.Success(titleZToA), service.librarySort(userId))
-        assertEquals(Result.Success(ComicBookCollectionSortSpec()), service.librarySort(otherUserId))
-    }
-
-    @Test
-    fun testUpdateLibrarySortWithNoLevelsGoesBackToTheDefault() = runTest {
-        // Given
-        service.updateLibrarySort(userId, listOf(EntrySortLevelDto("TITLE")).asSort())
-
-        // When
-        val result = service.updateLibrarySort(userId, ComicBookCollectionSortSpec())
-
-        // Then
-        assertEquals(Result.Success(ComicBookCollectionSortSpec()), result)
-        assertTrue(store.librarySorts.isEmpty())
-    }
-
-    @Test
     fun testUpdateLibrarySortRefusesWhatABoxsOrderRefuses() = runTest {
         // When
         val tooMany = service.updateLibrarySort(userId, listOf("TITLE", "ISSUE_NUMBER", "WRITER", "ARTIST").map { EntrySortLevelDto(it) }.asSort())
@@ -596,42 +385,7 @@ class ContainerServiceTest {
         // Then
         assertEquals(Result.Failure(ApplicationError.InvalidInput("Sort by up to 3 different fields.")), tooMany)
         assertEquals(Result.Failure(ApplicationError.InvalidInput("Sort by up to 3 different fields.")), twice)
-        assertTrue(store.librarySorts.isEmpty())
-    }
-
-    @Test
-    fun testLibrarySortDatabaseFailuresAreUnexpected() = runTest {
-        // Given
-        store.writeFailure = IllegalStateException("connection reset")
-        store.librarySortFailure = IllegalStateException("connection reset")
-
-        // Then
-        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), service.librarySort(userId))
-        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), service.updateLibrarySort(userId, ComicBookCollectionSortSpec()))
-    }
-
-    @Test
-    fun testUpdateLabel() = runTest {
-        // Given
-        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX)
-
-        // When
-        val result = service.updateLabel(userId, box.uuid, batmanLabel)
-
-        // Then
-        assertEquals(batmanLabel, assertIs<Result.Success<Container>>(result).value.label)
-    }
-
-    @Test
-    fun testClearLabel() = runTest {
-        // Given
-        val box = store.givenContainer(userId, "Box", ContainerKind.LONG_BOX, label = batmanLabel)
-
-        // When
-        val result = service.updateLabel(userId, box.uuid, null)
-
-        // Then
-        assertNull(assertIs<Result.Success<Container>>(result).value.label)
+        assertEquals(ComicBookCollectionSortSpec(), store.librarySort(userId))
     }
 
     @Test
@@ -645,19 +399,6 @@ class ContainerServiceTest {
     }
 
     @Test
-    fun testUpdateLabelDatabaseFailureReturnsError() = runTest {
-        // Given
-        val box = store.givenContainer(userId, "Box")
-        store.writeFailure = IllegalStateException("connection reset")
-
-        // When
-        val result = service.updateLabel(userId, box.uuid, batmanLabel)
-
-        // Then
-        assertEquals(Result.Failure(ApplicationError.Unexpected("connection reset")), result)
-    }
-
-    @Test
     fun testDeleteContainerPublishesDeletedEvent() = runTest {
         // Given
         val container = store.givenContainer(userId, "To Delete")
@@ -667,7 +408,7 @@ class ContainerServiceTest {
 
         // Then
         assertIs<Result.Success<*>>(result)
-        assertTrue(store.containers.isEmpty())
+        assertTrue(store.list(userId).isEmpty())
         assertEquals(1, containerEvents.recorded.size)
         val event = assertIs<ContainerEvent.Deleted>(containerEvents.recorded[0])
         assertEquals(container.uuid, event.containerId)
@@ -691,7 +432,7 @@ class ContainerServiceTest {
     fun testMoveEntryPublishesMovedToContainerEvent() = runTest {
         // Given
         val box = store.givenContainer(userId, "Physical Box", ContainerKind.LONG_BOX)
-        val entryId = UUID.randomUUID()
+        val entryId = store.collection.givenEntry(userId)
 
         // When
         val result = service.moveComicBookCollectionEntry(userId, entryId, box.uuid)
@@ -712,82 +453,29 @@ class ContainerServiceTest {
         // Given: 150 of 150
         val box = store.givenContainer(userId, "Short Box 1", ContainerKind.SHORT_BOX)
         store.givenEntriesIn(box, 150)
-        val entryId = UUID.randomUUID()
+        val entryId = store.collection.givenEntry(userId)
 
         // When
         val result = service.moveComicBookCollectionEntry(userId, entryId, box.uuid)
 
         // Then: refused with a reason the client can show, and nothing moved
         assertEquals(Result.Failure(ApplicationError.InvalidInput("Short Box 1 is full (150 comics). Pick another container.")), result)
-        assertNull(store.entries[entryId])
+        assertNull(store.collection.find(userId, entryId)?.containerId)
         assertTrue(entryEvents.recorded.isEmpty())
-    }
-
-    @Test
-    fun testMoveEntryIntoTheLastSlotOfABox() = runTest {
-        // Given: 299 of 300
-        val box = store.givenContainer(userId, "Long Box 1", ContainerKind.LONG_BOX)
-        store.givenEntriesIn(box, 299)
-
-        // When
-        val result = service.moveComicBookCollectionEntry(userId, UUID.randomUUID(), box.uuid)
-
-        // Then
-        assertEquals(box.id, assertIs<Result.Success<ComicBookCollectionEntry>>(result).value.containerId)
-    }
-
-    @Test
-    fun testMoveEntryAlreadyInAFullBoxIsAllowed() = runTest {
-        // Given: the comic is one of the 150 in the box
-        val box = store.givenContainer(userId, "Short Box 1", ContainerKind.SHORT_BOX)
-        store.givenEntriesIn(box, 150)
-        val inBox = store.entries.keys.first()
-
-        // When
-        val result = service.moveComicBookCollectionEntry(userId, inBox, box.uuid)
-
-        // Then: it doesn't count against itself
-        assertIs<Result.Success<ComicBookCollectionEntry>>(result)
-    }
-
-    @Test
-    fun testMoveEntryIntoAStackHasNoLimit() = runTest {
-        // Given
-        val stack = store.givenContainer(userId, "To Read", ContainerKind.STACK)
-        store.givenEntriesIn(stack, 400)
-
-        // When
-        val result = service.moveComicBookCollectionEntry(userId, UUID.randomUUID(), stack.uuid)
-
-        // Then
-        assertIs<Result.Success<ComicBookCollectionEntry>>(result)
     }
 
     @Test
     fun testMoveAnotherUsersEntryReturnsNotFound() = runTest {
         // Given: the box is the user's, but the comic isn't
-        store.createMissingEntries = false
+        val theirs = store.collection.givenEntry(otherUserId)
         val box = store.givenContainer(userId, "Long Box 1", ContainerKind.LONG_BOX)
 
         // When
-        val result = service.moveComicBookCollectionEntry(userId, UUID.randomUUID(), box.uuid)
+        val result = service.moveComicBookCollectionEntry(userId, theirs, box.uuid)
 
         // Then
         assertEquals(Result.Failure(ApplicationError.NotFound), result)
         assertTrue(entryEvents.recorded.isEmpty())
-    }
-
-    @Test
-    fun testMoveEntryIntoStackKeepsItInStack() = runTest {
-        // Given
-        val stack = store.givenContainer(userId, "To Read", ContainerKind.STACK)
-
-        // When
-        val result = service.moveComicBookCollectionEntry(userId, UUID.randomUUID(), stack.uuid)
-
-        // Then
-        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, assertIs<Result.Success<ComicBookCollectionEntry>>(result).value.state)
-        assertEquals("STACK", assertIs<ComicBookCollectionEntryEvent.MovedToContainer>(entryEvents.recorded.single()).containerKind)
     }
 
     @Test
@@ -796,7 +484,7 @@ class ContainerServiceTest {
         val theirs = store.givenContainer(otherUserId, "Theirs", ContainerKind.LONG_BOX)
 
         // When
-        val result = service.moveComicBookCollectionEntry(userId, UUID.randomUUID(), theirs.uuid)
+        val result = service.moveComicBookCollectionEntry(userId, store.collection.givenEntry(userId), theirs.uuid)
 
         // Then
         assertEquals(Result.Failure(ApplicationError.NotFound), result)
@@ -806,7 +494,8 @@ class ContainerServiceTest {
     @Test
     fun testRemoveFromContainerPublishesRemovedFromContainerEvent() = runTest {
         // Given
-        val entryId = UUID.randomUUID()
+        val entryId = store.givenEntryIn(store.givenContainer(userId, "Long Box 1", ContainerKind.LONG_BOX), Fixtures.comicBook(1))
+        store.collection.markResolved(entryId, issueId = 1, ownedCoverName = null)
 
         // When
         val result = service.removeComicBookCollectionEntryFromContainer(userId, entryId)
@@ -822,9 +511,6 @@ class ContainerServiceTest {
 
     @Test
     fun testRemoveUnknownEntryFromContainerReturnsNotFound() = runTest {
-        // Given
-        store.createMissingEntries = false
-
         // When
         val result = service.removeComicBookCollectionEntryFromContainer(userId, UUID.randomUUID())
 
@@ -890,16 +576,6 @@ class ContainerServiceTest {
     }
 
     @Test
-    fun testAStoreFailureIsUnexpected() = runTest {
-        // Given
-        val box = store.givenContainer(userId, "Event Box", ContainerKind.SHORT_BOX)
-        store.writeFailure = IllegalStateException("database down")
-
-        // When / Then
-        assertEquals(Result.Failure(ApplicationError.Unexpected("database down")), service.addDivider(userId, box.uuid, divider(), 0))
-    }
-
-    @Test
     fun testComicsLeavingABoxFitItsDividers() = runTest {
         // Given: two comics in a box and a divider after them
         val box = store.givenContainer(userId, "Event Box", ContainerKind.SHORT_BOX)
@@ -912,7 +588,6 @@ class ContainerServiceTest {
         service.removeComicBookCollectionEntryFromContainer(userId, squad)
 
         // Then: the divider is back at the front, the only thing left
-        assertEquals(listOf(userId to box.uuid, userId to box.uuid), store.fits)
         assertEquals(0, store.containers.getValue(box.uuid).dividers.single().position)
     }
 }

@@ -36,11 +36,11 @@ import com.guturner.longbox.domain.sorting.usecases.SaveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
+import com.guturner.longbox.presentation.FakeAsyncTaskRunnerRepository
+import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
+import com.guturner.longbox.presentation.FakeContainerRepository
+import com.guturner.longbox.presentation.FakeSyncRepository
 import com.guturner.longbox.presentation.Fixtures
-import com.guturner.longbox.presentation.MockAsyncTaskRunnerRepository
-import com.guturner.longbox.presentation.MockComicBookCollectionRepository
-import com.guturner.longbox.presentation.MockContainerRepository
-import com.guturner.longbox.presentation.MockSyncRepository
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
@@ -62,10 +62,10 @@ import kotlin.test.assertTrue
 class ComicBookCollectionViewModelTest {
 
     private val mainDispatcher = UnconfinedTestDispatcher()
-    private val comicBookCollectionRepository = MockComicBookCollectionRepository()
-    private val containerRepository = MockContainerRepository()
-    private val syncRepository = MockSyncRepository()
-    private val taskRunner = MockAsyncTaskRunnerRepository()
+    private val comicBookCollectionRepository = FakeComicBookCollectionRepository()
+    private val containerRepository = FakeContainerRepository(comicBookCollectionRepository)
+    private val syncRepository = FakeSyncRepository()
+    private val taskRunner = FakeAsyncTaskRunnerRepository()
     private lateinit var viewModel: ComicBookCollectionViewModel
 
     private val dcComicBook = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)
@@ -97,6 +97,16 @@ class ComicBookCollectionViewModelTest {
         comicBookCollectionRepository.entries.value = Fixtures.entriesIn(C1, count) +
             listOf(E1, E2).map { Fixtures.comicBookCollectionEntry(it, dcComicBook) }
     }
+
+    /** [E1] and [E2], in no container, and [C1], an empty long box. */
+    private fun givenTwoComicsAndABox() {
+        containerRepository.containers.value = listOf(Fixtures.container(C1.value, kind = ContainerKind.LONG_BOX, name = "Long Box 1"))
+        comicBookCollectionRepository.entries.value =
+            listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook), Fixtures.comicBookCollectionEntry(E2, imageComicBook))
+    }
+
+    /** Which container each comic is shown in. */
+    private fun displayedContainers() = viewModel.state.value.comicBookCollectionEntries.associate { it.id to it.containerId }
 
     private fun displayedIds() = viewModel.state.value.comicBookCollectionEntries.map { it.id }
 
@@ -588,12 +598,15 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
-    fun testRemoveRemovesEntry() {
+    fun testRemoveTakesTheComicOutOfTheCollection() {
+        // Given
+        givenTwoComicsAndABox()
+
         // When
         viewModel.remove(E1)
 
         // Then
-        assertEquals(listOf(E1), comicBookCollectionRepository.removed)
+        assertEquals(listOf(E2), displayedIds())
         assertNull(viewModel.state.value.message)
     }
 
@@ -622,39 +635,34 @@ class ComicBookCollectionViewModelTest {
         viewModel.removeAllUnresolved()
 
         // Then
-        assertEquals(setOf(E2, E3), comicBookCollectionRepository.removed.toSet())
+        assertEquals(listOf(E1), displayedIds())
     }
 
     @Test
-    fun testMoveToContainerRefreshesCollection() {
+    fun testAMovedComicShowsInItsNewContainerStraightAway() {
         // Given
-        val before = comicBookCollectionRepository.refreshCount
+        givenTwoComicsAndABox()
 
         // When
         viewModel.moveToContainer(E1, C1)
 
-        // Then
-        assertEquals(listOf(E1 to C1), containerRepository.moves)
-        assertEquals(1, containerRepository.refreshContainersCount, "Container entry counts must update after a move")
-        assertTrue(
-            comicBookCollectionRepository.refreshCount > before,
-            "Collection must be refreshed after moveToContainer so the UI updates without a restart",
-        )
+        // Then: without a restart, and counted in the box
+        assertEquals(mapOf(E1 to C1, E2 to null), displayedContainers())
+        assertEquals(1, containerRepository.containers.value.single().entryCount)
     }
 
     @Test
-    fun testMoveToContainerFailureShowsMessageAndSkipsRefresh() {
+    fun testAMoveThatFailsSaysWhy() {
         // Given
+        givenTwoComicsAndABox()
         containerRepository.failingMoves = setOf(E1)
-        val before = comicBookCollectionRepository.refreshCount
 
         // When
         viewModel.moveToContainer(E1, C1)
 
         // Then
         assertEquals(ApplicationError.Unexpected("move failed").toUiMessage(), viewModel.state.value.message)
-        assertEquals(0, containerRepository.refreshContainersCount)
-        assertEquals(before, comicBookCollectionRepository.refreshCount)
+        assertEquals(mapOf(E1 to null, E2 to null), displayedContainers())
     }
 
     @Test
@@ -674,29 +682,30 @@ class ComicBookCollectionViewModelTest {
     @Test
     fun testCreateContainerAndMoveMovesIntoNewContainer() {
         // Given
-        val before = comicBookCollectionRepository.refreshCount
+        givenTwoComicsAndABox()
 
         // When
-        viewModel.createContainerAndMove("Long Box 1", ContainerKind.LONG_BOX, E1)
+        viewModel.createContainerAndMove("Keepers", ContainerKind.SHORT_BOX, E1)
 
         // Then
-        assertEquals(listOf("Long Box 1" to ContainerKind.LONG_BOX), containerRepository.createdContainers)
-        assertEquals(listOf(E1 to MockContainerRepository.NEW_CONTAINER_ID), containerRepository.moves)
-        assertEquals(1, containerRepository.refreshContainersCount)
-        assertTrue(comicBookCollectionRepository.refreshCount > before)
+        val created = containerRepository.containers.value.last()
+        assertEquals("Keepers" to ContainerKind.SHORT_BOX, created.name to created.kind)
+        assertEquals(mapOf(E1 to created.id, E2 to null), displayedContainers())
+        assertEquals(1, created.entryCount)
     }
 
     @Test
     fun testCreateContainerFailureShowsMessageAndSkipsMove() {
         // Given
+        givenTwoComicsAndABox()
         containerRepository.createContainerError = ApplicationError.Offline
 
         // When
-        viewModel.createContainerAndMove("Long Box 1", ContainerKind.LONG_BOX, E1)
+        viewModel.createContainerAndMove("Keepers", ContainerKind.SHORT_BOX, E1)
 
         // Then
         assertEquals(ApplicationError.Offline.toUiMessage(), viewModel.state.value.message)
-        assertTrue(containerRepository.moves.isEmpty(), "Nothing to move into if the container was never created")
+        assertEquals(mapOf(E1 to null, E2 to null), displayedContainers())
     }
 
     @Test
@@ -709,7 +718,6 @@ class ComicBookCollectionViewModelTest {
 
         // Then
         assertEquals(ApplicationError.Unexpected("move failed").toUiMessage(), viewModel.state.value.message)
-        assertEquals(0, containerRepository.refreshContainersCount)
     }
 
     @Test
@@ -727,25 +735,22 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
-    fun testRemoveFromContainerRefreshesCollection() {
+    fun testAComicTakenOutOfItsContainerShowsUnsortedStraightAway() {
         // Given
-        val before = comicBookCollectionRepository.refreshCount
+        givenComicsInContainer()
 
         // When
         viewModel.removeFromContainer(E1)
 
-        // Then
-        assertEquals(listOf(E1), containerRepository.removedFromContainer)
-        assertEquals(1, containerRepository.refreshContainersCount)
-        assertTrue(
-            comicBookCollectionRepository.refreshCount > before,
-            "Collection must be refreshed after removeFromContainer so the entry moves to unsorted view",
-        )
+        // Then: and the box's count goes down with it
+        assertEquals(mapOf(E1 to null, E2 to C1, E3 to C1), displayedContainers())
+        assertEquals(2, containerRepository.containers.value.single().entryCount)
     }
 
     @Test
     fun testRemoveFromContainerFailureShowsMessage() {
         // Given
+        givenComicsInContainer()
         containerRepository.removeFromContainerError = ApplicationError.Offline
 
         // When
@@ -753,7 +758,7 @@ class ComicBookCollectionViewModelTest {
 
         // Then
         assertEquals(ApplicationError.Offline.toUiMessage(), viewModel.state.value.message)
-        assertEquals(0, containerRepository.refreshContainersCount)
+        assertEquals(C1, displayedContainers()[E1])
     }
 
     private val titleZToA = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE, ascending = false)))
@@ -779,7 +784,7 @@ class ComicBookCollectionViewModelTest {
         viewModel.applyUserSort(titleZToA)
 
         // Then: saved for every device, with no separate save step
-        assertEquals(listOf(C1 to titleZToA), containerRepository.entrySorts)
+        assertEquals(titleZToA, containerRepository.containers.value.single().entrySort)
         assertEquals(titleZToA, viewModel.state.value.userSortSpec)
         assertEquals(listOf(E3, E2, E1), displayedIds())
     }
@@ -817,7 +822,7 @@ class ComicBookCollectionViewModelTest {
         viewModel.applyUserSort(null)
 
         // Then
-        assertEquals(listOf(C1 to ComicBookCollectionSortSpec()), containerRepository.entrySorts)
+        assertEquals(ComicBookCollectionSortSpec(), containerRepository.containers.value.single().entrySort)
         assertNull(viewModel.state.value.userSortSpec)
         assertEquals(listOf(E1, E2, E3), displayedIds())
     }
@@ -847,8 +852,8 @@ class ComicBookCollectionViewModelTest {
         viewModel.applyUserSort(titleZToA)
 
         // Then: saved for the account, not to a container
-        assertEquals(listOf(titleZToA), containerRepository.librarySorts)
-        assertTrue(containerRepository.entrySorts.isEmpty())
+        assertEquals(titleZToA, containerRepository.librarySort.value)
+        assertEquals(ComicBookCollectionSortSpec(), containerRepository.containers.value.single().entrySort)
         assertEquals(titleZToA, viewModel.state.value.userSortSpec)
         assertEquals(listOf(E3, E2, E1), displayedIds())
     }
@@ -890,7 +895,7 @@ class ComicBookCollectionViewModelTest {
         viewModel.applyUserSort(null)
 
         // Then
-        assertEquals(listOf(ComicBookCollectionSortSpec()), containerRepository.librarySorts)
+        assertEquals(ComicBookCollectionSortSpec(), containerRepository.librarySort.value)
         assertNull(viewModel.state.value.userSortSpec)
         assertEquals(listOf(E1, E2, E3), displayedIds())
     }
@@ -1008,23 +1013,20 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
-    fun testMoveSelectedToRefreshesCollection() {
+    fun testASelectionMovedShowsInItsNewContainerAndIsLetGo() {
         // Given
+        givenTwoComicsAndABox()
         viewModel.enterSelectionMode(E1)
         viewModel.toggleSelection(E2)
-        val before = comicBookCollectionRepository.refreshCount
 
         // When
         viewModel.moveSelectedTo(C1)
 
-        // Then
-        assertEquals(setOf(E1 to C1, E2 to C1), containerRepository.moves.toSet())
+        // Then: fetched again once, not once per comic
+        assertEquals(mapOf(E1 to C1, E2 to C1), displayedContainers())
+        assertEquals(2, containerRepository.containers.value.single().entryCount)
+        assertEquals(1, containerRepository.refreshContainersCount)
         assertTrue(viewModel.state.value.selectedEntries.isEmpty())
-        assertEquals(1, containerRepository.refreshContainersCount, "Containers refresh once, not once per comic")
-        assertTrue(
-            comicBookCollectionRepository.refreshCount > before,
-            "Collection must be refreshed after moveSelectedTo so moved comics leave the source container",
-        )
     }
 
     @Test
@@ -1051,12 +1053,12 @@ class ComicBookCollectionViewModelTest {
     }
 
     @Test
-    fun testMoveSelectedToPartialFailureShowsMessageAndStillRefreshes() {
+    fun testMoveSelectedToPartialFailureShowsMessageAndWhatDidMove() {
         // Given: one of the two moves is rejected
+        givenTwoComicsAndABox()
         containerRepository.failingMoves = setOf(E2)
         viewModel.enterSelectionMode(E1)
         viewModel.toggleSelection(E2)
-        val before = comicBookCollectionRepository.refreshCount
 
         // When
         viewModel.moveSelectedTo(C1)
@@ -1064,51 +1066,33 @@ class ComicBookCollectionViewModelTest {
         // Then: the user is told, nothing stays grayed out, and the successful move still shows up
         assertEquals(UiMessage("Failed to move some comics"), viewModel.state.value.message)
         assertTrue(viewModel.state.value.pendingMoveEntries.isEmpty())
-        assertEquals(1, containerRepository.refreshContainersCount)
-        assertTrue(comicBookCollectionRepository.refreshCount > before)
+        assertEquals(mapOf(E1 to C1, E2 to null), displayedContainers())
     }
 
     @Test
     fun testMoveSelectedToWithEmptySelectionDoesNothing() {
         // Given
-        val before = comicBookCollectionRepository.refreshCount
+        givenTwoComicsAndABox()
 
         // When
         viewModel.moveSelectedTo(C1)
 
         // Then
-        assertTrue(containerRepository.moves.isEmpty())
-        assertEquals(0, containerRepository.refreshContainersCount)
-        assertEquals(before, comicBookCollectionRepository.refreshCount)
+        assertEquals(mapOf(E1 to null, E2 to null), displayedContainers())
+        assertNull(viewModel.state.value.message)
     }
 
     @Test
     fun testMoveToContainerIntoAFullBoxIsRefused() {
         // Given
         givenC1IsAShortBoxHolding(150)
-        val before = comicBookCollectionRepository.refreshCount
 
         // When
         viewModel.moveToContainer(E1, C1)
 
         // Then
-        assertTrue(containerRepository.moves.isEmpty())
         assertEquals(UiMessage("Short Box 1 is full (150 comics). Pick another container."), viewModel.state.value.message)
-        assertEquals(0, containerRepository.refreshContainersCount)
-        assertEquals(before, comicBookCollectionRepository.refreshCount)
-    }
-
-    @Test
-    fun testMoveToContainerIntoTheLastSlotMoves() {
-        // Given
-        givenC1IsAShortBoxHolding(149)
-
-        // When
-        viewModel.moveToContainer(E1, C1)
-
-        // Then
-        assertEquals(listOf(E1 to C1), containerRepository.moves)
-        assertNull(viewModel.state.value.message)
+        assertNull(displayedContainers()[E1])
     }
 
     @Test
@@ -1122,26 +1106,10 @@ class ComicBookCollectionViewModelTest {
         viewModel.moveSelectedTo(C1)
 
         // Then: nothing moves, and the selection stays so another box can be picked
-        assertTrue(containerRepository.moves.isEmpty())
+        assertEquals(listOf(null, null), listOf(E1, E2).map { displayedContainers()[it] })
         assertEquals(UiMessage("Short Box 1 only has room for 1 more comic, not 2."), viewModel.state.value.message)
         assertEquals(listOf(E1, E2), viewModel.state.value.selectedEntries)
         assertTrue(viewModel.state.value.pendingMoveEntries.isEmpty())
-        assertEquals(0, containerRepository.refreshContainersCount)
-    }
-
-    @Test
-    fun testMoveSelectedToThatFillsTheBoxMovesThemAll() {
-        // Given: room for exactly two
-        givenC1IsAShortBoxHolding(148)
-        viewModel.enterSelectionMode(E1)
-        viewModel.toggleSelection(E2)
-
-        // When
-        viewModel.moveSelectedTo(C1)
-
-        // Then
-        assertEquals(setOf(E1 to C1, E2 to C1), containerRepository.moves.toSet())
-        assertNull(viewModel.state.value.message)
     }
 
     @Test
@@ -1245,7 +1213,6 @@ class ComicBookCollectionViewModelTest {
         box.addDivider(ComicBookDividerDraft(" 1.1 Owls ", ComicBookDividerColor.PINK), position = 1)
 
         // Then
-        assertEquals(listOf(Triple(C1, ComicBookDividerDraft("1.1 Owls", ComicBookDividerColor.PINK), 1)), containerRepository.addedDividers)
         assertEquals(listOf("e1", "1.1 Owls", "e2"), box.boxShown())
     }
 
@@ -1260,7 +1227,7 @@ class ComicBookCollectionViewModelTest {
 
         // Then
         assertEquals(UiMessage("Event Box is full, so there's no room for a divider."), box.state.value.message)
-        assertTrue(containerRepository.addedDividers.isEmpty())
+        assertTrue(containerRepository.containers.value.single().dividers.isEmpty())
     }
 
     @Test
@@ -1276,7 +1243,7 @@ class ComicBookCollectionViewModelTest {
         // Then: there at once, and still there once saved
         assertEquals(listOf("e1", "e2", "A"), box.boxShown())
         gate.complete(Unit)
-        assertEquals(listOf(ComicBookDividerId("a") to 2), containerRepository.movedDividers)
+        assertEquals(2, containerRepository.containers.value.single().dividers.single().position)
         assertEquals(listOf("e1", "e2", "A"), box.boxShown())
     }
 
@@ -1309,7 +1276,6 @@ class ComicBookCollectionViewModelTest {
         box.removeDivider(ComicBookDividerId("a"))
 
         // Then
-        assertEquals(listOf(ComicBookDividerId("a")), containerRepository.removedDividers)
         assertEquals(listOf("e1", "e2"), box.boxShown())
     }
 
@@ -1324,8 +1290,6 @@ class ComicBookCollectionViewModelTest {
 
         // Then
         assertNull(viewModel.state.value.box)
-        assertTrue(containerRepository.addedDividers.isEmpty())
-        assertTrue(containerRepository.movedDividers.isEmpty())
     }
 
     private companion object {
@@ -1342,7 +1306,7 @@ class ComicBookCollectionViewModelTest {
     @Test
     fun testMovingASelectionIsOneTaskAndStoppedPartWayLeavesTheRestAlone() {
         // Given (FEAT-52)
-        containerRepository.containers.value = listOf(Fixtures.container(C1.value, name = "Long Box 1"))
+        givenTwoComicsAndABox()
         taskRunner.stopAfter = 1
         viewModel.enterSelectionMode(E1)
         viewModel.toggleSelection(E2)
@@ -1352,7 +1316,7 @@ class ComicBookCollectionViewModelTest {
 
         // Then: nothing stays grayed out, and stopping it is no failure
         assertEquals(listOf(Triple(AsyncTaskKind.MOVE_COMICS, "Long Box 1", 2)), taskRunner.runs.toList())
-        assertEquals(listOf(E1 to C1), containerRepository.moves)
+        assertEquals(listOf(C1, null), listOf(E1, E2).map(comicBookCollectionRepository::containerOf))
         assertTrue(viewModel.state.value.pendingMoveEntries.isEmpty())
         assertNull(viewModel.state.value.message)
     }

@@ -1,13 +1,15 @@
 package com.guturner.longbox.domain.marketplace.usecases
 
 import com.guturner.longbox.domain.Fixtures
+import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
+import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.marketplace.entities.MarketplaceListings
 import com.guturner.longbox.domain.marketplace.entities.PreferredListing
 import com.guturner.longbox.domain.marketplace.entities.PriceCheck
 import com.guturner.longbox.domain.marketplace.entities.SellerLookup
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceRepository
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -87,11 +89,18 @@ class PriceCheckComicBookUseCaseTest {
     }
 
     @Test
-    fun testInvokeAsksTheMarketplace() = runTest {
-        // Given / When
-        useCase(PriceCheck("Batman", "2"))
+    fun testACopyWhoseBarcodeCantBeReadStartsFromItsCoversName() {
+        // Given
+        val entry = ComicBookCollectionEntry(
+            ComicBookCollectionEntryId("e"),
+            "not a barcode",
+            ComicBookCollectionEntryLifecycleState.IN_STACK,
+            batman2,
+            ownedCoverName = "1:25 Ratio",
+            addedAtEpochMillis = 0,
+        )
 
         // Then
-        assertEquals(listOf(PriceCheck("Batman", "2")), asked)
+        assertEquals(PriceCheck("Batman", "2", cover = "1:25 Ratio"), useCase.startingPoint(entry))
     }
 }

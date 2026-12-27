@@ -1,6 +1,6 @@
 package com.guturner.longbox.domain.tagging.usecases
 
-import com.guturner.longbox.domain.MockUserStoryArcRepository
+import com.guturner.longbox.domain.FakeUserStoryArcRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
@@ -18,7 +18,7 @@ class SaveUserStoryArcUseCaseTest {
 
     private val knightfall = UserStoryArc(UserStoryArcId("k"), "Knightfall", catalogId = StoryArcId(42))
     private val mine = UserStoryArc(UserStoryArcId("m"), "Batman reading order")
-    private val repository = MockUserStoryArcRepository(listOf(knightfall, mine))
+    private val repository = FakeUserStoryArcRepository(listOf(knightfall, mine))
     private val save = SaveUserStoryArcUseCase(repository)
 
     @Test

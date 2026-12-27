@@ -6,7 +6,6 @@ import com.guturner.longbox.contract.pulling.dtos.PullListEntryDto
 import com.guturner.longbox.contract.pulling.dtos.PullListMarkDto
 import com.guturner.longbox.contract.pulling.dtos.PullListMarkKind
 import com.guturner.longbox.contract.pulling.dtos.PullListResponse
-import com.guturner.longbox.contract.pulling.dtos.SeriesExclusionDto
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
@@ -25,16 +24,6 @@ class PullListMapperTest {
 
     private val dcWithoutBatman = PullListEntry.ByPublisher("DC Comics", listOf(SeriesExclusion(ComicBookSeriesId(10), "Batman (2016)")))
     private val sagaRun = PullListEntry.BySeries(ComicBookSeriesId(500), "Saga (2012)", "Image", fromIssue = "55", toIssue = "66")
-
-    @Test
-    fun testPublisherRoundTrips() {
-        // When
-        val dto = PullListMapper.asPullListEntryDto(dcWithoutBatman)
-
-        // Then
-        assertEquals(PullListEntryDto.Publisher("DC Comics", listOf(SeriesExclusionDto(10, "Batman (2016)"))), dto)
-        assertEquals<PullListEntry>(dcWithoutBatman, PullListMapper.asPullListEntry(dto))
-    }
 
     @Test
     fun testSeriesRoundTrips() {

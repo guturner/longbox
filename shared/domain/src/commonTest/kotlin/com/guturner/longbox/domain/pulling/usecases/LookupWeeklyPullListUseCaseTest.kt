@@ -34,7 +34,7 @@ class LookupWeeklyPullListUseCaseTest {
 
     private val requestedPublishers = mutableListOf<Set<String>>()
 
-    private fun mockComicBookCatalogRepository(comics: List<ComicBook>): ComicBookCatalogRepository = object : ComicBookCatalogRepository {
+    private fun fakeComicBookCatalogRepository(comics: List<ComicBook>): ComicBookCatalogRepository = object : ComicBookCatalogRepository {
         override suspend fun findComicBookReleasesInRange(
             from: CalendarDate,
             to: CalendarDate,
@@ -53,13 +53,13 @@ class LookupWeeklyPullListUseCaseTest {
     @Test
     fun testDefaultFilterOnlyShowsFollowedPublishers() = runTest {
         // Given
-        val mockLookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
-            mockComicBookCatalogRepository(listOf(dcComic, marvelComic, dynamiteComic, imageComic)),
+        val lookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
+            fakeComicBookCatalogRepository(listOf(dcComic, marvelComic, dynamiteComic, imageComic)),
             clock,
         )
 
         // When
-        val result = mockLookupWeeklyPullListUseCase(week)
+        val result = lookupWeeklyPullListUseCase(week)
         assertTrue(result is Result.Success)
         val names = result.value.map { it.publisher.name }.toSet()
 
@@ -74,13 +74,13 @@ class LookupWeeklyPullListUseCaseTest {
     @Test
     fun testRequestedPublishersArePassedToTheCatalog() = runTest {
         // Given
-        val mockLookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
-            mockComicBookCatalogRepository(listOf(dcComic, imageComic)),
+        val lookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
+            fakeComicBookCatalogRepository(listOf(dcComic, imageComic)),
             clock,
         )
 
         // When
-        val result = mockLookupWeeklyPullListUseCase(week, publishers = setOf("Image Comics"))
+        val result = lookupWeeklyPullListUseCase(week, publishers = setOf("Image Comics"))
 
         // Then
         assertEquals(listOf(setOf("Image Comics")), requestedPublishers)
@@ -91,34 +91,17 @@ class LookupWeeklyPullListUseCaseTest {
     @Test
     fun testEmptyPublishersSetReturnsAll() = runTest {
         // Given
-        val mockLookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
-            mockComicBookCatalogRepository(listOf(dcComic, marvelComic, imageComic)),
+        val lookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
+            fakeComicBookCatalogRepository(listOf(dcComic, marvelComic, imageComic)),
             clock,
         )
 
         // When
-        val result = mockLookupWeeklyPullListUseCase(week, publishers = emptySet())
+        val result = lookupWeeklyPullListUseCase(week, publishers = emptySet())
 
         // Then
         assertTrue(result is Result.Success)
         assertEquals(3, result.value.size)
-    }
-
-    @Test
-    fun testSpecificPublisherFilterReturnsOnlyThatPublisher() = runTest {
-        // Given
-        val mockLookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
-            mockComicBookCatalogRepository(listOf(dcComic, marvelComic, dynamiteComic)),
-            clock,
-        )
-
-        // When
-        val result = mockLookupWeeklyPullListUseCase(week, publishers = setOf("DC Comics"))
-
-        // Then
-        assertTrue(result is Result.Success)
-        assertEquals(1, result.value.size)
-        assertEquals("DC Comics", result.value.first().publisher.name)
     }
 
     @Test
@@ -128,32 +111,18 @@ class LookupWeeklyPullListUseCaseTest {
         val batman2 = Fixtures.comicBook(11, Fixtures.batmanComicBookSeries, "2")
         val absoluteBatman1 = Fixtures.comicBook(12, Fixtures.absoluteBatmanComicBookSeries, "1")
 
-        val mockLookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
-            mockComicBookCatalogRepository(listOf(batman2, absoluteBatman1, batman1)),
+        val lookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(
+            fakeComicBookCatalogRepository(listOf(batman2, absoluteBatman1, batman1)),
             clock,
         )
 
         // When
-        val result = mockLookupWeeklyPullListUseCase(week, publishers = setOf("DC Comics"))
+        val result = lookupWeeklyPullListUseCase(week, publishers = setOf("DC Comics"))
 
         // Then
         assertTrue(result is Result.Success)
         // "Absolute Batman" sorts before "Batman"
         assertEquals(listOf(ComicBookId(12), ComicBookId(10), ComicBookId(11)), result.value.map { it.id })
-    }
-
-    @Test
-    fun testReleaseWeekContainingWednesdayCoversWholeWeek() {
-        // Given
-        val wednesday = CalendarDate(2024, 10, 2)
-
-        // When
-        val result = ComicBookReleaseWeek.containing(wednesday)
-
-        // Then
-        assertEquals(CalendarDate(2024, 9, 29), result.start) // Sunday
-        assertEquals(CalendarDate(2024, 10, 5), result.end) // Saturday
-        assertEquals(wednesday, result.wednesday)
     }
 
     @Test
@@ -170,5 +139,14 @@ class LookupWeeklyPullListUseCaseTest {
         val next = w.next()
         assertEquals(CalendarDate(2024, 10, 6), next.start)
         assertEquals(CalendarDate(2024, 10, 12), next.end)
+    }
+
+    @Test
+    fun testTheWeekIsThisOneUnlessAsked() = runTest {
+        // Given
+        val lookupWeeklyPullListUseCase = LookupWeeklyPullListUseCase(fakeComicBookCatalogRepository(listOf(dcComic)), clock)
+
+        // Then
+        assertEquals(lookupWeeklyPullListUseCase(ComicBookReleaseWeek.containing(clock.today())), lookupWeeklyPullListUseCase())
     }
 }

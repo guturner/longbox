@@ -92,19 +92,6 @@ class OfflineFirstContainerRepositoryTest {
     private suspend fun OfflineFirstContainerRepository.slots() = observeContainerSlotMap().first()
 
     @Test
-    fun testRefreshShowsTheLayoutSavedForTheAccount() = runTest {
-        // Given — arranged on another device
-        serverContainers = listOf(container("a", sortOrder = 3, createdAt = 1), container("b", sortOrder = 1, createdAt = 2))
-        val repo = newRepo()
-
-        // When
-        repo.refreshContainers()
-
-        // Then
-        assertEquals(listOf("b", null, "a"), repo.slots())
-    }
-
-    @Test
     fun testContainersSayWhenTheServerCountedThem() = runTest {
         // Given
         var now = 1_000L

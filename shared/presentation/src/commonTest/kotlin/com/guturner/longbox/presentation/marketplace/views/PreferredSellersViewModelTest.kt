@@ -2,6 +2,7 @@ package com.guturner.longbox.presentation.marketplace.views
 
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.marketplace.entities.SellerNames
 import com.guturner.longbox.domain.marketplace.repositories.PreferredSellerRepository
 import com.guturner.longbox.presentation.common.Loadable
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -25,8 +27,9 @@ class PreferredSellersViewModelTest {
         var stored = listOf("tfaw", "mycomicshop")
         val saves = mutableListOf<List<String>>()
         var refuse: ApplicationError? = null
+        var unreachable = false
 
-        override suspend fun preferredSellers(): Result<List<String>> = Result.Success(stored)
+        override suspend fun preferredSellers(): Result<List<String>> = if (unreachable) Result.Failure(ApplicationError.Offline) else Result.Success(stored)
 
         override suspend fun save(sellers: List<String>): Result<List<String>> {
             saves += sellers
@@ -138,5 +141,40 @@ class PreferredSellersViewModelTest {
 
         // Then
         assertNull(vm.state.value.message)
+    }
+
+    @Test
+    fun testNothingCanBeChangedBeforeTheListIsRead() = runTest {
+        // Given: the server can't be reached, so what's on the list isn't known
+        repository.unreachable = true
+        val vm = PreferredSellersViewModel(repository)
+        vm.setDraft("midtowncomics")
+
+        // When
+        vm.add()
+        vm.remove("tfaw")
+        vm.move(0, 1)
+        vm.finishMove()
+
+        // Then: saving now would replace a list the user can't see
+        assertIs<Loadable.Failed>(vm.state.value.sellers)
+        assertEquals(emptyList(), repository.saves)
+    }
+
+    @Test
+    fun testMovesThatGoNowhereAreIgnoredAndAFullListSaysSo() = runTest {
+        // Given
+        repository.stored = List(SellerNames.MAX_SELLERS) { "seller$it" }
+        val vm = PreferredSellersViewModel(repository)
+
+        // When
+        listOf(0 to 0, -1 to 1, 0 to SellerNames.MAX_SELLERS, SellerNames.MAX_SELLERS to 0).forEach { (from, to) -> vm.move(from, to) }
+        vm.setDraft("onemore")
+        vm.add()
+
+        // Then
+        assertEquals(repository.stored, vm.sellers())
+        assertEquals("Up to ${SellerNames.MAX_SELLERS} preferred sellers.", vm.state.value.message?.text)
+        assertEquals(emptyList(), repository.saves)
     }
 }

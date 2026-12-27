@@ -10,9 +10,9 @@ import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
+import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
+import com.guturner.longbox.presentation.FakeUserStoryArcRepository
 import com.guturner.longbox.presentation.Fixtures
-import com.guturner.longbox.presentation.MockComicBookCollectionRepository
-import com.guturner.longbox.presentation.MockUserStoryArcRepository
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.tagging.states.ArcAttachment
 import com.guturner.longbox.presentation.tagging.states.UserStoryArcRow
@@ -36,8 +36,8 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class UserStoryArcsViewModelTest {
 
-    private val arcs = MockUserStoryArcRepository()
-    private val collection = MockComicBookCollectionRepository()
+    private val collection = FakeComicBookCollectionRepository()
+    private val arcs = FakeUserStoryArcRepository(collection)
     private lateinit var viewModel: UserStoryArcsViewModel
     private val mainDispatcher = UnconfinedTestDispatcher()
 
@@ -169,17 +169,22 @@ class UserStoryArcsViewModelTest {
     }
 
     @Test
-    fun testToggleAttachesThenRefreshesTheCollection() {
+    fun testToggleAttachesTheArcThenTakesItOffAgain() {
         // Given
-        val before = collection.refreshCount
+        fun knightfallOnE1() = viewModel.state.value.choicesFor(listOf(e1)).single { it.arc == knightfall }.attachment
+
+        // When
+        viewModel.toggle(knightfall.id, listOf(e1))
+
+        // Then: shown on the comic straight away
+        assertEquals(ArcAttachment.ALL, knightfallOnE1())
+        assertTrue(viewModel.state.value.busyArcIds.isEmpty())
 
         // When
         viewModel.toggle(knightfall.id, listOf(e1))
 
         // Then
-        assertEquals(listOf(knightfall.id to listOf(e1)), arcs.attached)
-        assertTrue(collection.refreshCount > before)
-        assertTrue(viewModel.state.value.busyArcIds.isEmpty())
+        assertEquals(ArcAttachment.NONE, knightfallOnE1())
     }
 
     @Test
@@ -258,7 +263,8 @@ class UserStoryArcsViewModelTest {
         viewModel.toggle(knightfall.id, emptyList())
 
         // Then
-        assertTrue(arcs.attached.isEmpty() && arcs.detached.isEmpty())
+        assertTrue(viewModel.state.value.busyArcIds.isEmpty())
+        assertNull(viewModel.state.value.message)
     }
 
     @Test
@@ -270,7 +276,6 @@ class UserStoryArcsViewModelTest {
         viewModel.delete(readingOrder)
 
         // Then
-        assertEquals(listOf(readingOrder.id), arcs.deleted)
         assertEquals(listOf(knightfall), viewModel.state.value.rows.map { it.arc })
         assertTrue(collection.refreshCount > before)
         assertEquals(UiMessage("Removed Reading order from your arcs.", isError = false), viewModel.state.value.message)

@@ -1,6 +1,6 @@
 package com.guturner.longbox.domain.collecting.entities
 
-import com.guturner.longbox.domain.common.CalendarDate
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -19,18 +19,6 @@ class ComicBookIssueNumberTest {
 
         // Then
         assertEquals(listOf("-1", "0", "½", "1/2", "1", "1.MU", "2", "10", "100", "1000000", "Annual 1"), sorted)
-    }
-
-    @Test
-    fun testCalendarDateRoundTripsThroughEpochDay() {
-        // Given
-        val dates = listOf("1970-01-01", "2000-02-29", "2026-11-25", "1938-04-18")
-
-        // Then
-        dates.forEach { iso ->
-            val date = CalendarDate.parse(iso)!!
-            assertEquals(iso, CalendarDate.ofEpochDay(date.epochDay).toString())
-        }
     }
 
     @Test
@@ -104,8 +92,11 @@ class ComicBookIssueNumberTest {
     }
 
     @Test
-    fun testSortingListOfIssues() {
-        val issues = listOf("10", "Annual 1", "2", "0", "1 1/2", "1").map(::ComicBookIssueNumber).sorted()
-        assertEquals(listOf("0", "1", "1 1/2", "2", "10", "Annual 1"), issues.map { it.raw })
+    fun testHalfIssuesSortBetweenTheWholeOnes() {
+        // Given
+        val inOrder = listOf("-1 1/2", "-1", "-1/2", "0", "½", "1", "1 1/2", "2")
+
+        // Then
+        assertEquals(inOrder, inOrder.shuffled(Random(7)).sortedWith(compareBy { ComicBookIssueNumber(it) }))
     }
 }

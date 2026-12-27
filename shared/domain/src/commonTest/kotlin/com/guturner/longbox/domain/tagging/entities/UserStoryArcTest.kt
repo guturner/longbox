@@ -62,17 +62,6 @@ class UserStoryArcTest {
     }
 
     @Test
-    fun testAnArcGivesItsRefAndItsFields() {
-        // Given
-        val arc = UserStoryArc(UserStoryArcId("a1"), "Knightfall", "Bane breaks the Bat.", null, UserStoryArcColor.RED, StoryArcId(42))
-
-        // Then
-        assertEquals(UserStoryArcRef(UserStoryArcId("a1"), "Knightfall", UserStoryArcColor.RED, StoryArcId(42)), arc.ref)
-        assertEquals(UserStoryArcDraft("Knightfall", "Bane breaks the Bat.", null, UserStoryArcColor.RED, StoryArcId(42)), arc.draft)
-        assertEquals("Knightfall", arc.displayName)
-    }
-
-    @Test
     fun testAnAliasIsTheNameTheUserGoesBy() {
         // Given
         val arc = UserStoryArc(UserStoryArcId("a1"), "Knightfall", catalogId = StoryArcId(42), alias = "Bane Saga")

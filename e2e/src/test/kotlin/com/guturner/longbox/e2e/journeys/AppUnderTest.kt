@@ -1,6 +1,10 @@
 package com.guturner.longbox.e2e.journeys
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -29,6 +33,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.e2e.Longbox
 import com.guturner.longbox.ui.LongboxApp
 import com.guturner.longbox.ui.PlatformServices
@@ -37,6 +42,7 @@ import com.guturner.longbox.ui.QrLabelOutputKind
 import com.guturner.longbox.ui.QrLabelOutputResult
 import com.guturner.longbox.ui.ScannerContent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -95,6 +101,8 @@ class TestPlatform(
 @OptIn(ExperimentalTestApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 fun Longbox.app(
     platform: PlatformServices = TestPlatform(googleToken(Longbox.OWNER)),
+    /** The container whose QR label was scanned to open the app, if one was. */
+    scannedLabel: ContainerId? = null,
     journey: ComposeUiTest.() -> Unit,
 ) {
     val (graph, network) = appGraphDevice()
@@ -118,7 +126,10 @@ fun Longbox.app(
                     LocalViewModelStoreOwner provides object : ViewModelStoreOwner {
                         override val viewModelStore = viewModels
                     },
-                ) { LongboxApp(graph, shell) }
+                ) {
+                    var pending by remember { mutableStateOf(scannedLabel?.value) }
+                    LongboxApp(graph, shell, pendingContainerId = pending, onContainerNavConsumed = { pending = null })
+                }
             }
             val test = Thread.currentThread().stackTrace.map { it.methodName }.lastOrNull { it.startsWith("test") } ?: "journey"
             try {

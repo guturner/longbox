@@ -77,4 +77,21 @@ class ComicVineMapperTest {
         assertNull(ComicVineMapper.asStoryArcRef(ComicVineRef(1, " ")))
         assertNull(ComicVineMapper.asStoryArcRef(ComicVineRef(1, null)))
     }
+
+    @Test
+    fun testCreditsWithoutANameAndAnArcWithNothingButOneAreTidied() {
+        // Given
+        val issue = ComicVineIssue(
+            1,
+            storyArcCredits = listOf(ComicVineRef(1), ComicVineRef(2, " "), ComicVineRef(3, " Owls ")),
+            characterCredits = listOf(ComicVineRef(4), ComicVineRef(5, ""), ComicVineRef(6, "Batman")),
+        )
+
+        // Then
+        assertEquals(listOf("Owls"), ComicVineMapper.asIssueDetails(issue).storyArcs?.map { it.name })
+        assertEquals(listOf("Batman"), ComicVineMapper.asIssueDetails(issue).characters?.map { it.name })
+        val arc = ComicVineMapper.asStoryArc(ComicVineStoryArc(7, "Owls", deck = " "))
+        assertNull(arc.description)
+        assertNull(arc.imageUrl)
+    }
 }

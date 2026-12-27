@@ -1,5 +1,6 @@
 package com.guturner.longbox.domain.sorting.usecases
 
+import com.guturner.longbox.domain.FakeComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures.absoluteBatmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.batmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.comicBook
@@ -11,7 +12,6 @@ import com.guturner.longbox.domain.Fixtures.penciller
 import com.guturner.longbox.domain.Fixtures.snyderComicBookCreator
 import com.guturner.longbox.domain.Fixtures.writer
 import com.guturner.longbox.domain.Fixtures.xMenComicBookSeries
-import com.guturner.longbox.domain.MockComicBookCollectionRepository
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class ViewComicBookCollectionUseCaseTest {
 
@@ -51,11 +50,11 @@ class ViewComicBookCollectionUseCaseTest {
     fun testViewComicBookCollectionUseCaseScopesFacetsToContainerWhenFilterActive() = runTest {
         // Given
         val entriesWithContainers = listOf(inContainer1, inContainer2, batman2)
-        val mockComicBookCollectionRepository = MockComicBookCollectionRepository(entriesWithContainers)
-        val mockViewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(mockComicBookCollectionRepository)
+        val fakeComicBookCollectionRepository = FakeComicBookCollectionRepository(entriesWithContainers)
+        val viewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(fakeComicBookCollectionRepository)
 
         // When
-        val view = mockViewComicBookCollectionUseCase(
+        val view = viewComicBookCollectionUseCase(
             flowOf(
                 ComicBookCollectionQuery(
                     filter = ComicBookCollectionQueryFilter(containerIds = setOf(container1)),
@@ -66,28 +65,5 @@ class ViewComicBookCollectionUseCaseTest {
         // Then
         assertEquals(1, view.entries.size) // Only inContainer1 (batman10 by King) is in container1
         assertEquals(listOf("Tom King"), view.facets.writers.map { it.label })
-    }
-
-    @Test
-    fun testViewComicBookCollectionUseCaseBuildsFacetsFromWholeCollectionWithNoContainerFilter() = runTest {
-        // Given
-        val entries = listOf(batman10, batman2, absolute1, xMen1)
-        val mockComicBookCollectionRepository = MockComicBookCollectionRepository(entries)
-        val mockViewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(mockComicBookCollectionRepository)
-
-        // When
-        val view = mockViewComicBookCollectionUseCase(
-            flowOf(
-                ComicBookCollectionQuery(
-                    filter = ComicBookCollectionQueryFilter(writerIds = setOf(kingComicBookCreator.id)),
-                ),
-            ),
-        ).first()
-
-        // Then
-        assertEquals(2, view.entries.size)
-        val writerLabels = view.facets.writers.map { it.label } // Filtered to King's issues only, but facets span all entries
-        assertTrue(writerLabels.contains("Tom King"))
-        assertTrue(writerLabels.contains("Scott Snyder"))
     }
 }

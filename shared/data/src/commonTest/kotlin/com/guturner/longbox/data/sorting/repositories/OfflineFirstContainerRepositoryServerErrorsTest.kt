@@ -139,4 +139,41 @@ class OfflineFirstContainerRepositoryServerErrorsTest {
         assertEquals(entry, taken.id)
         assertEquals(null, taken.containerId)
     }
+
+    @Test
+    fun testAChangeMadeBeforeTheContainersWereEverFetchedStillReachesTheServer() = runTest {
+        // Given: nothing on the device yet
+        body = """{"id":"box-1","name":"Long Box 2","kind":"LONG_BOX","entryCount":0,"createdAtEpochMillis":0}"""
+
+        for ((name, change) in boxChanges.drop(1) + everyChange.filter { it.first in setOf("reorder", "delete") }) {
+            // When / Then
+            assertIs<Result.Success<*>>(change(), name)
+        }
+    }
+
+    @Test
+    fun testAnEntryInAStateThisAppDoesNotKnowIsUnexpected() = runTest {
+        // Given: from a newer server
+        body = """{"id":"entry-1","scannedCode":"759606095582","status":"GRADED","addedAtEpochMillis":0}"""
+
+        // When / Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("invalid entry response")), repo.moveComicBookCollectionEntryToContainer(entry, box))
+    }
+
+    @Test
+    fun testAFailedFetchSaysWhy() = runTest {
+        // Given
+        status = HttpStatusCode.InternalServerError
+        body = """{"code":"internal","message":"Something went wrong"}"""
+
+        // When / Then
+        assertEquals(Result.Failure(ApplicationError.Unexpected("Something went wrong")), repo.refreshContainers())
+
+        // When / Then: busy, with how long to wait if it said
+        status = HttpStatusCode.TooManyRequests
+        body = """{"code":"rate_limited","message":"Busy","retryAfterSeconds":60}"""
+        assertEquals(Result.Failure(ApplicationError.RateLimited(60)), repo.refreshContainers())
+        body = ""
+        assertEquals(Result.Failure(ApplicationError.RateLimited(null)), repo.refreshContainers())
+    }
 }

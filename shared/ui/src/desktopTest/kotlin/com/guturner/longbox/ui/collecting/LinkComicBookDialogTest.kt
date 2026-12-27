@@ -1,5 +1,8 @@
 package com.guturner.longbox.ui.collecting
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -32,6 +35,7 @@ import com.guturner.longbox.presentation.collecting.states.LinkComicBookStep
 import com.guturner.longbox.presentation.collecting.views.LinkComicBookViewModel
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.UiMessage
+import com.guturner.longbox.ui.collecting.LinkComicBookDialog
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -248,5 +252,27 @@ class LinkComicBookDialogTest {
         // Then
         assertEquals(listOf(ComicBookId(42)), linked)
         assertEquals(listOf("dismiss"), calls)
+    }
+
+    @Test
+    fun testEachWaitSaysWhatItsFor() = runComposeUiTest {
+        // Given
+        var state by mutableStateOf(seriesStep.copy(seriesQuery = "batman", seriesResults = Loadable.Loading))
+        setContent { LinkComicBookDialog(state, {}, {}, {}, {}, {}, {}, {}) }
+
+        // Then
+        onNodeWithText("Searching…").assertExists()
+
+        // When / Then
+        state = LinkComicBookState(scannedBarcode = "07148602498902", isPeriodical = true, barcodeMatches = Loadable.Loading)
+        onNodeWithText("Looking up issues with this barcode…").assertExists()
+
+        // When / Then
+        state = issueStep.copy(issues = Loadable.Loading)
+        onNodeWithText("Looking it up…").assertExists()
+
+        // When / Then
+        state = issueStep.copy(isLinking = true)
+        onNodeWithText("Linking…").assertExists()
     }
 }

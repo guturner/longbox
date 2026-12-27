@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -27,6 +28,7 @@ import com.guturner.longbox.presentation.sorting.states.CollectionTimeline
 import com.guturner.longbox.ui.LongboxRainbow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -195,5 +197,29 @@ class TimelineScrollbarTest {
         // Then
         onNodeWithTag(TIMELINE_SCROLLBAR_TAG).assertIsDisplayed()
         assertEquals(20, TIMELINE_MIN_COMICS)
+    }
+
+    @Test
+    fun testDraggingTheBarGoesThroughTheLibrary() = runComposeUiTest {
+        // Given: the bar shows once the grid moves
+        val grid = showGrid(titles)
+        onNodeWithTag("grid").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -100f))
+        }
+        mainClock.advanceTimeBy(500)
+        onNodeWithTag("grid").performTouchInput { up() }
+
+        // When: dragged from the top to the bottom of the track
+        onNodeWithTag(TIMELINE_SCROLLBAR_TAG).performTouchInput {
+            down(topCenter)
+            repeat(10) { moveBy(Offset(0f, height / 10f)) }
+        }
+        mainClock.advanceTimeBy(500)
+
+        // Then: at the end, in the last segment, while the finger's still down
+        assertFalse(grid().canScrollForward)
+        onNodeWithTag(TIMELINE_SEGMENT_LABEL_TAG).assertTextEquals("T")
+        onNodeWithTag(TIMELINE_SCROLLBAR_TAG).performTouchInput { up() }
     }
 }

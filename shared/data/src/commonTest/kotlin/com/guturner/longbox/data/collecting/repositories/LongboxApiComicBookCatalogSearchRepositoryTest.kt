@@ -53,7 +53,7 @@ class LongboxApiComicBookCatalogSearchRepositoryTest {
 
             "$API_V1/catalog/series" -> ok("""{"series":[{"id":500,"displayName":"Saga (2012)","publisher":{"id":7,"name":"Image"},"yearBegan":2012}]}""")
 
-            "$API_V1/catalog/issues" -> ok(
+            "$API_V1/catalog/issues", "$API_V1/catalog/issues/by-barcode" -> ok(
                 """{"issues":[{"id":140000,"publisher":{"id":2,"name":"DC Comics"},"series":{"id":500,"name":"Batman","sortName":"Batman",""" +
                     """"volume":1,"yearBegan":2024},"number":"1","coverA":{"name":"Cover A"}}]}""",
             )
@@ -129,5 +129,15 @@ class LongboxApiComicBookCatalogSearchRepositoryTest {
 
         // Then
         assertIs<Result.Failure>(result)
+    }
+
+    @Test
+    fun testSearchIssuesByBarcodeSendsIt() = runTest {
+        // When (FIX-101)
+        val result = search.searchIssuesByBarcode("07148602498902")
+
+        // Then
+        assertEquals(listOf(ComicBookId(140_000)), assertIs<Result.Success<List<ComicBook>>>(result).value.map { it.id })
+        assertEquals("07148602498902", requests.single().url.parameters["barcode"])
     }
 }

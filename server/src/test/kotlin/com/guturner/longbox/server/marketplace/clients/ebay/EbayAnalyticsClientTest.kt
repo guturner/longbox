@@ -18,6 +18,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,6 +31,8 @@ class EbayAnalyticsClientTest {
     private var clock = Instant.parse("2026-12-20T12:00:00Z").toEpochMilli()
     private val guard = EbayCredentialGuard()
 
+    private var tokenStatus = HttpStatusCode.OK
+
     private val usageRequests = mutableListOf<HttpRequestData>()
 
     /** What getRateLimits answers; replace per test. */
@@ -38,7 +41,7 @@ class EbayAnalyticsClientTest {
     private val http = HttpClient(
         MockEngine { request ->
             if (request.url.encodedPath.endsWith("/oauth2/token")) {
-                json("""{"access_token":"v^1.1#token-1","expires_in":7200,"token_type":"Application Access Token"}""")
+                json("""{"access_token":"v^1.1#token-1","expires_in":7200,"token_type":"Application Access Token"}""", tokenStatus)
             } else {
                 usageRequests += request
                 analytics(this, request)
@@ -158,5 +161,47 @@ class EbayAnalyticsClientTest {
               {"name":"buy.browse","rates":[{"count":50,"limit":5000,"remaining":4950,"reset":"2026-12-21T07:00:00.000Z","timeWindow":86400}]}
             ]}]}
             """.trimIndent()
+    }
+
+    @Test
+    fun testTroubleReachingEbayMeansNoCountFromIt() = runTest {
+        // Given: eBay down, answering nonsense, or not giving out a token
+        analytics = { throw IOException("connection reset") }
+
+        // When / Then
+        assertEquals(emptyList(), client.reported())
+
+        // When / Then
+        tokenStatus = HttpStatusCode.ServiceUnavailable
+        assertEquals(emptyList(), EbayAnalyticsClient(config, EbayTokenProvider(config, http, guard), guard, http, nowMillis = { clock }).reported())
+        assertEquals(1, usageRequests.size, "Nothing is asked without a token")
+    }
+
+    @Test
+    fun testRatesMissingAPartAreWorkedOutOrLeftOut() {
+        // Given
+        val rates = listOf(
+            EbayRate(timeWindow = 86_400, limit = 5_000, count = 50),
+            EbayRate(timeWindow = 3_600, limit = 500, reset = "tomorrow"),
+            EbayRate(timeWindow = 60, remaining = 10),
+            EbayRate(limit = 5_000, remaining = 10),
+        )
+
+        // When
+        val usage = EbayAnalyticsClient.usageOf(
+            EbayRateLimitsResponse(listOf(EbayRateLimit(apiName = null, resources = listOf(EbayRateLimitResource("buy.browse", rates))))),
+        )
+
+        // Then: the calls left follow from the calls made; without a limit or window there's nothing to show
+        assertEquals(listOf(ReportedUsage(86_400, 5_000, 4_950, null)), usage)
+    }
+
+    @Test
+    fun testAnAnswerItCantReadMeansNoCountFromEbay() = runTest {
+        // Given
+        analytics = { json("""{"rateLimits": "many"}""") }
+
+        // When / Then
+        assertEquals(emptyList(), client.reported())
     }
 }

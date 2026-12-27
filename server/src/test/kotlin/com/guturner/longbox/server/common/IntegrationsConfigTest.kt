@@ -110,6 +110,8 @@ class IntegrationsConfigTest {
             "capabilities:\n  storyArcs: [[metron]]" to "isn't a provider name",
             "providers:\n  comicvine: { enabled: maybe }" to "providers.comicvine.enabled must be true or false",
             "providers:\n  comicvine: { pacing: { hourly: 1 } }" to "providers.comicvine.pacing must be a single value",
+            "providers:\n  comicvine: { pacing: [1, 2] }" to "providers.comicvine.pacing must be a single value",
+            "providers:\n  1: {}" to "providers must be a set of name: value pairs",
             "providers:\n  comicvine: { limits: { hourly: 1 } }" to "providers.comicvine.limits.hourly must be a set of name: value pairs",
             "providers:\n  ComicVine: {}" to "\"ComicVine\" isn't a provider name",
             "providers: {\n" to "isn't valid YAML",
@@ -188,6 +190,11 @@ class IntegrationsConfigTest {
     @Test
     fun testMistakesInLimitsNameTheSetting() {
         val mistakes = mapOf(
+            "burst:" to "providers.metron.limits.burst.requests must be a whole number above 0",
+            "burst: { requests: 0, per: minute }" to "providers.metron.limits.burst.requests must be a whole number above 0",
+            "burst: { requests: 20 }" to "providers.metron.limits.burst.per must be second, minute, hour, day",
+            "burst: { requests: 20, per: 0 }" to "providers.metron.limits.burst.per must be second, minute, hour, day",
+            "burst: { requests: 20, per: minute, warnAt: [1] }" to "providers.metron.limits.burst.warnAt must be a share like 90%",
             "burst: { per: minute }" to "providers.metron.limits.burst.requests must be a whole number above 0",
             "burst: { requests: 20, per: fortnight }" to "providers.metron.limits.burst.per must be second, minute, hour, day",
             "burst: { requests: 20, per: minute, blockAt: 25 }" to "providers.metron.limits.burst.blockAt must be 1 to its requests (20)",

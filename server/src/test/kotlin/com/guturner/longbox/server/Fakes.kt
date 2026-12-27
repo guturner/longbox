@@ -37,9 +37,11 @@ import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.domain.sorting.entities.OverflowBox
 import com.guturner.longbox.domain.sorting.entities.ShelfLayout
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.events.EntryEventPublisher
@@ -67,22 +69,20 @@ import java.util.Base64
 import java.util.UUID
 
 /*
- * Shared test doubles for the server. Stores are in-memory and scoped by user, like the JDBC
- * stores' `where user_id = ?`, so tests catch a service passing the wrong user through. Every
- * write is recorded; set an error field to make the next call fail.
+ * Shared fakes for the server: working in-memory versions, scoped by user like the JDBC stores' `where user_id = ?`, so
+ * tests catch a service passing the wrong user through. Assert on what they hold afterwards, not on how they were
+ * called. A store's fake is held to the real one's behavior by the contract both are tested against
+ * (`*StoreContract`): change a rule there first. Set an error field to make the next call fail.
  */
 
 /**
- * The collection store: per-user entries for the service, and the scan queue for the consumer.
- * [queue] is what claimNextDue hands out, in order; every outcome written back is recorded.
+ * The collection store: per-user entries, kept by the rules [ComicBookCollectionStoreContract] holds both this and the
+ * real one to. [FakeContainerStore] and [FakeUserStoryArcStore] share it, as the real stores share a database.
+ *
+ * The scan queue is the exception. When a scan is due is the database's rule alone (JdbcCollectionStoreTest), so here
+ * [queue] is what claimNextDue hands out, in order, and every outcome written back is kept to look at.
  */
-class MockComicBookCollectionStore : ComicBookCollectionStore {
-    data class Insert(
-        val userId: UUID,
-        val code: String,
-        val addedAt: Instant,
-        val clientMutationId: String?,
-    )
+class FakeComicBookCollectionStore : ComicBookCollectionStore {
     data class Resolved(
         val entryId: UUID,
         val issueId: Long,
@@ -101,11 +101,22 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
 
     val rows = mutableMapOf<UUID, ComicBookCollectionEntry>()
     private val owners = mutableMapOf<UUID, UUID>()
-    private val idsByUserAndCode = mutableMapOf<Pair<UUID, String>, UUID>()
 
-    val inserts = mutableListOf<Insert>()
-    var scansToday = 0
-    val countTodaySince = mutableListOf<Instant>()
+    /** What each scan did, by (user, client mutation id): the entry, and whether it added a copy. */
+    private val scansByMutation = mutableMapOf<Pair<UUID, String>, Pair<UUID, Boolean>>()
+
+    /** The catalog's cached issues; an entry filed under any other id gets [Fixtures.comicBook]. */
+    val catalog = mutableMapOf<Long, ComicBook>()
+
+    /** Barcode links by (user, code), as the account made them by hand (FIX-93). */
+    val barcodeLinks = mutableMapOf<Pair<UUID, String>, BarcodeLink>()
+
+    /** The aliases saved, by (user, issue), as the account set them (FEAT-48). */
+    private val aliases = mutableMapOf<Pair<UUID, Long>, ComicBookAlias>()
+
+    /** What the stores sharing the database join in: the container an entry is in, and the arcs attached to it. */
+    internal var containerById: (ContainerId) -> Container? = { null }
+    internal var arcsOn: (UUID) -> List<UserStoryArcRef> = { emptyList() }
 
     /** Simulates the row vanishing between insert and read-back (e.g. a concurrent delete). */
     var loseRowsAfterInsert = false
@@ -117,19 +128,20 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
     var failingPolls = 0
     val resolved = mutableListOf<Resolved>()
     val notFound = mutableListOf<NotFound>()
-
-    /** Barcode links by (user, code), as the account made them by hand (FIX-93). */
-    val barcodeLinks = mutableMapOf<Pair<UUID, String>, BarcodeLink>()
-
     val rescheduled = mutableListOf<Rescheduled>()
 
-    /** The aliases saved, by (user, issue), as the account set them (FEAT-48). */
-    val aliases = mutableMapOf<Pair<UUID, Long>, ComicBookAlias>()
-
-    /** Force an entry into LOOKUP_FAILED state so rescan behaviour can be tested. */
-    fun setLookupFailed(id: UUID) {
-        rows[id] = rows[id]!!.copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED)
+    /** Adds [entry] to [userId]'s collection as it is, as if scanned and filed earlier; returns its id. */
+    fun givenEntry(
+        userId: UUID,
+        entry: ComicBookCollectionEntry = Fixtures.comicBookCollectionEntry(UUID.randomUUID(), state = ComicBookCollectionEntryLifecycleState.IN_STACK),
+    ): UUID {
+        val id = UUID.fromString(entry.id.value)
+        rows[id] = entry
+        owners[id] = userId
+        return id
     }
+
+    internal fun ownerOf(entryId: UUID): UUID? = owners[entryId]
 
     override suspend fun insertPending(
         userId: UUID,
@@ -138,50 +150,53 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         clientMutationId: String?,
         mergeSameCode: Boolean,
     ): Pair<UUID, Boolean> {
-        inserts += Insert(userId, code, addedAt, clientMutationId)
-        val existingId = idsByUserAndCode[userId to code]?.takeIf { mergeSameCode }
+        clientMutationId?.let { scansByMutation[userId to it] }?.let { return it }
+        val existingId = rows.keys.firstOrNull { mergeSameCode && owners[it] == userId && rows.getValue(it).scannedBarcode == code }
         if (existingId != null) {
-            val entry = rows[existingId]!!
-            if (entry.state == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED) {
-                // Mirror the production behaviour: reset to PENDING so the caller wakes the consumer.
-                rows[existingId] = entry.copy(state = ComicBookCollectionEntryLifecycleState.PENDING)
-                return existingId to false
-            }
-            rows[existingId] = entry.copy(copyCount = entry.copyCount + 1)
-            return existingId to true
+            val entry = rows.getValue(existingId)
+            val isRetry = entry.state == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED
+            rows[existingId] =
+                if (isRetry) entry.copy(state = ComicBookCollectionEntryLifecycleState.PENDING) else entry.copy(copyCount = entry.copyCount + 1)
+            clientMutationId?.let { scansByMutation[userId to it] = existingId to !isRetry }
+            return existingId to !isRetry
         }
-        val id = UUID.randomUUID()
-        rows[id] = Fixtures.comicBookCollectionEntry(id, code, addedAt = addedAt)
-        owners[id] = userId
-        idsByUserAndCode[userId to code] = id
+        val id = givenEntry(userId, Fixtures.comicBookCollectionEntry(UUID.randomUUID(), code, addedAt = addedAt))
+        clientMutationId?.let { scansByMutation[userId to it] = id to false }
         return id to false
     }
 
     override suspend fun find(
         userId: UUID,
         entryId: UUID,
-    ): ComicBookCollectionEntry? = if (loseRowsAfterInsert || owners[entryId] != userId) null else rows[entryId]
+    ): ComicBookCollectionEntry? = if (loseRowsAfterInsert || owners[entryId] != userId) null else rows[entryId]?.joined(userId)
+
     override suspend fun delete(
         userId: UUID,
         entryId: UUID,
     ): Boolean {
         if (owners[entryId] != userId) return false
         owners.remove(entryId)
+        scansByMutation.values.removeAll { (id, _) -> id == entryId }
         return rows.remove(entryId) != null
     }
-    override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = rows.filterKeys { owners[it] == userId }.values.map { it.withAlias(userId) }
 
-    /** [this] copy with the alias its owner saved for its issue, as the real store joins it (FEAT-48). */
-    private fun ComicBookCollectionEntry.withAlias(userId: UUID) = comicBook?.let { aliases[userId to it.id.value] }?.let { copy(alias = it) } ?: this
+    override suspend fun list(userId: UUID): List<ComicBookCollectionEntry> = rows.filterKeys { owners[it] == userId }
+        .map { (id, row) -> row.joined(userId).copy(userStoryArcs = arcsOn(id)) }
+        .sortedBy { it.addedAtEpochMillis }
 
-    override suspend fun collectedComicBooks(): List<ComicBook> = rows.values.mapNotNull { it.comicBook }.distinctBy { it.id }
+    /** [this] copy with its container's name and the alias its owner saved for its issue (FEAT-48), as the real store joins them. */
+    private fun ComicBookCollectionEntry.joined(userId: UUID) = copy(
+        containerName = containerId?.let(containerById)?.name ?: containerName,
+        alias = comicBook?.let { aliases[userId to it.id.value] } ?: ComicBookAlias.NONE,
+    )
+
+    override suspend fun collectedComicBooks(): List<ComicBook> = rows.values.mapNotNull { it.comicBook }.distinctBy { it.id }.sortedBy { it.id.value }
+
     override suspend fun countToday(
         userId: UUID,
         since: Instant,
-    ): Int {
-        countTodaySince += since
-        return scansToday
-    }
+    ): Int = rows.count { (id, row) -> owners[id] == userId && row.addedAtEpochMillis >= since.toEpochMilli() }
+
     override suspend fun ping(): Boolean = true
 
     override suspend fun claimNextDue(
@@ -195,6 +210,7 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         }
         return queue.removeFirstOrNull()
     }
+
     override suspend fun markResolved(
         entryId: UUID,
         issueId: Long,
@@ -202,6 +218,22 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         linkedByHand: Boolean,
     ) {
         resolved += Resolved(entryId, issueId, ownedCoverName, linkedByHand)
+        rows.computeIfPresent(entryId) { _, row -> row.filed(issueId, ownedCoverName, linkedByHand) }
+    }
+
+    /** [this] copy filed as [issueId]: in its box if it's in one, else on a stack. */
+    private fun ComicBookCollectionEntry.filed(
+        issueId: Long,
+        ownedCoverName: String?,
+        linkedByHand: Boolean,
+    ): ComicBookCollectionEntry {
+        val isBoxed = containerId?.let(containerById)?.let { it.kind != ContainerKind.STACK } == true
+        return copy(
+            state = if (isBoxed) ComicBookCollectionEntryLifecycleState.IN_BOX else ComicBookCollectionEntryLifecycleState.IN_STACK,
+            comicBook = catalog[issueId] ?: Fixtures.comicBook(issueId),
+            ownedCoverName = ownedCoverName,
+            isLinkedByHand = linkedByHand,
+        )
     }
 
     override suspend fun barcodeLink(
@@ -209,7 +241,6 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         code: String,
     ): BarcodeLink? = barcodeLinks[userId to code]
 
-    /** Links the entry's code and files the user's unmatched or hand-linked copies with it, as the real store does. */
     override suspend fun linkByHand(
         userId: UUID,
         entryId: UUID,
@@ -218,22 +249,11 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         everyCopy: Boolean,
     ): List<UUID>? {
         if (owners[entryId] != userId) return null
-        val code = rows.getValue(entryId).scannedBarcode
-        if (everyCopy) barcodeLinks[userId to code] = BarcodeLink(issueId, ownedCoverName)
-        val filed = if (!everyCopy) {
-            setOf(entryId)
-        } else {
-            rows.filter { (id, row) -> owners[id] == userId && row.scannedBarcode == code && (row.comicBook == null || row.isLinkedByHand) }.keys
-        }
-        filed.forEach { id ->
-            resolved += Resolved(id, issueId, ownedCoverName, linkedByHand = true)
-            rows[id] = rows.getValue(id).copy(
-                state = ComicBookCollectionEntryLifecycleState.IN_STACK,
-                ownedCoverName = ownedCoverName,
-                isLinkedByHand = true,
-            )
-        }
-        return filed.toList()
+        if (everyCopy) barcodeLinks[userId to rows.getValue(entryId).scannedBarcode] = BarcodeLink(issueId, ownedCoverName)
+        // Copies the catalog matched itself are left alone.
+        val filed = if (everyCopy) copiesWithTheCodeOf(entryId).filter { rows.getValue(it).run { comicBook == null || isLinkedByHand } } else listOf(entryId)
+        filed.forEach { rows[it] = rows.getValue(it).filed(issueId, ownedCoverName, linkedByHand = true) }
+        return filed
     }
 
     override suspend fun unlinkByHand(
@@ -242,11 +262,8 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         everyCopy: Boolean,
     ): List<UUID>? {
         if (owners[entryId] != userId) return null
-        val code = rows.getValue(entryId).scannedBarcode
-        if (everyCopy) barcodeLinks.remove(userId to code)
-        val requeued = rows.filter { (id, row) ->
-            owners[id] == userId && row.scannedBarcode == code && row.isLinkedByHand && (everyCopy || id == entryId)
-        }.keys
+        if (everyCopy) barcodeLinks.remove(userId to rows.getValue(entryId).scannedBarcode)
+        val requeued = copiesWithTheCodeOf(entryId).filter { rows.getValue(it).isLinkedByHand && (everyCopy || it == entryId) }
         requeued.forEach { id ->
             rows[id] = rows.getValue(id).copy(
                 state = ComicBookCollectionEntryLifecycleState.PENDING,
@@ -255,18 +272,19 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
                 isLinkedByHand = false,
             )
         }
-        return requeued.toList()
+        return requeued
     }
 
-    /** (entry, action) for every lookup controlled (FEAT-52), whether or not it was still waiting. */
-    val lookupActions = mutableListOf<Pair<UUID, CatalogLookupAction>>()
+    private fun copiesWithTheCodeOf(entryId: UUID): List<UUID> {
+        val code = rows.getValue(entryId).scannedBarcode
+        return rows.keys.filter { owners[it] == owners[entryId] && rows.getValue(it).scannedBarcode == code }
+    }
 
     override suspend fun controlLookup(
         userId: UUID,
         entryId: UUID,
         action: CatalogLookupAction,
     ): Boolean {
-        lookupActions += entryId to action
         val row = rows[entryId]?.takeIf { owners[entryId] == userId && it.state == ComicBookCollectionEntryLifecycleState.PENDING } ?: return false
         rows[entryId] = when (action) {
             CatalogLookupAction.PAUSE -> row.copy(isLookupPaused = true)
@@ -276,12 +294,10 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         return true
     }
 
-    /** The user's copies of [issueId], with the alias saved for it, as the real store joins it. */
     override suspend fun copiesOf(
         userId: UUID,
         issueId: Long,
-    ): List<ComicBookCollectionEntry> = rows.filter { (id, row) -> owners[id] == userId && row.comicBook?.id?.value == issueId }
-        .values.map { it.withAlias(userId) }
+    ): List<ComicBookCollectionEntry> = list(userId).filter { it.comicBook?.id?.value == issueId }
 
     override suspend fun saveAlias(
         userId: UUID,
@@ -296,7 +312,9 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
         retryAt: Instant,
     ) {
         notFound += NotFound(entryId, retryAt)
+        rows.computeIfPresent(entryId) { _, row -> row.copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED, isLookupPaused = false) }
     }
+
     override suspend fun reschedule(
         entryId: UUID,
         retryAt: Instant,
@@ -307,56 +325,69 @@ class MockComicBookCollectionStore : ComicBookCollectionStore {
 }
 
 /**
- * The container store, scoped by user. Moving an entry into a box makes it IN_BOX and into a stack
- * IN_STACK, as the JDBC store does — except a scan still waiting on the catalog, which keeps its
- * PENDING or LOOKUP_FAILED status. Set [writeFailure] to make every write throw, as a database
- * error would.
+ * The container store, scoped by user, filing the comics of [collection]. Kept by the rules [ContainerStoreContract]
+ * holds both this and the real one to. Set [writeFailure] to make every write throw, as a database error would.
  */
-class MockContainerStore : ContainerStore {
+class FakeContainerStore(val collection: FakeComicBookCollectionStore = FakeComicBookCollectionStore()) : ContainerStore {
     val containers = mutableMapOf<UUID, Container>()
     private val owners = mutableMapOf<UUID, UUID>()
-    val entries = mutableMapOf<UUID, ComicBookCollectionEntry>()
-
-    /** (userId, entryId, containerId) for every moveEntry call, including ones that find nothing. */
-    val moves = mutableListOf<Triple<UUID, UUID, UUID>>()
-
-    /** (userId, entryId) for every moveEntryToOverflow call. */
-    val overflows = mutableListOf<Pair<UUID, UUID>>()
-    val reorders = mutableListOf<List<UUID>>()
-
-    /** The slots of every updateLayout call that reached the store. */
-    val layouts = mutableListOf<List<UUID?>>()
     var writeFailure: RuntimeException? = null
 
-    /** When true, moving or unsorting an unknown entry treats it as an unsorted stack entry; when false, it's not found. */
-    var createMissingEntries = true
+    init {
+        collection.containerById = { containers[UUID.fromString(it.value)] }
+    }
 
-    /** Adds a container owned by [userId], as if created earlier; by default it takes the next shelf slot. */
+    /** Adds a container owned by [userId], as if created earlier; by default it takes the first empty shelf slot. */
     fun givenContainer(
         userId: UUID,
         name: String = "Container",
         kind: ContainerKind = ContainerKind.STACK,
         label: ContainerLabel? = null,
-        sortOrder: Int = owners.values.count { it == userId } + 1,
+        sortOrder: Int = firstFreeSlot(userId),
+        isAutoNamed: Boolean = false,
     ): Container {
         val id = UUID.randomUUID()
-        val container = Container(ContainerId(id.toString()), name, kind, entryCount = 0, createdAtEpochMillis = 0, label = label, sortOrder = sortOrder)
+        val container = Container(
+            ContainerId(id.toString()),
+            name,
+            kind,
+            entryCount = 0,
+            createdAtEpochMillis = 0,
+            label = label,
+            sortOrder = sortOrder,
+            isAutoNamed = isAutoNamed,
+        )
         containers[id] = container
         owners[id] = userId
         return container
     }
 
-    /** Files [count] comics in [container], e.g. to fill a box to its limit. */
+    /** Files [count] comics in [container], e.g. to fill a box to its limit; returns their ids. */
     fun givenEntriesIn(
         container: Container,
         count: Int,
-    ) = repeat(count) {
-        val id = UUID.randomUUID()
-        entries[id] = Fixtures.comicBookCollectionEntry(id, state = ComicBookCollectionEntryLifecycleState.IN_BOX)
-            .copy(containerId = container.id, containerName = container.name)
+    ): List<UUID> = List(count) { givenEntryIn(container) }
+
+    /** Files a comic in [container]: [comicBook], or a scan the catalog hasn't resolved; returns its id. */
+    fun givenEntryIn(
+        container: Container,
+        comicBook: ComicBook? = null,
+    ): UUID = collection.givenEntry(
+        owners.getValue(UUID.fromString(container.id.value)),
+        Fixtures.comicBookCollectionEntry(
+            UUID.randomUUID(),
+            scannedBarcode = "%012d".format(collection.rows.size), // its own, so it isn't another copy of one already there
+            state = ComicBookCollectionEntryLifecycleState.IN_BOX,
+        ).copy(comicBook = comicBook, containerId = container.id),
+    )
+
+    private fun firstFreeSlot(userId: UUID): Int {
+        val taken = containers.filterKeys { owners[it] == userId }.values.map { it.sortOrder }.toSet()
+        return generateSequence(1) { it + 1 }.first { it !in taken }
     }
 
-    override suspend fun list(userId: UUID): List<Container> = containers.filterKeys { owners[it] == userId }.values.toList()
+    override suspend fun list(userId: UUID): List<Container> =
+        containers.filterKeys { owners[it] == userId }.values.map { it.counted() }.sortedBy { it.sortOrder }
 
     override suspend fun find(
         userId: UUID,
@@ -371,10 +402,29 @@ class MockContainerStore : ContainerStore {
         autoNamed: Boolean,
     ): Container {
         writeFailure?.let { throw it }
-        val container = Container(ContainerId(containerId.toString()), name, kind, entryCount = 0, createdAtEpochMillis = 0, isAutoNamed = autoNamed)
+        if (!autoNamed) requireFreeName(userId, containerId, name, kind)
+        val container = Container(
+            ContainerId(containerId.toString()),
+            name,
+            kind,
+            entryCount = 0,
+            createdAtEpochMillis = 0,
+            sortOrder = firstFreeSlot(userId),
+            isAutoNamed = autoNamed,
+        )
         containers[containerId] = container
         owners[containerId] = userId
         return container
+    }
+
+    /** Names the user typed are one per kind; the database's unique index refuses another. */
+    private fun requireFreeName(
+        userId: UUID,
+        containerId: UUID,
+        name: String,
+        kind: ContainerKind,
+    ) = check(containers.none { (id, c) -> id != containerId && owners[id] == userId && c.name == name && c.kind == kind && !c.isAutoNamed }) {
+        "duplicate key value violates unique constraint \"container_user_name_kind_idx\""
     }
 
     override suspend fun rename(
@@ -382,7 +432,10 @@ class MockContainerStore : ContainerStore {
         containerId: UUID,
         newName: String,
         autoNamed: Boolean,
-    ): Container? = update(userId, containerId) { it.copy(name = newName, isAutoNamed = autoNamed) }
+    ): Container? = update(userId, containerId) {
+        if (!autoNamed) requireFreeName(userId, containerId, newName, it.kind)
+        it.copy(name = newName, isAutoNamed = autoNamed)
+    }
 
     override suspend fun updateLabel(
         userId: UUID,
@@ -394,11 +447,7 @@ class MockContainerStore : ContainerStore {
         userId: UUID,
         containerIds: List<UUID>,
     ) {
-        writeFailure?.let { throw it }
-        reorders += containerIds
-        containerIds.forEachIndexed { index, id ->
-            if (owners[id] == userId) containers[id] = containers.getValue(id).copy(sortOrder = index + 1)
-        }
+        updateLayout(userId, containerIds, onlyIfUnarranged = false)
     }
 
     override suspend fun updateLayout(
@@ -407,11 +456,10 @@ class MockContainerStore : ContainerStore {
         onlyIfUnarranged: Boolean,
     ): List<Container> {
         writeFailure?.let { throw it }
-        layouts += slots
         val current = containers.filterKeys { owners[it] == userId }.map { (id, c) -> id to c.sortOrder }
         if (onlyIfUnarranged && !ShelfLayout.isInCreationOrder(current)) return list(userId)
         ShelfLayout.assign(current, slots).forEach { (id, slot) -> containers[id] = containers.getValue(id).copy(sortOrder = slot) }
-        return list(userId).sortedBy { it.sortOrder }
+        return list(userId)
     }
 
     override suspend fun updateEntrySort(
@@ -421,7 +469,7 @@ class MockContainerStore : ContainerStore {
     ): Container? = update(userId, containerId) { it.copy(entrySort = sort) }
 
     /** The order each user chose for their whole library (FIX-99). */
-    val librarySorts = mutableMapOf<UUID, ComicBookCollectionSortSpec>()
+    private val librarySorts = mutableMapOf<UUID, ComicBookCollectionSortSpec>()
 
     /** Reading the library's order fails, while the containers still read. */
     var librarySortFailure: RuntimeException? = null
@@ -436,16 +484,18 @@ class MockContainerStore : ContainerStore {
         sort: ComicBookCollectionSortSpec,
     ) {
         writeFailure?.let { throw it }
-        if (sort.levels.isEmpty()) librarySorts.remove(userId) else librarySorts[userId] = sort
+        librarySorts[userId] = sort
     }
 
     override suspend fun delete(
         userId: UUID,
         containerId: UUID,
     ): Boolean {
-        if (owners[containerId] != userId) return false
+        val container = owned(userId, containerId) ?: return false
         owners.remove(containerId)
-        return containers.remove(containerId) != null
+        containers.remove(containerId)
+        collection.rows.replaceAll { _, row -> if (row.containerId == container.id) row.copy(containerId = null, containerName = null) else row }
+        return true
     }
 
     override suspend fun moveEntry(
@@ -453,65 +503,55 @@ class MockContainerStore : ContainerStore {
         entryId: UUID,
         containerId: UUID,
     ): EntryMoveResult {
-        moves += Triple(userId, entryId, containerId)
-        val container = find(userId, containerId) ?: return EntryMoveResult.NotFound
-        // Its dividers take room too (FEAT-47).
-        val capacity = container.capacity
-        if (capacity != null && entries.count { (id, e) -> id != entryId && e.containerId == container.id } >= capacity) {
-            return EntryMoveResult.ContainerFull(container.name, capacity)
+        val container = owned(userId, containerId) ?: return EntryMoveResult.NotFound
+        // Its dividers take room too (FEAT-47), and a comic already in it doesn't count against itself.
+        if (!container.kind.hasRoomFor(1, occupied = comicsIn(container, except = entryId), dividers = container.dividers.size)) {
+            return EntryMoveResult.ContainerFull(container.name, checkNotNull(container.capacity))
         }
-        val entry = entryOrNull(entryId) ?: return EntryMoveResult.NotFound
-        return EntryMoveResult.Moved(file(entryId, entry, container))
+        return file(userId, entryId, container)?.let { EntryMoveResult.Moved(it) } ?: EntryMoveResult.NotFound
     }
 
     override suspend fun moveEntryToOverflow(
         userId: UUID,
         entryId: UUID,
     ): ComicBookCollectionEntry? {
-        overflows += userId to entryId
-        val entry = entryOrNull(entryId) ?: return null
-        val overflow = list(userId).firstOrNull { it.kind == ContainerKind.LONG_BOX && it.name == "Overflow" }
-            ?: givenContainer(userId, "Overflow", ContainerKind.LONG_BOX)
-        return file(entryId, entry, overflow)
+        if (collection.ownerOf(entryId) != userId) return null
+        val boxes = list(userId).filter { it.kind == OverflowBox.KIND }
+        val overflow = boxes.firstOrNull { OverflowBox.isOverflowName(it.name) && it.hasRoomFor(1) }
+            ?: givenContainer(userId, OverflowBox.nextName(boxes.map { it.name }.toSet()), OverflowBox.KIND)
+        return file(userId, entryId, overflow)
     }
 
-    private fun file(
+    private suspend fun file(
+        userId: UUID,
         entryId: UUID,
-        entry: ComicBookCollectionEntry,
-        container: Container,
-    ): ComicBookCollectionEntry {
+        container: Container?,
+    ): ComicBookCollectionEntry? {
+        val entry = collection.rows[entryId]?.takeIf { collection.ownerOf(entryId) == userId } ?: return null
+        // A scan still waiting on the catalog stays in the queue.
+        val isWaiting = entry.state == ComicBookCollectionEntryLifecycleState.PENDING || entry.state == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED
         val state = when {
-            entry.state.isAwaitingLookup() -> entry.state
-            container.kind == ContainerKind.STACK -> ComicBookCollectionEntryLifecycleState.IN_STACK
+            isWaiting -> entry.state
+            container == null || container.kind == ContainerKind.STACK -> ComicBookCollectionEntryLifecycleState.IN_STACK
             else -> ComicBookCollectionEntryLifecycleState.IN_BOX
         }
-        val updated = entry.copy(state = state, containerId = container.id, containerName = container.name)
-        entries[entryId] = updated
-        return updated
+        collection.rows[entryId] = entry.copy(state = state, containerId = container?.id, containerName = container?.name)
+        return collection.find(userId, entryId)
     }
 
     override suspend fun removeFromContainer(
         userId: UUID,
         entryId: UUID,
-    ): ComicBookCollectionEntry? {
-        val entry = entryOrNull(entryId) ?: return null
-        val state = if (entry.state.isAwaitingLookup()) entry.state else ComicBookCollectionEntryLifecycleState.IN_STACK
-        val updated = entry.copy(state = state, containerId = null, containerName = null)
-        entries[entryId] = updated
-        return updated
-    }
+    ): ComicBookCollectionEntry? = file(userId, entryId, container = null)
 
     /** Thrown by [containerOf], to check a failed lookup doesn't fail the change that asked. */
     var containerOfFailure: RuntimeException? = null
 
     override suspend fun containerOf(entryId: UUID): Pair<UUID, UUID>? {
         containerOfFailure?.let { throw it }
-        val containerId = entries[entryId]?.containerId?.let { UUID.fromString(it.value) } ?: return null
+        val containerId = collection.rows[entryId]?.containerId?.let { UUID.fromString(it.value) } ?: return null
         return owners[containerId]?.let { it to containerId }
     }
-
-    /** Every fitDividers call: (userId, containerId). */
-    val fits = mutableListOf<Pair<UUID, UUID>>()
 
     override suspend fun insertDivider(
         userId: UUID,
@@ -522,8 +562,8 @@ class MockContainerStore : ContainerStore {
     ): DividerChange {
         writeFailure?.let { throw it }
         val container = owned(userId, containerId) ?: return DividerChange.NotFound
-        val boxCapacity = container.kind.capacity ?: return DividerChange.NotABox
-        if (comicsIn(container) + container.dividers.size >= boxCapacity) return DividerChange.Full(container.name, checkNotNull(container.capacity))
+        if (container.kind.capacity == null) return DividerChange.NotABox
+        if (!container.hasRoomFor(1)) return DividerChange.Full(container.name, checkNotNull(container.capacity))
         val divider = ComicBookDivider(ComicBookDividerId(dividerId.toString()), draft.title, draft.color, position)
         return fitted(container, container.dividers + divider, divider.id)
     }
@@ -533,11 +573,8 @@ class MockContainerStore : ContainerStore {
         containerId: UUID,
         dividerId: UUID,
         draft: ComicBookDividerDraft,
-    ): DividerChange {
-        val container = owned(userId, containerId) ?: return DividerChange.NotFound
-        val id = ComicBookDividerId(dividerId.toString())
-        if (container.dividers.none { it.id == id }) return DividerChange.NotFound
-        return fitted(container, container.dividers.map { if (it.id == id) it.copy(title = draft.title, color = draft.color) else it })
+    ): DividerChange = changeDivider(userId, containerId, dividerId) { box, id ->
+        fitted(box, box.dividers.map { if (it.id == id) it.copy(title = draft.title, color = draft.color) else it })
     }
 
     override suspend fun moveDivider(
@@ -545,22 +582,25 @@ class MockContainerStore : ContainerStore {
         containerId: UUID,
         dividerId: UUID,
         position: Int,
-    ): DividerChange {
-        val container = owned(userId, containerId) ?: return DividerChange.NotFound
-        val id = ComicBookDividerId(dividerId.toString())
-        if (container.dividers.none { it.id == id }) return DividerChange.NotFound
-        return fitted(container, container.dividers.map { if (it.id == id) it.copy(position = position) else it }, id)
+    ): DividerChange = changeDivider(userId, containerId, dividerId) { box, id ->
+        fitted(box, box.dividers.map { if (it.id == id) it.copy(position = position) else it }, id)
     }
 
     override suspend fun deleteDivider(
         userId: UUID,
         containerId: UUID,
         dividerId: UUID,
+    ): DividerChange = changeDivider(userId, containerId, dividerId) { box, id -> fitted(box, box.dividers.filterNot { it.id == id }) }
+
+    private fun changeDivider(
+        userId: UUID,
+        containerId: UUID,
+        dividerId: UUID,
+        change: (Container, ComicBookDividerId) -> DividerChange,
     ): DividerChange {
         val container = owned(userId, containerId) ?: return DividerChange.NotFound
         val id = ComicBookDividerId(dividerId.toString())
-        if (container.dividers.none { it.id == id }) return DividerChange.NotFound
-        return fitted(container, container.dividers.filterNot { it.id == id })
+        return if (container.dividers.any { it.id == id }) change(container, id) else DividerChange.NotFound
     }
 
     override suspend fun fitDividers(
@@ -568,13 +608,10 @@ class MockContainerStore : ContainerStore {
         containerId: UUID,
     ) {
         writeFailure?.let { throw it }
-        fits += userId to containerId
         owned(userId, containerId)?.let { fitted(it, it.dividers) }
     }
 
-    private fun comicsIn(container: Container) = entries.values.count { it.containerId == container.id }
-
-    /** Saves [dividers] fitted to the box, as the JDBC store does, and answers the box. */
+    /** Saves [dividers] fitted to the box and answers the box. */
     private fun fitted(
         container: Container,
         dividers: List<ComicBookDivider>,
@@ -585,16 +622,17 @@ class MockContainerStore : ContainerStore {
         return DividerChange.Changed(updated)
     }
 
-    private fun ComicBookCollectionEntryLifecycleState.isAwaitingLookup() =
-        this == ComicBookCollectionEntryLifecycleState.PENDING || this == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED
+    private fun comicsIn(
+        container: Container,
+        except: UUID? = null,
+    ) = collection.rows.count { (id, row) -> id != except && row.containerId == container.id }
 
-    private fun entryOrNull(entryId: UUID): ComicBookCollectionEntry? = entries[entryId]
-        ?: if (createMissingEntries) Fixtures.comicBookCollectionEntry(entryId, state = ComicBookCollectionEntryLifecycleState.IN_STACK) else null
+    private fun Container.counted() = copy(entryCount = comicsIn(this))
 
     private fun owned(
         userId: UUID,
         containerId: UUID,
-    ): Container? = containers[containerId]?.takeIf { owners[containerId] == userId }
+    ): Container? = containers[containerId]?.takeIf { owners[containerId] == userId }?.counted()
 
     private fun update(
         userId: UUID,
@@ -608,7 +646,7 @@ class MockContainerStore : ContainerStore {
 }
 
 /** Metron lookups by full barcode. Unlisted barcodes aren't in the catalog yet; [throwingFor] simulates a client bug. */
-class MockComicBookBarcodeRepository : ComicBookBarcodeRepository {
+class FakeComicBookBarcodeRepository : ComicBookBarcodeRepository {
     val responses = mutableMapOf<String, Result<ComicBook?>>()
     val throwingFor = mutableSetOf<String>()
     val requested = mutableListOf<String>()
@@ -624,12 +662,11 @@ class MockComicBookBarcodeRepository : ComicBookBarcodeRepository {
  * Users and hashed tokens in memory. [markUsed] is atomic like the SQL `where used_at is null`,
  * so presenting a refresh token twice is detected the same way.
  */
-class MockAuthStore : AuthStore {
+class FakeAuthStore : AuthStore {
     val users = mutableMapOf<String, AppUser>()
 
     /** Tokens by Base64 of their hash; the raw token never reaches the store. */
     val tokens = mutableMapOf<String, StoredToken>()
-    val revokedFamilies = mutableListOf<UUID>()
 
     fun tokenFor(hash: ByteArray): StoredToken? = tokens[key(hash)]
 
@@ -671,7 +708,6 @@ class MockAuthStore : AuthStore {
         familyId: UUID,
         now: Instant,
     ): Int {
-        revokedFamilies += familyId
         var count = 0
         tokens.replaceAll { _, token ->
             if (token.familyId == familyId && token.revokedAt == null) {
@@ -693,7 +729,7 @@ class MockAuthStore : AuthStore {
 }
 
 /** Google sign-in without calling Google: only ID tokens listed in [identities] verify. */
-class MockGoogleIdentityVerifier : GoogleIdentityVerifier {
+class FakeGoogleIdentityVerifier : GoogleIdentityVerifier {
     val identities = mutableMapOf<String, VerifiedGoogleUser>()
     val verified = mutableListOf<String>()
 
@@ -704,7 +740,7 @@ class MockGoogleIdentityVerifier : GoogleIdentityVerifier {
 }
 
 /** Catalog lookups by id and by week. Unknown ids are NotFound; set [error] to make every lookup fail. */
-class MockComicBookCatalogRepository : ComicBookCatalogRepository {
+class FakeComicBookCatalogRepository : ComicBookCatalogRepository {
     val comicBooks = mutableListOf<ComicBook>()
     val creators = mutableListOf<ComicBookCreator>()
     val storyArcs = mutableListOf<StoryArc>()
@@ -735,7 +771,7 @@ class MockComicBookCatalogRepository : ComicBookCatalogRepository {
 }
 
 /** Catalog search over in-memory lists, matching names case-insensitively. Set [error] to make every search fail. */
-class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
+class FakeComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
     val publishers = mutableListOf<ComicBookPublisher>()
     val series = mutableListOf<ComicBookSeriesSummary>()
     val publisherQueries = mutableListOf<String>()
@@ -787,24 +823,25 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
 }
 
 /**
- * The arcs lists in memory, with the database's rules: one copy of a Metron arc, one name per arc of your own, and
- * catalog arcs taken off a list stay off it (FEAT-46).
+ * The arcs lists in memory, attached to the comics of [collection]. Kept by the rules [UserStoryArcStoreContract] holds
+ * both this and the real one to: one copy of a catalog arc, one name per arc of your own, and catalog arcs taken off a
+ * list stay off it (FEAT-46).
  */
-class MockUserStoryArcStore : UserStoryArcStore {
+class FakeUserStoryArcStore(val collection: FakeComicBookCollectionStore = FakeComicBookCollectionStore()) : UserStoryArcStore {
     private val arcs = mutableMapOf<UUID, Pair<UUID, UserStoryArc>>()
 
     /** (userId, catalog arc) for every catalog arc a user took off their list. */
-    val dismissed = mutableSetOf<Pair<UUID, StoryArcId>>()
-
-    /** Every call to [addCatalogArcs]: the user, and the arcs it was given. */
-    val addedCatalogArcs = mutableListOf<Pair<UUID, List<StoryArcRef>>>()
+    private val dismissed = mutableSetOf<Pair<UUID, StoryArcId>>()
 
     /** (arcId, entryId) for every comic an arc is attached to. */
-    val attached = mutableSetOf<Pair<UUID, UUID>>()
-
-    /** Entries each user has, so attaching skips other people's comics. */
-    val entriesOf = mutableMapOf<UUID, MutableSet<UUID>>()
+    private val attached = mutableSetOf<Pair<UUID, UUID>>()
     var failure: RuntimeException? = null
+
+    init {
+        collection.arcsOn = { entryId ->
+            attached.filter { it.second == entryId }.mapNotNull { arcs[it.first]?.second }.sortedBy { it.name.lowercase() }.map { it.ref }
+        }
+    }
 
     override suspend fun list(userId: UUID): List<UserStoryArc> {
         failure?.let { throw it }
@@ -847,7 +884,6 @@ class MockUserStoryArcStore : UserStoryArcStore {
         arcs: Collection<StoryArcRef>,
     ): Int {
         failure?.let { throw it }
-        addedCatalogArcs += userId to arcs.toList()
         val onList = this.arcs.values.filter { it.first == userId }.mapNotNull { it.second.catalogId }.toSet()
         val adding = arcs.distinctBy { it.id }.filter { it.id !in onList && (userId to it.id) !in dismissed }
         adding.forEach { save(userId, UUID.randomUUID(), UserStoryArcDraft(it.name, catalogId = it.id)) }
@@ -860,7 +896,7 @@ class MockUserStoryArcStore : UserStoryArcStore {
         entryIds: List<UUID>,
     ): Boolean {
         if (arcs[arcId]?.first != userId) return false
-        attached += entryIds.filter { it in entriesOf[userId].orEmpty() }.map { arcId to it }
+        attached += entryIds.filter { collection.ownerOf(it) == userId }.map { arcId to it }
         return true
     }
 
@@ -941,11 +977,10 @@ class RecordingContainerEventPublisher : ContainerEventPublisher {
     }
 }
 
-/** A pull list kept in memory with the same rules as the database: one entry per key, marks pruned by week. */
-class MockPullListStore : PullListStore {
+/** A pull list kept in memory, by the rules [PullListStoreContract] holds both this and the real one to. */
+class FakePullListStore : PullListStore {
     private val entries = mutableMapOf<UUID, LinkedHashMap<String, PullListEntry>>()
     private val marks = mutableMapOf<UUID, MutableSet<PullListMark>>()
-    val applied = mutableListOf<Pair<List<PullListChange>, LocalDate>>()
     var failure: Exception? = null
 
     override suspend fun load(userId: UUID): PullList {
@@ -962,7 +997,6 @@ class MockPullListStore : PullListStore {
         keepMarksFrom: LocalDate,
     ): PullList {
         failure?.let { throw it }
-        applied += changes to keepMarksFrom
         val userEntries = entries.getOrPut(userId) { LinkedHashMap() }
         val userMarks = marks.getOrPut(userId) { mutableSetOf() }
         for (change in changes) {

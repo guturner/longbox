@@ -11,6 +11,8 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 /** FEAT-46: the user's names for arcs, by the arc they stand for. */
@@ -69,5 +71,17 @@ class StoryArcAliasesTest {
         // Then
         assertNull(aliases.sortNameOf(comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1"), addedAtMillis = 1)))
         assertNull(aliases.sortNameOf(comicBookCollectionEntry(null, addedAtMillis = 2)))
+    }
+
+    @Test
+    fun testAliasesAreTheSameWhenTheyNameTheSameArcsAlike() {
+        // Given: read again from the server, so not the same object
+        fun aliases(alias: String?) = StoryArcAliases.of(listOf(UserStoryArc(UserStoryArcId("a"), "Knightfall", catalogId = StoryArcId(42), alias = alias)))
+
+        // Then: a screen sorted by them isn't redrawn for nothing
+        assertEquals(aliases("Bane"), aliases("Bane"))
+        assertEquals(aliases("Bane").hashCode(), aliases("Bane").hashCode())
+        assertNotEquals(aliases("Bane"), aliases(null))
+        assertFalse(aliases("Bane").equals("Bane"))
     }
 }

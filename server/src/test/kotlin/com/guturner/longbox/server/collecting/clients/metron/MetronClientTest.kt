@@ -16,6 +16,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
@@ -23,6 +24,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import java.util.Base64
@@ -30,6 +32,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MetronClientTest {
@@ -551,5 +554,34 @@ class MetronClientTest {
         assertEquals("issue", MetronClient.resourceOf(io.ktor.http.Url("https://metron.cloud/api/issue/12/")))
         assertEquals("series", MetronClient.resourceOf(io.ktor.http.Url("https://metron.cloud/api/series/?name=x")))
         assertEquals("api", MetronClient.resourceOf(io.ktor.http.Url("https://metron.cloud/api/")))
+    }
+
+    @Test
+    fun testRateLimitHeadersMissingAPartAreIgnored() = runTest {
+        // Given
+        val client = client()
+
+        // When: a limit with nothing left to compare it to, one with no limit, and the old pair without its reset
+        listOf(
+            mapOf("X-RateLimit-Burst-Limit" to "20"),
+            mapOf("X-RateLimit-Burst-Remaining" to "0"),
+            mapOf("X-RateLimit-Remaining" to "0"),
+            mapOf("X-RateLimit-Remaining" to "5", "X-RateLimit-Reset" to "4102444800"),
+        ).forEach { headers ->
+            metron = { respondStatus(HttpStatusCode.NotFound, headers) }
+            client.issue(1)
+        }
+
+        // Then: nothing to report, and no reason to wait
+        assertEquals(emptyList(), client.reported())
+        assertEquals(emptyList(), sleeps)
+
+        // When: a window that doesn't say when it resets
+        metron = { respondStatus(HttpStatusCode.NotFound, mapOf("X-RateLimit-Burst-Limit" to "20", "X-RateLimit-Burst-Remaining" to "0")) }
+        client.issue(1)
+
+        // Then
+        assertNull(client.reported().single().resetsAtEpochMillis)
+        assertEquals(emptyList(), sleeps)
     }
 }

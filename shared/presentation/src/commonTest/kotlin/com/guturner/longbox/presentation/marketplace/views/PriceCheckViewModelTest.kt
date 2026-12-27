@@ -28,6 +28,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -211,5 +212,23 @@ class PriceCheckViewModelTest {
         // Then: the dialog shows the name and opens the sold listings without knowing the marketplace
         assertEquals("eBay", vm.marketplaceName)
         assertEquals(links.soldListingsLink(vm.state.value.priceCheck.search), vm.soldListingsLink())
+    }
+
+    @Test
+    fun testAScanTheCatalogHasntIdentifiedCantBePriceChecked() {
+        assertFailsWith<IllegalArgumentException> { PriceCheckViewModel(useCase, entry.copy(comicBook = null), links) }
+    }
+
+    @Test
+    fun testANameTypedForAVariantDoesntChangeALetteredCover() = runTest {
+        // Given
+        val vm = PriceCheckViewModel(useCase, entry, links)
+        val before = vm.state.value.priceCheck
+
+        // When
+        vm.setVariantName("1:25 Ratio")
+
+        // Then
+        assertEquals(before, vm.state.value.priceCheck)
     }
 }

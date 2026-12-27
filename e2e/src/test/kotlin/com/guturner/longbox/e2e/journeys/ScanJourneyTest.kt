@@ -41,9 +41,12 @@ class ScanJourneyTest {
             read(camera, Longbox.BATMAN_UPC + "00111")
             waitForText("Already in your library")
 
-            // Then: asked about first, and a second copy added on the say-so
+            // Then: asked about first, and a second copy added on the say-so, in the box it was scanned into
             click("Add copy")
-            eventuallyNow<Any> { account.library().takeIf { library -> library.sumOf { it.copyCount } == 3 } }
+            val box = account.boxes.getValue("Long Box 1").id
+            eventuallyNow<Any> {
+                account.library().takeIf { library -> library.sumOf { it.copyCount } == 3 && library.all { it.containerId == box } }
+            }
             click("Done")
         }
     }

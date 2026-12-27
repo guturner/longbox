@@ -11,11 +11,11 @@ import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
+import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
+import com.guturner.longbox.presentation.FakeComicBookCatalogSearchRepository
+import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
+import com.guturner.longbox.presentation.FakeUserStoryArcRepository
 import com.guturner.longbox.presentation.Fixtures
-import com.guturner.longbox.presentation.MockComicBookCatalogRepository
-import com.guturner.longbox.presentation.MockComicBookCatalogSearchRepository
-import com.guturner.longbox.presentation.MockComicBookCollectionRepository
-import com.guturner.longbox.presentation.MockUserStoryArcRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.tagging.states.StoryArcBuilderStep
@@ -38,10 +38,10 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoryArcBuilderViewModelTest {
 
-    private val search = MockComicBookCatalogSearchRepository()
-    private val catalog = MockComicBookCatalogRepository()
-    private val arcs = MockUserStoryArcRepository()
-    private val collection = MockComicBookCollectionRepository()
+    private val search = FakeComicBookCatalogSearchRepository()
+    private val catalog = FakeComicBookCatalogRepository()
+    private val arcs = FakeUserStoryArcRepository()
+    private val collection = FakeComicBookCollectionRepository()
     private lateinit var viewModel: StoryArcBuilderViewModel
 
     private val knightfallRef = StoryArcRef(StoryArcId(42), "Knightfall")

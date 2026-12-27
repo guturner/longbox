@@ -6,9 +6,9 @@ import com.guturner.longbox.domain.collecting.usecases.LinkComicBookUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.presentation.FakeComicBookCatalogSearchRepository
+import com.guturner.longbox.presentation.FakeComicBookCollectionLinkRepository
 import com.guturner.longbox.presentation.Fixtures
-import com.guturner.longbox.presentation.MockComicBookCatalogSearchRepository
-import com.guturner.longbox.presentation.MockComicBookCollectionLinkRepository
 import com.guturner.longbox.presentation.collecting.states.LinkComicBookStep
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
@@ -34,11 +34,11 @@ class LinkComicBookViewModelTest {
     private val batman = ComicBookSeriesSummary(ComicBookSeriesId(500), "Batman (2016)", Fixtures.dcComicBookPublisher, yearBegan = 2016)
     private val issue = Fixtures.comicBook(42, Fixtures.dcComicBookPublisher)
 
-    private val search = MockComicBookCatalogSearchRepository().apply {
+    private val search = FakeComicBookCatalogSearchRepository().apply {
         series += batman
         issues[batman.id to "2"] = listOf(issue)
     }
-    private val links = MockComicBookCollectionLinkRepository()
+    private val links = FakeComicBookCollectionLinkRepository()
 
     /** A failed scan of issue #2: its add-on, 00211, says so. */
     private val entry = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e1"), scannedBarcode = "75960609558200211")

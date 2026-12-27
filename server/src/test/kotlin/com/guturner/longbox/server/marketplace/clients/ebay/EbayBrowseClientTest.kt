@@ -283,4 +283,50 @@ class EbayBrowseClientTest {
         // Then
         assertEquals(listOf(ApiRequestOutcome.SUCCEEDED, ApiRequestOutcome.RATE_LIMITED, ApiRequestOutcome.HELD_BACK), counted)
     }
+
+    @Test
+    fun testTroubleAtEbayIsReportedAndCountedButNotHeldAgainstTheKeys() = runTest {
+        // Given
+        val client = client()
+
+        // When: the connection drops, eBay errors, then eBay says slow down without saying for how long
+        browse = { throw IOException("connection reset") }
+        val dropped = client.search("Batman 150", withAspects = false)
+        browse = { json("", HttpStatusCode.InternalServerError) }
+        val errored = client.search("Batman 150", withAspects = false)
+        browse = { json("", HttpStatusCode.TooManyRequests) }
+        val slowed = client.search("Batman 150", withAspects = false)
+
+        // Then
+        assertEquals(Result.Failure(EbayErrors.unreachable()), dropped)
+        assertEquals(Result.Failure(EbayErrors.unreachable()), errored)
+        assertEquals(Result.Failure(EbayErrors.rateLimited(3_600)), slowed)
+        assertEquals(listOf(ApiRequestOutcome.FAILED, ApiRequestOutcome.FAILED, ApiRequestOutcome.RATE_LIMITED), counted)
+        assertNull(guard.reason)
+    }
+
+    @Test
+    fun testATokenEndpointInTroubleWaitsBeforeTheNextAttempt() = runTest {
+        // Given
+        tokenEndpoint = { json("", HttpStatusCode.InternalServerError) }
+        val client = client()
+
+        // When
+        val first = client.search("Batman 150", withAspects = false)
+        client.search("Batman 150", withAspects = false)
+
+        // Then
+        assertEquals(Result.Failure(EbayErrors.unreachable()), first)
+        assertEquals(1, tokenRequests.size)
+        assertNull(guard.reason)
+    }
+
+    @Test
+    fun testAGradeIsSentAsAnAspectFilter() = runTest {
+        // When
+        client().search("Batman 150", withAspects = false, aspectFilter = mapOf("Grade" to listOf("9.4 Near Mint")))
+
+        // Then
+        assertTrue("9.4 Near Mint" in searchRequests.single().url.parameters["aspect_filter"].orEmpty())
+    }
 }

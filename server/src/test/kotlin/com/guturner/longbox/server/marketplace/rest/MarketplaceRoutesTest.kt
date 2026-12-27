@@ -228,4 +228,41 @@ class MarketplaceRoutesTest {
         // When / Then
         assertEquals(HttpStatusCode.Unauthorized, jsonClient().get("$API_V1/marketplace/preferred-sellers").status)
     }
+
+    @Test
+    fun testASearchTheServerCantMakeSenseOfNeverReachesEbay() = testApplication {
+        // Given
+        api()
+        val client = signedIn()
+        client.putSellers("mycomicshop")
+        val long = "x".repeat(500)
+        val listings = "$API_V1/marketplace/listings"
+        val lookup = "$API_V1/marketplace/preferred-listing"
+
+        // When
+        val responses = listOf(
+            "$listings?issue=150", "$listings?series=%20&issue=150", "$listings?series=$long&issue=150", "$listings?series=Batman&issue=%20",
+            "$listings?series=Batman&issue=$long", "$listings?series=Batman&issue=150&printing=first", "$listings?series=Batman&issue=150&cover=$long",
+            "$listings?series=Batman&issue=150&slab=MAYBE",
+            "$lookup?issue=150", "$lookup?series=%20&issue=150", "$lookup?series=$long&issue=150", "$lookup?series=Batman", "$lookup?series=Batman&issue=%20",
+            "$lookup?series=Batman&issue=$long",
+        ).map { client.get(it) }
+
+        // Then
+        responses.forEach { assertEquals(HttpStatusCode.BadRequest, it.status, it.call.request.url.toString().take(120)) }
+        assertTrue(marketplace.checks.isEmpty())
+        assertTrue(marketplace.lookups.isEmpty())
+    }
+
+    @Test
+    fun testACheckWithJustTheTitleAndIssueIsForRawCopies() = testApplication {
+        // Given
+        api()
+
+        // When
+        signedIn().get("$API_V1/marketplace/listings?series=Batman&issue=150&cover=")
+
+        // Then
+        assertEquals(PriceCheck("Batman", "150", null, null, null, SlabPreference.RAW), marketplace.checks.single())
+    }
 }

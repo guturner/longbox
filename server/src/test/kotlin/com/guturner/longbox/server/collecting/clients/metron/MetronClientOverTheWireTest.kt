@@ -31,7 +31,7 @@ import kotlin.test.assertTrue
 
 /**
  * The Metron client with its real OkHttp engine against a stand-in Metron on this machine, over real sockets.
- * [MetronClientTest] swaps the engine for a mock, so these are where what OkHttp itself does is checked: that a
+ * [MetronClientTest] swaps the engine for a fake, so these are where what OkHttp itself does is checked: that a
  * dropped connection isn't quietly retried, and that headers and paging survive a real round trip.
  */
 class MetronClientOverTheWireTest {

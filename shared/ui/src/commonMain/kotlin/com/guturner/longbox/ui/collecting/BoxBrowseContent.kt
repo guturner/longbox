@@ -104,7 +104,6 @@ internal fun BoxBrowseContent(
     /** What stands in the box, front to back: comics, and dividers between them. */
     items: List<BoxItem>,
     onOpenComic: (ComicBookId) -> Unit,
-    onMoveEntry: (ComicBookCollectionEntryId) -> Unit,
     onRemove: ((ComicBookCollectionEntryId) -> Unit)? = null,
     onOpenDiagnostics: ((ComicBookCollectionEntry) -> Unit)? = null,
     pendingComicBookCollectionEntryIds: Set<ComicBookCollectionEntryId> = emptySet(),
@@ -258,7 +257,7 @@ internal fun BoxBrowseContent(
                             if (isSelectionMode) {
                                 onToggleSelection?.invoke(entry.id)
                             } else {
-                                onEnterSelection?.invoke(entry.id) ?: onMoveEntry(entry.id)
+                                onEnterSelection?.invoke(entry.id)
                             }
                         },
                     ),

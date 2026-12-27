@@ -54,13 +54,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 /*
- * Shared test doubles for the presentation layer. Each one succeeds by default and records its
- * calls; set an *Error field to make the next call fail, and a gate to hold a call in flight
- * until the test completes it.
+ * Shared fakes for the presentation layer: repositories that work, in memory. Assert on what a ViewModel shows, or on
+ * what they hold afterwards. Only what costs something outside the app is counted: catalog lookups and searches
+ * (Metron's rate limit), and refreshes (the home server, while polling). Each succeeds by default; set an *Error field
+ * to make the next call fail, and a gate to hold a call in flight until the test completes it.
  */
 
 /** Catalog lookups: comics, creators and story arcs by id, and releases by week. */
-class MockComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList()) : ComicBookCatalogRepository {
+class FakeComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList()) : ComicBookCatalogRepository {
     /** Ids passed to [findComicBookById], in call order. */
     val lookups = mutableListOf<ComicBookId>()
 
@@ -137,7 +138,7 @@ class MockComicBookCatalogRepository(var comicBooks: List<ComicBook> = emptyList
 }
 
 /** Type-ahead catalog search over in-memory lists, matching names case-insensitively. */
-class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
+class FakeComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
     val publishers = mutableListOf<ComicBookPublisher>()
     val series = mutableListOf<ComicBookSeriesSummary>()
 
@@ -199,7 +200,7 @@ class MockComicBookCatalogSearchRepository : ComicBookCatalogSearchRepository {
  * Behaves like the offline-first collection repository: [entries] is observable and can be swapped
  * mid-test, and scans are queued as pending entries — on the device by default, as while roaming.
  */
-class MockComicBookCollectionRepository :
+class FakeComicBookCollectionRepository :
     ComicBookCollectionRepository,
     ComicBookScanRepository {
     val entries = MutableStateFlow(emptyList<ComicBookCollectionEntry>())
@@ -208,8 +209,20 @@ class MockComicBookCollectionRepository :
     var refreshError: ApplicationError? = null
     var refreshGate: CompletableDeferred<Unit>? = null
 
-    /** Ids passed to [removeComicBookCollectionEntry], in call order. */
-    val removed = mutableListOf<ComicBookCollectionEntryId>()
+    /** Changes the server has made that this device hasn't fetched yet. */
+    private val unfetched = mutableListOf<(ComicBookCollectionEntry) -> ComicBookCollectionEntry>()
+
+    /** Changes the entry [id] on the server; [entries] show it once the collection is refreshed, as in the app. */
+    fun changeOnServer(
+        id: ComicBookCollectionEntryId,
+        change: (ComicBookCollectionEntry) -> ComicBookCollectionEntry,
+    ) {
+        unfetched += { if (it.id == id) change(it) else it }
+    }
+
+    /** The container [id] is shown in, or null when it's in none or not in the collection. */
+    fun containerOf(id: ComicBookCollectionEntryId): ContainerId? = entries.value.firstOrNull { it.id == id }?.containerId
+
     var removeError: ApplicationError? = null
 
     /** Full barcodes passed to [queueComicBookScan], in call order. */
@@ -226,11 +239,15 @@ class MockComicBookCollectionRepository :
     override suspend fun refreshComicBookCollection(): Result<Unit> {
         refreshCount++
         refreshGate?.await()
-        return refreshError?.let { Result.Failure(it) } ?: Result.Success(Unit)
+        refreshError?.let { return Result.Failure(it) }
+        entries.update { shown -> shown.map { unfetched.fold(it) { entry, change -> change(entry) } } }
+        unfetched.clear()
+        return Result.Success(Unit)
     }
     override suspend fun removeComicBookCollectionEntry(id: ComicBookCollectionEntryId): Result<Unit> {
-        removed += id
-        return removeError?.let { Result.Failure(it) } ?: Result.Success(Unit)
+        removeError?.let { return Result.Failure(it) }
+        entries.update { shown -> shown.filterNot { it.id == id } }
+        return Result.Success(Unit)
     }
     override suspend fun queueComicBookScan(
         barcode: ComicBookBarcode,
@@ -253,24 +270,20 @@ class MockComicBookCollectionRepository :
 
 /**
  * Behaves like the cached container repository: [containers] and [slotMap] are observable, and
- * create/rename/relabel/delete update them as the real one does after the server confirms.
+ * create/rename/relabel/delete update them as the real one does after the server confirms. A comic moved is moved on
+ * the server: it shows in its container, and counts in it, once the [collection] and the containers are refreshed.
  * Use [failingMoves] to reject moves of specific entries.
  */
-class MockContainerRepository : ContainerRepository {
+class FakeContainerRepository(private val collection: FakeComicBookCollectionRepository = FakeComicBookCollectionRepository()) : ContainerRepository {
     val containers = MutableStateFlow(emptyList<Container>())
 
     /** The locally saved grid layout: container id per slot, null for an empty slot. */
     val slotMap = MutableStateFlow(emptyList<String?>())
 
-    val moves = mutableListOf<Pair<ComicBookCollectionEntryId, ContainerId>>()
-    val removedFromContainer = mutableListOf<ComicBookCollectionEntryId>()
-    val createdContainers = mutableListOf<Pair<String, ContainerKind>>()
-    val renames = mutableListOf<Pair<ContainerId, String>>()
-    val labelUpdates = mutableListOf<Pair<ContainerId, ContainerLabel?>>()
-    val deletedContainers = mutableListOf<ContainerId>()
-    val entrySorts = mutableListOf<Pair<ContainerId, ComicBookCollectionSortSpec>>()
-    val savedSlotMaps = mutableListOf<List<String?>>()
     var refreshContainersCount = 0
+
+    /** How many more comics the server has in each container than [containers] say, until they're refreshed. */
+    private val uncounted = mutableMapOf<ContainerId, Int>()
     var refreshContainersGate: CompletableDeferred<Unit>? = null
     var failingMoves = emptySet<ComicBookCollectionEntryId>()
 
@@ -284,12 +297,7 @@ class MockContainerRepository : ContainerRepository {
     var entrySortError: ApplicationError? = null
     var moveGate: CompletableDeferred<Unit>? = null
 
-    /** Every divider added: (box, draft, position). */
-    val addedDividers = mutableListOf<Triple<ContainerId, ComicBookDividerDraft, Int>>()
-
-    /** Every divider moved: (divider, position). */
-    val movedDividers = mutableListOf<Pair<ComicBookDividerId, Int>>()
-    val removedDividers = mutableListOf<ComicBookDividerId>()
+    private var dividersAdded = 0
 
     /** What changing a divider fails with, as when the server can't be reached; null for no failure. */
     var dividerError: ApplicationError? = null
@@ -302,9 +310,8 @@ class MockContainerRepository : ContainerRepository {
         draft: ComicBookDividerDraft,
         position: Int,
     ): Result<Container> {
-        addedDividers += Triple(id, draft, position)
         dividerError?.let { return Result.Failure(it) }
-        val divider = ComicBookDivider(ComicBookDividerId("divider-${addedDividers.size}"), draft.title, draft.color, position)
+        val divider = ComicBookDivider(ComicBookDividerId("divider-${++dividersAdded}"), draft.title, draft.color, position)
         return updateContainer(id) { it.copy(dividers = it.dividers + divider) }
     }
 
@@ -325,7 +332,6 @@ class MockContainerRepository : ContainerRepository {
         position: Int,
     ): Result<Container> {
         dividerMoveGate?.await()
-        movedDividers += dividerId to position
         dividerError?.let { return Result.Failure(it) }
         return updateContainer(id) { box -> box.copy(dividers = box.dividers.map { if (it.id == dividerId) it.copy(position = position) else it }) }
     }
@@ -334,7 +340,6 @@ class MockContainerRepository : ContainerRepository {
         id: ContainerId,
         dividerId: ComicBookDividerId,
     ): Result<Container> {
-        removedDividers += dividerId
         dividerError?.let { return Result.Failure(it) }
         return updateContainer(id) { box -> box.copy(dividers = box.dividers.filterNot { it.id == dividerId }) }
     }
@@ -344,16 +349,12 @@ class MockContainerRepository : ContainerRepository {
     /** The whole library's order, as the account has it (FIX-99). */
     val librarySort = MutableStateFlow(ComicBookCollectionSortSpec())
 
-    /** Every library order saved. */
-    val librarySorts = mutableListOf<ComicBookCollectionSortSpec>()
-
     /** What saving the library's order fails with, as when the server can't be reached; null for no failure. */
     var librarySortError: ApplicationError? = null
 
     override fun observeLibrarySort(): Flow<ComicBookCollectionSortSpec> = librarySort
 
     override suspend fun updateLibrarySort(sort: ComicBookCollectionSortSpec): Result<Unit> {
-        librarySorts += sort
         librarySortError?.let { return Result.Failure(it) }
         librarySort.value = sort
         return Result.Success(Unit)
@@ -361,6 +362,7 @@ class MockContainerRepository : ContainerRepository {
     override suspend fun refreshContainers(): Result<Unit> {
         refreshContainersCount++
         refreshContainersGate?.await()
+        containers.update { all -> all.map { it.copy(entryCount = it.entryCount + (uncounted.remove(it.id) ?: 0)) } }
         return Result.Success(Unit)
     }
     override suspend fun createContainer(
@@ -368,7 +370,6 @@ class MockContainerRepository : ContainerRepository {
         kind: ContainerKind,
         clientMutationId: String?,
     ): Result<Container> {
-        createdContainers += name to kind
         createContainerError?.let { return Result.Failure(it) }
         val created = Container(NEW_CONTAINER_ID, name, kind, entryCount = 0, createdAtEpochMillis = 0)
         containers.update { it + created }
@@ -378,7 +379,6 @@ class MockContainerRepository : ContainerRepository {
         id: ContainerId,
         newName: String,
     ): Result<Container> {
-        renames += id to newName
         renameError?.let { return Result.Failure(it) }
         return updateContainer(id) { it.copy(name = newName) }
     }
@@ -386,7 +386,6 @@ class MockContainerRepository : ContainerRepository {
         id: ContainerId,
         label: ContainerLabel?,
     ): Result<Container> {
-        labelUpdates += id to label
         labelError?.let { return Result.Failure(it) }
         return updateContainer(id) { it.copy(label = label) }
     }
@@ -395,12 +394,10 @@ class MockContainerRepository : ContainerRepository {
         id: ContainerId,
         sort: ComicBookCollectionSortSpec,
     ): Result<Container> {
-        entrySorts += id to sort
         entrySortError?.let { return Result.Failure(it) }
         return updateContainer(id) { it.copy(entrySort = sort) }
     }
     override suspend fun deleteContainer(id: ContainerId): Result<Unit> {
-        deletedContainers += id
         deleteError?.let { return Result.Failure(it) }
         containers.update { list -> list.filter { it.id != id } }
         return Result.Success(Unit)
@@ -410,7 +407,6 @@ class MockContainerRepository : ContainerRepository {
         containerId: ContainerId,
     ): Result<ComicBookCollectionEntry> {
         moveGate?.await()
-        moves += comicBookCollectionEntryId to containerId
         return if (comicBookCollectionEntryId in failingMoves) {
             Result.Failure(failingMoveError)
         } else {
@@ -419,17 +415,30 @@ class MockContainerRepository : ContainerRepository {
                 state = ComicBookCollectionEntryLifecycleState.IN_BOX,
                 containerId = containerId,
             )
+            collection.changeOnServer(comicBookCollectionEntryId) { it.copy(state = moved.state, containerId = containerId) }
+            recount(comicBookCollectionEntryId, to = containerId)
             Result.Success(moved)
         }
     }
     override suspend fun removeComicBookCollectionEntryFromContainer(comicBookCollectionEntryId: ComicBookCollectionEntryId): Result<ComicBookCollectionEntry> {
-        removedFromContainer += comicBookCollectionEntryId
-        return removeFromContainerError?.let { Result.Failure(it) }
-            ?: Result.Success(Fixtures.comicBookCollectionEntry(comicBookCollectionEntryId, state = ComicBookCollectionEntryLifecycleState.IN_STACK))
+        removeFromContainerError?.let { return Result.Failure(it) }
+        val unsorted = Fixtures.comicBookCollectionEntry(comicBookCollectionEntryId, state = ComicBookCollectionEntryLifecycleState.IN_STACK)
+        collection.changeOnServer(comicBookCollectionEntryId) { it.copy(state = unsorted.state, containerId = null) }
+        recount(comicBookCollectionEntryId, to = null)
+        return Result.Success(unsorted)
     }
+
+    /** One fewer in the container the entry [id] leaves and one more in the one it goes [to], once they're refreshed. */
+    private fun recount(
+        id: ComicBookCollectionEntryId,
+        to: ContainerId?,
+    ) {
+        collection.containerOf(id)?.let { uncounted[it] = (uncounted[it] ?: 0) - 1 }
+        to?.let { uncounted[it] = (uncounted[it] ?: 0) + 1 }
+    }
+
     override fun observeContainerSlotMap(): Flow<List<String?>> = slotMap
     override suspend fun updateContainerSlotMap(map: List<String?>) {
-        savedSlotMaps += map
         slotMap.value = map
     }
 
@@ -450,7 +459,7 @@ class MockContainerRepository : ContainerRepository {
 }
 
 /** Offline-first sync status. Starts at home (server reachable, nothing queued); set [state] to simulate roaming. */
-class MockSyncRepository : SyncRepository {
+class FakeSyncRepository : SyncRepository {
     override val state = MutableStateFlow(SyncState(isServerReachable = true, pendingChanges = 0, lastSyncedAtEpochMillis = null))
     var syncCount = 0
     override suspend fun syncNow(): Result<Unit> {
@@ -461,17 +470,18 @@ class MockSyncRepository : SyncRepository {
 
 /**
  * Behaves like the token-backed session repository: restoring signs in when a saved session
- * exists, sign-in succeeds unless [signInError] is set, and every call is recorded. Set
+ * exists, and sign-in succeeds unless [signInError] is set. Set
  * [restoreGate] to hold the startup restore in flight.
  */
-class MockSessionRepository : SessionRepository {
+class FakeSessionRepository : SessionRepository {
     override val isSignedIn = MutableStateFlow(false)
     var hasSavedSession = false
     var restoreGate: CompletableDeferred<Unit>? = null
     var signInError: ApplicationError? = null
     var restoreCount = 0
-    var signOutCount = 0
-    val signInIdTokens = mutableListOf<String>()
+
+    /** Who signed in: the ID token of the session that's open, or null. */
+    var signedInWith: String? = null
 
     override suspend fun restoreSession(): Boolean {
         restoreCount++
@@ -480,28 +490,29 @@ class MockSessionRepository : SessionRepository {
         return hasSavedSession
     }
     override suspend fun signInWithGoogle(idToken: String): Result<Unit> {
-        signInIdTokens += idToken
         signInError?.let { return Result.Failure(it) }
+        signedInWith = idToken
         isSignedIn.value = true
         return Result.Success(Unit)
     }
     override suspend fun signOut() {
-        signOutCount++
+        signedInWith = null
         isSignedIn.value = false
     }
 }
 
 /**
  * In-memory pull list that behaves like the local key-value store: entries, pick-ups and skips
- * are observable, pick-ups and skips are kept per week, and every toggle is recorded.
+ * are observable, and pick-ups and skips are kept per week.
  */
-class MockPullListRepository : PullListRepository {
+class FakePullListRepository : PullListRepository {
     val entries = MutableStateFlow(emptyList<PullListEntry>())
     var refreshes = 0
-    val pickUpToggles = mutableListOf<Pair<CalendarDate, ComicBookId>>()
-    val skipToggles = mutableListOf<Pair<CalendarDate, ComicBookId>>()
     private val pickUpsByWeekStart = mutableMapOf<CalendarDate, MutableStateFlow<Set<ComicBookId>>>()
     private val skipsByWeekStart = mutableMapOf<CalendarDate, MutableStateFlow<Set<ComicBookId>>>()
+
+    /** The comics picked up in the week starting [weekStart]. */
+    fun pickedUp(weekStart: CalendarDate): Set<ComicBookId> = pickUps(weekStart).value
 
     private fun pickUps(weekStart: CalendarDate) = pickUpsByWeekStart.getOrPut(weekStart) { MutableStateFlow(emptySet()) }
     private fun skips(weekStart: CalendarDate) = skipsByWeekStart.getOrPut(weekStart) { MutableStateFlow(emptySet()) }
@@ -519,7 +530,6 @@ class MockPullListRepository : PullListRepository {
         weekStart: CalendarDate,
         comicBookId: ComicBookId,
     ) {
-        pickUpToggles += weekStart to comicBookId
         pickUps(weekStart).update { if (comicBookId in it) it - comicBookId else it + comicBookId }
     }
     override fun observeThisWeekSkips(weekStart: CalendarDate): Flow<Set<ComicBookId>> = skips(weekStart)
@@ -527,17 +537,16 @@ class MockPullListRepository : PullListRepository {
         weekStart: CalendarDate,
         comicBookId: ComicBookId,
     ) {
-        skipToggles += weekStart to comicBookId
         skips(weekStart).update { if (comicBookId in it) it - comicBookId else it + comicBookId }
     }
 }
 
-/** The user's arcs list in memory, as the server keeps it: one copy of a Metron arc, sorted by name. */
-class MockUserStoryArcRepository : UserStoryArcRepository {
+/**
+ * The user's arcs list in memory, as the server keeps it: one copy of a Metron arc, sorted by name. Comics show the
+ * arcs attached to them once the [collection] is refreshed.
+ */
+class FakeUserStoryArcRepository(private val collection: FakeComicBookCollectionRepository = FakeComicBookCollectionRepository()) : UserStoryArcRepository {
     val arcs = MutableStateFlow(emptyList<UserStoryArc>())
-    val attached = mutableListOf<Pair<UserStoryArcId, List<ComicBookCollectionEntryId>>>()
-    val detached = mutableListOf<Pair<UserStoryArcId, ComicBookCollectionEntryId>>()
-    val deleted = mutableListOf<UserStoryArcId>()
     var refreshCount = 0
 
     /** Applies to every call that would reach the server. */
@@ -584,7 +593,6 @@ class MockUserStoryArcRepository : UserStoryArcRepository {
     }
     override suspend fun deleteArc(id: UserStoryArcId): Result<Unit> {
         error?.let { return Result.Failure(it) }
-        deleted += id
         arcs.update { list -> list.filterNot { it.id == id } }
         return Result.Success(Unit)
     }
@@ -594,7 +602,8 @@ class MockUserStoryArcRepository : UserStoryArcRepository {
     ): Result<Unit> {
         attachGate?.await()
         error?.let { return Result.Failure(it) }
-        attached += id to entryIds
+        val arc = arcs.value.first { it.id == id }.ref
+        entryIds.forEach { entryId -> collection.changeOnServer(entryId) { it.copy(userStoryArcs = it.userStoryArcs + arc) } }
         return Result.Success(Unit)
     }
     override suspend fun detachArc(
@@ -602,13 +611,13 @@ class MockUserStoryArcRepository : UserStoryArcRepository {
         entryId: ComicBookCollectionEntryId,
     ): Result<Unit> {
         error?.let { return Result.Failure(it) }
-        detached += id to entryId
+        collection.changeOnServer(entryId) { entry -> entry.copy(userStoryArcs = entry.userStoryArcs.filterNot { it.id == id }) }
         return Result.Success(Unit)
     }
 }
 
 /** The user's comic aliases (FEAT-48); records what was saved. [gate] holds saves back, [error] fails them. */
-class MockComicBookAliasRepository : ComicBookAliasRepository {
+class FakeComicBookAliasRepository : ComicBookAliasRepository {
     val saved = mutableListOf<Pair<ComicBookId, ComicBookAlias>>()
     var error: ApplicationError? = null
     var gate: CompletableDeferred<Unit>? = null
@@ -625,7 +634,7 @@ class MockComicBookAliasRepository : ComicBookAliasRepository {
 }
 
 /** Records links made and undone by hand (FIX-93). Set [error] to make every change fail. */
-class MockComicBookCollectionLinkRepository : ComicBookCollectionLinkRepository {
+class FakeComicBookCollectionLinkRepository : ComicBookCollectionLinkRepository {
     val linked = mutableListOf<Pair<ComicBookCollectionEntryId, ComicBookId>>()
     val unlinked = mutableListOf<ComicBookCollectionEntryId>()
     var error: ApplicationError? = null
@@ -649,7 +658,7 @@ class MockComicBookCollectionLinkRepository : ComicBookCollectionLinkRepository 
 }
 
 /** Runs every step of a task in turn, except those after [stopAfter] of them, as if it was stopped then (FEAT-52). */
-class MockAsyncTaskRunnerRepository : AsyncTaskRunnerRepository {
+class FakeAsyncTaskRunnerRepository : AsyncTaskRunnerRepository {
     /** (kind, subject, steps) for every task run. */
     val runs = mutableListOf<Triple<AsyncTaskKind, String?, Int>>()
     var stopAfter = Int.MAX_VALUE
