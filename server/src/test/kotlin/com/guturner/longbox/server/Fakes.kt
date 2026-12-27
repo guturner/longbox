@@ -101,7 +101,9 @@ class FakeComicBookCollectionStore : ComicBookCollectionStore {
 
     val rows = mutableMapOf<UUID, ComicBookCollectionEntry>()
     private val owners = mutableMapOf<UUID, UUID>()
-    private val idsByMutation = mutableMapOf<Pair<UUID, String>, UUID>()
+
+    /** What each scan did, by (user, client mutation id): the entry, and whether it added a copy. */
+    private val scansByMutation = mutableMapOf<Pair<UUID, String>, Pair<UUID, Boolean>>()
 
     /** The catalog's cached issues; an entry filed under any other id gets [Fixtures.comicBook]. */
     val catalog = mutableMapOf<Long, ComicBook>()
@@ -148,17 +150,18 @@ class FakeComicBookCollectionStore : ComicBookCollectionStore {
         clientMutationId: String?,
         mergeSameCode: Boolean,
     ): Pair<UUID, Boolean> {
-        clientMutationId?.let { idsByMutation[userId to it] }?.let { return it to false }
+        clientMutationId?.let { scansByMutation[userId to it] }?.let { return it }
         val existingId = rows.keys.firstOrNull { mergeSameCode && owners[it] == userId && rows.getValue(it).scannedBarcode == code }
         if (existingId != null) {
             val entry = rows.getValue(existingId)
             val isRetry = entry.state == ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED
             rows[existingId] =
                 if (isRetry) entry.copy(state = ComicBookCollectionEntryLifecycleState.PENDING) else entry.copy(copyCount = entry.copyCount + 1)
+            clientMutationId?.let { scansByMutation[userId to it] = existingId to !isRetry }
             return existingId to !isRetry
         }
         val id = givenEntry(userId, Fixtures.comicBookCollectionEntry(UUID.randomUUID(), code, addedAt = addedAt))
-        clientMutationId?.let { idsByMutation[userId to it] = id }
+        clientMutationId?.let { scansByMutation[userId to it] = id to false }
         return id to false
     }
 
@@ -173,6 +176,7 @@ class FakeComicBookCollectionStore : ComicBookCollectionStore {
     ): Boolean {
         if (owners[entryId] != userId) return false
         owners.remove(entryId)
+        scansByMutation.values.removeAll { (id, _) -> id == entryId }
         return rows.remove(entryId) != null
     }
 

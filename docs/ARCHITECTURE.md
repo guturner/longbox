@@ -75,7 +75,7 @@ The NAS is only reachable at home (or over a VPN). Each client follows Android's
 - **Read path:** `observeEntries()` = cached server library ⊕ queued local adds ⊖ queued removals.
 - **Write path:** the outbox is persisted *before* the UI is updated, using atomic file replace (`AtomicFile` on Android, `ATOMIC_MOVE` on Windows), so a crash never loses a scan.
 - **Reconnect:** probe every 30 s while away and on every `onResume`. When `/healthz` (which also pings Postgres) returns 200, replay in order, then fetch the library and replace the cache.
-- **Idempotency:** each queued scan has a device-generated UUID (`clientMutationId`). The server has a unique index on `(user_id, client_mutation_id)`, so a replay after a dropped connection can never add a duplicate. Deletes are idempotent (404 on replay counts as done).
+- **Idempotency:** each queued scan has a device-generated UUID (`clientMutationId`). The server keeps it, on the entry the scan created or in `collection_rescan` if it added a copy or retried a lookup, so a replay after a dropped connection can never add a duplicate or count a copy twice. Deletes are idempotent (404 on replay counts as done).
 - **Conflicts:** none in practice. Adds are append-only and deletes target server ids, and the server stays the source of truth.
 - **Why no Kafka or SQS:** the queue has to be reachable when *nothing else is*. A broker on the NAS is offline when you are, and SQS needs an internet connection the shop basement may not have. The server-side lookup queue lives in Postgres (`FOR UPDATE SKIP LOCKED`), so the stack stays two containers.
 

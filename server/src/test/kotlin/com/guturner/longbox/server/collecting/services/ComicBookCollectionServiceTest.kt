@@ -396,6 +396,22 @@ class ComicBookCollectionServiceTest {
     }
 
     @Test
+    fun testACopyOfAnUnfiledComicIsFiledInTheBoxItWasScannedInto() = runTest {
+        // Given: the comic is in the library but in no box
+        val service = buildService(containerStore)
+        val box = containerStore.givenContainer(userId, "Short Box 1", ContainerKind.SHORT_BOX)
+        service.queueAddScan(userId, "759606095582", "00111")
+
+        // When
+        service.queueAddScan(userId, "759606095582", "00111", targetContainerId = box.uuid)
+
+        // Then: left unfiled, the device would keep sending the scan
+        val entry = store.list(userId).single()
+        assertEquals(2, entry.copyCount)
+        assertEquals(box.id, entry.containerId)
+    }
+
+    @Test
     fun testTargetContainerWithoutContainerStoreStillAddsScan() = runTest {
         // Given
         val service = buildService(containerStore = null)

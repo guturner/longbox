@@ -167,6 +167,52 @@ abstract class ComicBookCollectionStoreContract<S : Stores>(private val newStore
     }
 
     @Test
+    fun testAReplayedCopyIsCountedOnce() = runTest {
+        // Given: a second copy, whose reply the device never got
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-1")
+        store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-2")
+
+        // When: it sends that scan again
+        val (replayed, isCopy) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-2")
+
+        // Then
+        assertEquals(entryId, replayed)
+        assertTrue(isCopy)
+        assertEquals(2, store.find(owner, entryId)!!.copyCount)
+    }
+
+    @Test
+    fun testAReplayedRetryOfAFailedLookupIsNotAnotherCopy() = runTest {
+        // Given: a failed scan, scanned again to retry it
+        val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-1")
+        store.markNotFound(entryId, retryAt = later)
+        store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-2")
+
+        // When: the device sends the retry again
+        val (replayed, isCopy) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-2")
+
+        // Then
+        assertEquals(entryId, replayed)
+        assertFalse(isCopy)
+        assertEquals(1, store.find(owner, entryId)!!.copyCount)
+    }
+
+    @Test
+    fun testAScanIdIsForgottenWithItsEntry() = runTest {
+        // Given: two copies, both removed
+        val (removed, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-1")
+        store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-2")
+        store.delete(owner, removed)
+
+        // When
+        val (added, isCopy) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = "m-2")
+
+        // Then: it doesn't point at the entry that's gone
+        assertFalse(isCopy)
+        assertEquals(1, store.find(owner, added)!!.copyCount)
+    }
+
+    @Test
     fun testInsertPendingRescanOfFailedLookupRetriesIt() = runTest {
         // Given
         val (entryId, _) = store.insertPending(owner, BARCODE, addedAt, clientMutationId = null)
