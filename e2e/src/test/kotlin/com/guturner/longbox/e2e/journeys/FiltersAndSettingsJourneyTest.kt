@@ -7,7 +7,10 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.e2e.Longbox
 import com.guturner.longbox.server.FakeEbay
 import kotlinx.coroutines.runBlocking
+import java.util.zip.ZipInputStream
 import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** Narrowing the library by who made a comic and what's in it, and the app's own settings. */
 @OptIn(ExperimentalTestApi::class)
@@ -113,5 +116,32 @@ class FiltersAndSettingsJourneyTest {
                     .let { it as? Result.Success }?.value?.takeIf { it == listOf("gothamgems") }
             }
         }
+    }
+
+    @Test
+    fun testADebugDumpHasTheLogTheApiMonitorAndTheServersHealth() = Longbox.serve {
+        seed()
+        val platform = TestPlatform(googleToken(Longbox.OWNER))
+        app(platform) {
+            // Given
+            signIn()
+            clickDescribed("Settings")
+            click("Debug Tools")
+
+            // When
+            click("Debug Dump")
+            waitForText("Saved longbox-debug-", substring = true)
+        }
+
+        // Then: all of it from the real server, and no trace of who's signed in
+        val files = ZipInputStream(platform.saved.values.single().inputStream()).use { zip ->
+            generateSequence { zip.nextEntry }.associate { it.name to zip.readBytes().decodeToString() }
+        }
+        assertTrue("\"reachable\": true" in files.getValue("server-diagnostics.json"), files["server-diagnostics.json"])
+        assertTrue("\"provider\": \"metron\"" in files.getValue("api-monitor.json"), files["api-monitor.json"])
+        assertTrue("GET /api/v1/collection → 200" in files.getValue("app-logs.txt"), files["app-logs.txt"])
+        assertTrue("Database: connected" in files.getValue("summary.md"), files["summary.md"])
+        assertFalse(files.values.any { Longbox.OWNER in it })
+        assertFalse(files.values.any { Regex("Bearer (?!\\$)").containsMatchIn(it) })
     }
 }

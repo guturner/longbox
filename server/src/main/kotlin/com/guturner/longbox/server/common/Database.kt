@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.common
 
+import com.guturner.longbox.domain.debugging.entities.DatabaseDiagnostics
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.Dispatchers
@@ -8,16 +9,22 @@ import org.flywaydb.core.Flyway
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
+import java.sql.SQLException
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import javax.sql.DataSource
+import kotlin.time.measureTime
 
 /**
  * Plain JDBC with parameterised statements only (no string-built SQL), per the OWASP
  * SQL Injection Prevention Cheat Sheet. Kept deliberately small; swap for Exposed later if wanted.
  */
-class Database(private val dataSource: DataSource) {
+class Database(
+    private val dataSource: DataSource,
+    /** The last migration run, or null when nobody said. */
+    private val schemaVersion: String? = null,
+) {
 
     suspend fun <T> transaction(block: Connection.() -> T): T = withContext(Dispatchers.IO) {
         dataSource.connection.use { connection ->
@@ -29,6 +36,30 @@ class Database(private val dataSource: DataSource) {
                 throw e
             }
         }
+    }
+
+    /** Whether the database answers, how fast, and how busy the pool is (#155). Says nothing of where it is or why it failed. */
+    suspend fun diagnose(): DatabaseDiagnostics {
+        val pool = dataSource as? HikariDataSource
+        // Read before asking the database, which takes a connection itself.
+        val connections = pool?.hikariPoolMXBean
+        val active = connections?.activeConnections ?: 0
+        val idle = connections?.idleConnections ?: 0
+        val waiting = connections?.threadsAwaitingConnection ?: 0
+        val responseTime = try {
+            measureTime { transaction { prepare("select 1").querySingle { it.getInt(1) } } }
+        } catch (_: SQLException) {
+            null
+        }
+        return DatabaseDiagnostics(
+            isReachable = responseTime != null,
+            responseMillis = responseTime?.inWholeMilliseconds,
+            schemaVersion = schemaVersion,
+            activeConnections = active,
+            idleConnections = idle,
+            waitingRequests = waiting,
+            maxConnections = pool?.maximumPoolSize ?: 0,
+        )
     }
 
     /** Closes the connection pool, so a server stopped in-process (tests, reloads) gives its connections back. */
@@ -51,8 +82,9 @@ class Database(private val dataSource: DataSource) {
                     isAutoCommit = false
                 },
             )
-            Flyway.configure().dataSource(dataSource).load().migrate()
-            return Database(dataSource)
+            val flyway = Flyway.configure().dataSource(dataSource).load()
+            flyway.migrate()
+            return Database(dataSource, schemaVersion = flyway.info().current()?.version?.version)
         }
     }
 }

@@ -16,6 +16,8 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.lifecycleScope
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.guturner.longbox.domain.debugging.entities.ClientEnvironment
+import com.guturner.longbox.ui.FileSaver
 import com.guturner.longbox.ui.LongboxApp
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.QrLabelOutput
@@ -31,6 +33,7 @@ class MainActivity : ComponentActivity() {
 
     // Registered here, before the activity starts, as Android requires of result launchers.
     private val qrLabelSaver = QrLabelSaver(this)
+    private val zipFileSaver = ZipFileSaver(this)
 
     // Holds a pending deep-link container UUID (longbox://containers/{uuid}) so it survives recomposition.
     private val pendingContainerId = mutableStateOf<String?>(null)
@@ -74,6 +77,12 @@ class MainActivity : ComponentActivity() {
                 textAbove: Boolean,
             ): ImageBitmap? = runCatching { drawQrLabel(content, sizePx, logoBytes, centerText, textAbove).asImageBitmap() }.getOrNull()
             override val qrLabelOutput: QrLabelOutput = qrLabelSaver
+            override val fileSaver: FileSaver = zipFileSaver
+            override val environment = ClientEnvironment(
+                platform = "Android",
+                appVersion = BuildConfig.VERSION_NAME,
+                system = "Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+            )
         }
         setContent {
             LongboxApp(

@@ -10,3 +10,6 @@ const val CSRF_HEADER = "X-Longbox-Client"
  * cache. Clients with more split the week into several calls.
  */
 const val MAX_RELEASE_PUBLISHERS = 20
+
+/** Names one request in the app's log and the server's, so the two can be matched up (#155). */
+const val REQUEST_ID_HEADER = "X-Request-Id"

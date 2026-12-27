@@ -132,7 +132,6 @@ class ShelfJourneyTest {
                 "Pull List" to "Pull List",
                 "Story Arcs" to "Story arcs",
                 "Tasks" to "Finished",
-                "API Monitor" to "API Monitor",
             )) {
                 // When
                 clickDescribed("Menu")
@@ -144,11 +143,25 @@ class ShelfJourneyTest {
                 waitForDescription("Add container")
             }
 
-            // When: the logs are opened from the menu, then closed
-            clickDescribed("Menu")
+            // When: the debug tools are opened from Settings
+            clickDescribed("Settings")
+            click("Debug Tools")
+            click("API Monitor")
+
+            // Then: a page of its own
+            waitForText("Limits now")
+            clickDescribed("Home")
+
+            // When: a request the app made is looked up in its log
+            clickDescribed("Settings")
+            click("Debug Tools")
             click("Logs")
-            waitForText("Close")
-            click("Close")
+            waitForText("Type to search").performTextInput("GET /api/v1/api-usage")
+            click(" → 200", substring = true)
+
+            // Then
+            waitForText("Copy curl")
+            waitForText("Copy response body")
         }
     }
 

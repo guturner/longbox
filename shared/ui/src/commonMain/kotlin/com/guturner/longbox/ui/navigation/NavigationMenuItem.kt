@@ -13,8 +13,6 @@ internal enum class NavigationMenuItem(
     PULL_LIST("Pull List"),
     STORY_ARCS("Story Arcs"),
     TASKS("Tasks", startsGroup = true),
-    API_MONITOR("API Monitor"),
-    LOGS("Logs"),
     SIGN_OUT("Sign Out"),
 }
 

@@ -27,7 +27,9 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.debugging.entities.ClientEnvironment
 import com.guturner.longbox.ui.AppGraph
+import com.guturner.longbox.ui.FileSaver
 import com.guturner.longbox.ui.LongboxApp
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.QrLabelOutput
@@ -72,6 +74,12 @@ fun main() {
                     textAbove: Boolean,
                 ): ImageBitmap? = runCatching { drawQrLabel(content, sizePx, logoBytes, centerText, textAbove).toComposeImageBitmap() }.getOrNull()
                 override val qrLabelOutput: QrLabelOutput = QrLabelPrinter
+                override val fileSaver: FileSaver = DesktopFileSaver()
+                override val environment = ClientEnvironment(
+                    platform = "Desktop",
+                    appVersion = APP_VERSION,
+                    system = "${System.getProperty("os.name")} ${System.getProperty("os.version")}, Java ${System.getProperty("java.version")}",
+                )
                 override val onOpenSettings: () -> Unit = { showSettings = true }
             }
         }

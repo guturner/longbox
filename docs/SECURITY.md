@@ -42,6 +42,9 @@ You asked that no best practice be assumed. Each control below names the standar
 | Parameterised JDBC statements only; no string-built SQL. Cache table names come from a fixed allow-list. | OWASP SQL Injection Prevention Cheat Sheet |
 | Secrets (DB password, Metron password) come from **Docker secrets files** (`*_FILE`) or env vars, never from source control or client apps. Metron credentials exist only on the server. | OWASP Secrets Management Cheat Sheet; OWASP Docker Security Cheat Sheet RULE #12 (*Utilize Docker Secrets*) |
 | `toString()` on config masks secrets. Access logs record method, path and status only (never headers, cookies or bodies). | OWASP Logging Cheat Sheet (don't log session tokens or credentials) |
+| The apps' own log keeps each request's headers and bodies in memory, for the Logs page and debug dumps (#155). Only listed headers are kept, sign-in bodies never are, and `LogRedactor` takes out any JSON field or query parameter named like a token, password, key, cookie or email. Copied `curl` commands take the session from a variable. | OWASP Logging Cheat Sheet, *Data to exclude* |
+| `GET /api/v1/diagnostics` answers signed-in users only, with fields named one by one in `ServerDiagnostics`: counts, times and states. No addresses, names, keys, settings or exception text. | OWASP Error Handling Cheat Sheet |
+| An app's `X-Request-Id` is only taken up if it's letters, digits and dashes, 64 at most, so it can't forge a log line. | OWASP Logging Cheat Sheet (log injection) |
 | Android cleartext traffic disabled (`network_security_config.xml`). | MASVS-NETWORK |
 
 ## Containers on the NAS

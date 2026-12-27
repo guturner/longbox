@@ -233,7 +233,7 @@ class LongboxNavigationBarTest {
         val tops = MENU.map { onNodeWithText(it).bounds.top }
         assertEquals(tops.sorted(), tops)
         onNodeWithText("Help").assertDoesNotExist()
-        onNodeWithText("Quit").assertDoesNotExist()
+        listOf("Quit", "API Monitor", "Logs").forEach { onNodeWithText(it).assertDoesNotExist() }
     }
 
     @Test
@@ -244,7 +244,7 @@ class LongboxNavigationBarTest {
 
         // Then: a wider gap there than between two items of a group
         val step = onNodeWithText("Story Arcs").bounds.top - onNodeWithText("Pull List").bounds.top
-        val overSeparator = onNodeWithText("API Monitor").bounds.top - onNodeWithText("Story Arcs").bounds.top
+        val overSeparator = onNodeWithText("Tasks").bounds.top - onNodeWithText("Story Arcs").bounds.top
         assertTrue(overSeparator > step, "no separator after Story Arcs")
     }
 
@@ -293,6 +293,6 @@ class LongboxNavigationBarTest {
         val PHONE = 360.dp
         val RAINBOW = 6.dp
         val LOGO_PADDING = 8.dp
-        val MENU = listOf("Show All Comics", "New Releases", "Pull List", "Story Arcs", "API Monitor", "Logs", "Sign Out")
+        val MENU = listOf("Show All Comics", "New Releases", "Pull List", "Story Arcs", "Tasks", "Sign Out")
     }
 }

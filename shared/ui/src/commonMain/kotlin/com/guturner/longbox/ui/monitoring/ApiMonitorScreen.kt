@@ -2,9 +2,12 @@ package com.guturner.longbox.ui.monitoring
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,30 +16,43 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.monitoring.constants.ApiRequestOutcome
 import com.guturner.longbox.domain.monitoring.constants.ApiUsageRange
 import com.guturner.longbox.domain.monitoring.entities.ApiLimit
 import com.guturner.longbox.domain.monitoring.entities.ApiLimitStatus
 import com.guturner.longbox.domain.monitoring.entities.ApiProviderUsage
 import com.guturner.longbox.presentation.common.Loadable
-import com.guturner.longbox.presentation.monitoring.states.ApiMonitorChart
 import com.guturner.longbox.presentation.monitoring.states.ApiMonitorFormat
 import com.guturner.longbox.presentation.monitoring.states.ApiMonitorState
 import com.guturner.longbox.presentation.monitoring.views.ApiMonitorViewModel
@@ -44,9 +60,20 @@ import com.guturner.longbox.ui.navigation.LongboxNavigationBar
 import com.guturner.longbox.ui.navigation.NavigationActions
 import com.guturner.longbox.ui.navigation.RefreshButton
 
-internal const val BAR_DETAILS_TAG = "api-bar-details"
+internal const val PROVIDER_PICKER_TAG = "api-provider-picker"
 
-/** The server's outside API usage against the limits in its configuration (FEAT-40), from Menu → API Monitor. */
+/** Narrower than this, "Last 24 hours" and the others don't fit beside the provider. */
+private val FULL_RANGE_NAMES_MIN_WIDTH = 520.dp
+
+/** "1 h", "24 h", "7 d". */
+private val ApiUsageRange.shortLabel: String
+    get() = when (this) {
+        ApiUsageRange.HOUR -> "1 h"
+        ApiUsageRange.DAY -> "24 h"
+        ApiUsageRange.WEEK -> "7 d"
+    }
+
+/** The server's outside API usage against the limits in its configuration (FEAT-40), from Settings → Debug Tools (#155). */
 @Composable
 internal fun ApiMonitorScreen(
     viewModel: ApiMonitorViewModel,
@@ -76,11 +103,7 @@ internal fun ApiMonitorContent(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ApiUsageRange.entries.forEach { range ->
-                FilterChip(selected = state.range == range, onClick = { viewModel.setRange(range) }, label = { Text(range.label) })
-            }
-        }
+        ProviderAndRange(state, viewModel)
         when (val report = state.report) {
             Loadable.Loading -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
 
@@ -108,16 +131,6 @@ private fun ReadyContent(
     val chart = state.chart ?: return
     state.refreshError?.let { Text("Couldn't refresh: ${it.text}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.providers.forEach { provider ->
-            FilterChip(
-                selected = provider.provider == usage.provider,
-                onClick = { viewModel.selectProvider(provider.provider) },
-                label = { Text(provider.provider.displayName) },
-                leadingIcon = { Dot(levelColor(provider.level)) },
-            )
-        }
-    }
     if (usage.limits.size > 1) {
         Text("Limit", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -139,9 +152,11 @@ private fun ReadyContent(
     }
 
     state.limit?.let { limit ->
+        WidgetDivider()
         Text("${limit.key.replaceFirstChar { it.uppercase() }} window (${limit.description})", style = MaterialTheme.typography.titleSmall)
         WindowChart(chart, state.selectedBucket, viewModel::selectBucket)
     }
+    WidgetDivider()
     Text("Requests", style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ApiRequestOutcome.entries.forEach { outcome ->
@@ -154,8 +169,8 @@ private fun ReadyContent(
         }
     }
     RequestsChart(chart, state.selectedBucket, viewModel::selectBucket)
-    BarDetails(chart, state.selectedBucket)
 
+    WidgetDivider()
     Text("Limits now", style = MaterialTheme.typography.titleSmall)
     state.statuses.forEach { status -> usage.limit(status.limitKey)?.let { LimitCard(usage, it, status, chart.generatedAtEpochMillis) } }
     Text(
@@ -166,23 +181,61 @@ private fun ReadyContent(
     )
 }
 
-/** The numbers behind the bar picked on either chart, or a hint to pick one. */
+/** Which provider, and how far back, on one line. A phone's gets the ranges' short names to fit. */
 @Composable
-internal fun BarDetails(
-    chart: ApiMonitorChart,
-    selected: Int?,
+private fun ProviderAndRange(
+    state: ApiMonitorState,
+    viewModel: ApiMonitorViewModel,
 ) {
-    val details = selected?.let(chart::details)
-    val text = if (details == null) {
-        "Tap or point at a bar for its numbers."
-    } else {
-        val span = "${ApiMonitorFormat.ago(details.startEpochMillis, chart.generatedAtEpochMillis)}, for ${ApiMonitorFormat.span(chart.bucketMillis)}"
-        val outcomes = ApiRequestOutcome.entries.mapNotNull { outcome -> details.byOutcome[outcome]?.takeIf { it > 0 }?.let { "${outcome.label} $it" } }
-        val window = details.windowPeak?.let { peak -> chart.limit?.let { " · Window peaked at $peak of ${it.requests}" } }.orEmpty()
-        "$span: ${details.total} requests" + outcomes.joinToString(prefix = " (", postfix = ")").takeIf { outcomes.isNotEmpty() }.orEmpty() + window
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val isNarrow = maxWidth < FULL_RANGE_NAMES_MIN_WIDTH
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            state.providerUsage?.let { ProviderPicker(it, state.providers, viewModel::selectProvider, Modifier.weight(1f, fill = false)) }
+            ApiUsageRange.entries.forEach { range ->
+                FilterChip(
+                    selected = state.range == range,
+                    onClick = { viewModel.setRange(range) },
+                    label = { Text(if (isNarrow) range.shortLabel else range.label, maxLines = 1) },
+                    modifier = Modifier.semantics { contentDescription = range.label },
+                )
+            }
+        }
     }
-    Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(BAR_DETAILS_TAG))
 }
+
+/** The provider shown, as a drop-down, each with a dot for how near its limits it is. */
+@Composable
+private fun ProviderPicker(
+    shown: ApiProviderUsage,
+    providers: List<ApiProviderUsage>,
+    onSelect: (IntegrationId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedButton(onClick = { isOpen = true }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag(PROVIDER_PICKER_TAG)) {
+            Dot(levelColor(shown.level))
+            Text(shown.provider.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false))
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose a provider")
+        }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            providers.forEach { provider ->
+                DropdownMenuItem(
+                    text = { Text(provider.provider.displayName) },
+                    leadingIcon = { Dot(levelColor(provider.level)) },
+                    onClick = {
+                        isOpen = false
+                        onSelect(provider.provider)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** The menu's thin line, with room around it, between one part of the page and the next. */
+@Composable
+private fun WidgetDivider() = HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
 /** One limit as it stands: how much is used, against its warn and block thresholds, and who counted. */
 @Composable

@@ -1,6 +1,7 @@
 package com.guturner.longbox.server
 
 import com.guturner.longbox.domain.common.IntegrationId
+import com.guturner.longbox.domain.debugging.constants.IntegrationStatus
 import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.AuthConfig
 import com.guturner.longbox.server.common.Capability
@@ -241,5 +242,25 @@ class IntegrationsTest {
         // Then
         assertEquals(20, limit.blockAt)
         assertEquals(15, limit.warnAt)
+    }
+
+    @Test
+    fun testDiagnosticsSayWhichProvidersAreReadyAndNothingOfTheirKeys() {
+        // Given: ComicVine without its key, eBay switched off
+        val yaml = recommended.replace("providers:", "providers:\n  ebay: { enabled: false }")
+
+        // When
+        val diagnostics = Integrations.build(config(yaml, comicVineKey = false), db).diagnose()
+
+        // Then
+        assertEquals(
+            listOf(
+                IntegrationId.METRON to IntegrationStatus.READY,
+                IntegrationId.COMICVINE to IntegrationStatus.NO_KEYS,
+                IntegrationId.EBAY to IntegrationStatus.OFF,
+            ),
+            diagnostics.map { it.id to it.status },
+        )
+        assertEquals(listOf(listOf("catalog", "storyArcs", "issueSummaries", "characters"), emptyList(), emptyList()), diagnostics.map { it.jobs })
     }
 }

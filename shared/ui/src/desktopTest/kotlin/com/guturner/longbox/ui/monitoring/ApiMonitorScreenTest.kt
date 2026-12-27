@@ -1,10 +1,13 @@
 package com.guturner.longbox.ui.monitoring
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -13,6 +16,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
@@ -35,8 +41,9 @@ import com.guturner.longbox.ui.navigation.NavigationActions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
-/** Menu → API Monitor (FEAT-40). */
+/** Settings → Debug Tools → API Monitor (FEAT-40, #155). */
 @OptIn(ExperimentalTestApi::class)
 class ApiMonitorScreenTest {
 
@@ -115,14 +122,15 @@ class ApiMonitorScreenTest {
         // Given
         val vm = ApiMonitorViewModel(repository)
         showMonitor(vm)
-        onNodeWithTag(BAR_DETAILS_TAG).assertTextContains("Tap or point at a bar", substring = true)
+        onNodeWithTag(REQUESTS_POPUP_TAG).assertDoesNotExist()
 
         // When: the last of four bars
         onNodeWithTag(REQUESTS_CHART_TAG).performTouchInput { click(centerRight.copy(x = centerRight.x - 2f)) }
 
         // Then
         assertEquals(3, vm.state.value.selectedBucket)
-        onNodeWithTag(BAR_DETAILS_TAG).assertTextContains("19 requests (Succeeded 17, Held back 2) · Window peaked at 17 of 20", substring = true)
+        onNodeWithTag(REQUESTS_POPUP_TAG).assertTextContains("1 min ago, for 1 min\n19 requests\nSucceeded 17\nHeld back 2")
+        onNodeWithTag(WINDOW_POPUP_TAG).assertTextContains("1 min ago, for 1 min\nPeaked at 17 of 20")
     }
 
     @Test
@@ -136,6 +144,67 @@ class ApiMonitorScreenTest {
 
         // Then
         assertEquals(0, vm.state.value.selectedBucket)
+        onNodeWithTag(WINDOW_POPUP_TAG).assertExists()
+
+        // When: the mouse leaves
+        onNodeWithTag(WINDOW_CHART_TAG).performMouseInput { moveTo(topCenter.copy(y = -30f)) }
+
+        // Then
+        assertNull(vm.state.value.selectedBucket)
+        onNodeWithTag(WINDOW_POPUP_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun testThePopupStaysOnItsGraph() = runComposeUiTest {
+        // Given
+        val vm = ApiMonitorViewModel(repository)
+        showMonitor(vm)
+
+        // When: each bar in turn, the edges included
+        for (bar in 0..3) {
+            runOnIdle { vm.selectBucket(bar) }
+
+            // Then
+            for ((popup, chart) in listOf(WINDOW_POPUP_TAG to WINDOW_CHART_TAG, REQUESTS_POPUP_TAG to REQUESTS_CHART_TAG)) {
+                val card = onNodeWithTag(popup).getUnclippedBoundsInRoot()
+                val graph = onNodeWithTag(chart).getUnclippedBoundsInRoot()
+                assertTrue(card.left >= graph.left && card.right <= graph.right && card.top >= graph.top && card.bottom <= graph.bottom, "$popup, bar $bar")
+            }
+        }
+    }
+
+    @Test
+    fun testThePopupIsAboveItsPointOrBesideItNearTheTop() {
+        // Given
+        val popup = IntSize(100, 40)
+        val chart = IntSize(400, 160)
+
+        // Then: above and centred, held in at the edges
+        assertEquals(IntOffset(150, 50), popupPosition(IntOffset(200, 100), popup, chart, gap = 10))
+        assertEquals(IntOffset(0, 50), popupPosition(IntOffset(5, 100), popup, chart, gap = 10))
+        assertEquals(IntOffset(300, 50), popupPosition(IntOffset(395, 100), popup, chart, gap = 10))
+        // No room above: to the right, or the left where the right runs out
+        assertEquals(IntOffset(210, 0), popupPosition(IntOffset(200, 10), popup, chart, gap = 10))
+        assertEquals(IntOffset(240, 10), popupPosition(IntOffset(350, 30), popup, chart, gap = 10))
+    }
+
+    @Test
+    fun testTheProviderAndTheRangesShareALineOnAPhoneToo() {
+        for (width in listOf(360.dp, 1000.dp)) {
+            runComposeUiTest {
+                // Given
+                val vm = ApiMonitorViewModel(repository)
+                setContent {
+                    CompositionLocalProvider(LocalPlatform provides platform) { ApiMonitorContent(vm.state.value, vm, Modifier.width(width)) }
+                }
+
+                // Then
+                val picker = onNodeWithTag(PROVIDER_PICKER_TAG).getUnclippedBoundsInRoot()
+                val ranges = ApiUsageRange.entries.map { onNodeWithContentDescription(it.label).getUnclippedBoundsInRoot() }
+                ranges.forEach { assertTrue(it.top < picker.bottom && it.bottom > picker.top, "$width") }
+                assertTrue(picker.right <= ranges.first().left && ranges.last().right <= width, "$width")
+            }
+        }
     }
 
     @Test
@@ -145,9 +214,10 @@ class ApiMonitorScreenTest {
         showMonitor(vm)
 
         // When: ComicVine, then one of its resources, then a range
+        onNodeWithTag(PROVIDER_PICKER_TAG).performClick()
         onNodeWithText("ComicVine").performClick()
         onNodeWithText("story_arc").performClick()
-        onNodeWithText("Last 7 days").performClick()
+        onNodeWithContentDescription("Last 7 days").performClick()
 
         // Then: the new range is fetched on the main thread, so wait for it
         waitUntil(timeoutMillis = 5_000) { asked.size == 2 }
@@ -219,7 +289,7 @@ class ApiMonitorScreenTest {
 
         // Then
         onNodeWithText("Sustained window", substring = true).assertExists()
-        onNodeWithTag(BAR_DETAILS_TAG).assertTextContains("Window peaked at 400 of 5000", substring = true)
+        onNodeWithTag(WINDOW_POPUP_TAG).assertTextContains("Peaked at 400 of 5000", substring = true)
     }
 
     @Test

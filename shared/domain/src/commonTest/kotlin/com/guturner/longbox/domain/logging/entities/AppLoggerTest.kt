@@ -28,6 +28,7 @@ class AppLoggerTest {
         AppLogger.error("AUTH", "refresh rejected")
 
         // Then
+        val entries = AppLogger.logEntryFlow.value.takeLast(4)
         assertEquals(
             listOf(
                 AppLoggerEntry(1_733_300_000_000L, 'D', "SCAN", "frame decoded"),
@@ -35,8 +36,23 @@ class AppLoggerTest {
                 AppLoggerEntry(1_733_300_000_000L, 'W', "SYNC", "server unreachable"),
                 AppLoggerEntry(1_733_300_000_000L, 'E', "AUTH", "refresh rejected"),
             ),
-            AppLogger.logEntryFlow.value.takeLast(4),
+            entries.map { it.copy(id = 0) },
         )
+        assertEquals(listOf(1L, 1L, 1L), entries.zipWithNext { one, next -> next.id - one.id }, "each entry counts up from the last")
+    }
+
+    @Test
+    fun testAnEntryKeepsItsFieldsAndRequest() {
+        // Given
+        val call = LoggedApiCall("id-1", "GET", "https://longbox.test/healthz", durationMillis = 3)
+
+        // When
+        AppLogger.warn("API", "slow", mapOf("status" to "503"), call)
+
+        // Then
+        val entry = AppLogger.logEntryFlow.value.last()
+        assertEquals(mapOf("status" to "503"), entry.fields)
+        assertEquals(call, entry.apiCall)
     }
 
     @Test

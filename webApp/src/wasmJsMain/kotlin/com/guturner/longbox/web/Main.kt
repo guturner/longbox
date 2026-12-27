@@ -6,7 +6,10 @@ import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.KeyValueStore
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.debugging.entities.ClientEnvironment
+import com.guturner.longbox.presentation.debugging.constants.FileSaveResult
 import com.guturner.longbox.ui.AppGraph
+import com.guturner.longbox.ui.FileSaver
 import com.guturner.longbox.ui.LongboxApp
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.ScannerContent
@@ -17,6 +20,7 @@ import kotlinx.browser.window
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.await
+import kotlin.io.encoding.Base64
 import kotlin.js.Promise
 
 /** Defined in gis-bridge.js. */
@@ -30,6 +34,23 @@ private external fun todayYmd(): Int
 
 @JsFun("() => Date.now()")
 private external fun nowMillis(): Double
+
+/** Has the browser download [base64] as a file: bytes cross from Wasm to JavaScript as text. */
+@JsFun(
+    """(name, base64) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }""",
+)
+private external fun downloadFile(
+    name: String,
+    base64: String,
+)
 
 /**
  * Ctrl + wheel (and a trackpad pinch, which browsers send the same way) zooms the shelves, not the
@@ -54,6 +75,13 @@ fun main() {
     val platform = object : PlatformServices {
         override suspend fun requestGoogleIdToken(): String? = longboxGoogleSignIn().await<JsString?>()?.toString()
         override val scanner: ScannerContent? = null
+        override val environment = ClientEnvironment(platform = "Web", system = window.navigator.userAgent)
+
+        // The browser saves it, asking where or not as the user has set it, and doesn't say how that went.
+        override val fileSaver = FileSaver { fileName, bytes ->
+            downloadFile(fileName, Base64.encode(bytes))
+            FileSaveResult.SAVED
+        }
 
         // The catalog's image CDN may not allow cross-origin fetches from Wasm; go via the server. The
         // address must be absolute: Coil treats one without http(s) as a file path and never fetches it.
