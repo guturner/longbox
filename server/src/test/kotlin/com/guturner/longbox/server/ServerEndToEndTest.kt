@@ -5,6 +5,7 @@ import com.guturner.longbox.contract.collecting.dtos.ComicBookCollectionEntryDto
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.common.CSRF_HEADER
+import com.guturner.longbox.contract.common.REQUEST_ID_HEADER
 import com.guturner.longbox.contract.scanning.dtos.ScanRequest
 import com.guturner.longbox.contract.session.dtos.GoogleSignInRequest
 import com.guturner.longbox.contract.session.dtos.MeResponse
@@ -130,6 +131,34 @@ class ServerEndToEndTest {
             delay(100)
         }
         error("The scan worker never looked the scans up")
+    }
+
+    @Test
+    fun testDiagnosticsTellHowTheServerIsAndNothingSecret() = longbox {
+        // Given
+        val token = signIn()
+
+        // When
+        val answer = api(token).get("$API_V1/diagnostics").bodyAsText()
+
+        // Then: a real pool and schema, and none of what the server was configured with
+        assertTrue("\"reachable\":true" in answer, answer)
+        assertTrue(Regex("\"schemaVersion\":\"\\d+\"").containsMatchIn(answer), answer)
+        assertTrue("\"provider\":\"ebay\",\"status\":\"NO_KEYS\"" in answer, answer)
+        val secrets = with(config) { listOf(database.jdbcUrl, database.password, metron.password, metron.username) + auth.allowedEmails + auth.googleClientIds }
+        // The test database's user and password can be a word as plain as "test" or "longbox"; as a value, it would be quoted.
+        assertEquals(emptyList(), secrets.filter { "\"$it\"" in answer }, answer)
+    }
+
+    @Test
+    fun testARequestKeepsTheIdItsAppGaveItUnlessItCouldForgeALogLine() = longbox {
+        // When
+        val kept = client.get("/healthz") { header(REQUEST_ID_HEADER, "abc-123") }
+        val replaced = client.get("/healthz") { header(REQUEST_ID_HEADER, "abc] INFO forged") }
+
+        // Then
+        assertEquals("abc-123", kept.headers[REQUEST_ID_HEADER])
+        assertEquals(36, replaced.headers[REQUEST_ID_HEADER]?.length)
     }
 
     @Test

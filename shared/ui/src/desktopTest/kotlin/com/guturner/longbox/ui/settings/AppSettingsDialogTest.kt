@@ -1,11 +1,13 @@
 package com.guturner.longbox.ui.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,16 +19,31 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.debugging.entities.DebugDump
+import com.guturner.longbox.domain.debugging.entities.DebugDumpArchive
+import com.guturner.longbox.domain.debugging.repositories.DebugDumpRepository
+import com.guturner.longbox.domain.debugging.repositories.ServerDiagnosticsRepository
+import com.guturner.longbox.domain.debugging.usecases.CreateDebugDumpUseCase
 import com.guturner.longbox.domain.marketplace.repositories.PreferredSellerRepository
+import com.guturner.longbox.domain.monitoring.constants.ApiUsageRange
+import com.guturner.longbox.domain.monitoring.repositories.ApiUsageRepository
+import com.guturner.longbox.presentation.debugging.constants.FileSaveResult
+import com.guturner.longbox.presentation.debugging.views.DebugDumpViewModel
 import com.guturner.longbox.presentation.marketplace.views.PreferredSellersViewModel
+import com.guturner.longbox.ui.FakePlatform
+import com.guturner.longbox.ui.FileSaver
+import com.guturner.longbox.ui.LocalPlatform
+import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.ThemeMode
 import com.guturner.longbox.ui.await
 import com.guturner.longbox.ui.awaitText
 import com.guturner.longbox.ui.click
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.settings.AppSettingsDialog
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class AppSettingsDialogTest {
@@ -165,5 +182,67 @@ class AppSettingsDialogTest {
 
         // Then
         onNodeWithText("1. tfaw").assertDoesNotExist()
+    }
+
+    @Test
+    fun testDebugToolsLeadToTheApiMonitorTheLogsAndADump() = runComposeUiTest {
+        // Given
+        val opened = mutableListOf<String>()
+        val saved = mutableListOf<String>()
+        var result = FileSaveResult.SAVED
+        val platform = object : PlatformServices by FakePlatform() {
+            override val fileSaver = FileSaver { fileName, _ ->
+                saved += fileName
+                result
+            }
+        }
+        val dump = DebugDumpViewModel(
+            CreateDebugDumpUseCase(
+                MutableStateFlow(emptyList()),
+                object : ApiUsageRepository {
+                    override suspend fun findUsage(range: ApiUsageRange) = Result.Failure(ApplicationError.Offline)
+                },
+                object : ServerDiagnosticsRepository {
+                    override val serverUrl = "https://longbox.test"
+                    override suspend fun findDiagnostics() = Result.Failure(ApplicationError.Offline)
+                },
+                object : DebugDumpRepository {
+                    override suspend fun pack(dump: DebugDump) = DebugDumpArchive("dump.zip", byteArrayOf(1))
+                },
+                nowMillis = { 0L },
+            ),
+        )
+        setContent {
+            CompositionLocalProvider(LocalPlatform provides platform) {
+                AppSettingsDialog(
+                    coverSize = CoverSize.MEDIUM,
+                    themeMode = ThemeMode.SYSTEM,
+                    onCoverSizeChange = {},
+                    onThemeModeChange = {},
+                    onDismiss = {},
+                    debugTools = DebugTools(dump, onOpenApiMonitor = { opened += "monitor" }, onOpenLogs = { opened += "logs" }),
+                )
+            }
+        }
+        assertTrue(onNodeWithText("Debug Tools").getUnclippedBoundsInRoot().top > onNodeWithText("Theme").getUnclippedBoundsInRoot().top)
+        onNodeWithText("Debug Tools").performClick()
+        waitForIdle()
+
+        // When
+        onNodeWithText("API Monitor").performClick()
+        onNodeWithText("Logs").performClick()
+        onNodeWithText("Debug Dump").performClick()
+
+        // Then
+        assertEquals(listOf("monitor", "logs"), opened)
+        awaitText("Saved dump.zip")
+        assertEquals(listOf("dump.zip"), saved)
+
+        // When
+        result = FileSaveResult.FAILED
+        onNodeWithText("Debug Dump").performClick()
+
+        // Then
+        awaitText("Couldn't save the debug dump")
     }
 }

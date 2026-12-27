@@ -157,9 +157,18 @@ The pull list is intended as a weekly shopping helper: compare it against the Ne
 
 Everything the user chooses syncs to the account, except how this device shows the app: cover size, light or dark, and shelf zoom (`DisplaySettings`). A phone and a wide monitor want different sizes and zooms, and a phone may be dark at night while the desktop isn't, so these stay on the device by design (`KeyValueStoreDisplaySettingsRepository`), read and changed through `DisplaySettingsViewModel` rather than held by `AppGraph`.
 
+## Logs and debug dumps
+
+`AppLogger` keeps the last 1,000 entries in memory, so they go when the app closes. An entry has a message for people, `fields` with the same facts under fixed names (OpenTelemetry's body and attributes), and, when it's about a request, the `LoggedApiCall` itself (#155).
+
+- **Requests:** `ApiCallLog` wraps every request `LongboxApiClient` sends: debug when it worked, a warning when the server refused it, an error when it failed or got no answer. Failures carry a `hint` at the usual cause. The reachability probe is logged only when it fails.
+- **Request ids:** each request carries an `X-Request-Id`, which the server's `CallId` plugin takes up, so the same id is in the app's log and in square brackets in the server's.
+- **Logging something new:** pass facts as `fields`, not only in the message, and never a token, password or email (see [SECURITY.md](SECURITY.md)).
+- **Debug dump:** `CreateDebugDumpUseCase` takes the last hour of the log, the API Monitor's hour and `GET /api/v1/diagnostics`; `DebugFindings` works out what looks wrong for the top of `summary.md`; `ZipDebugDumpRepository` packs it, and the shell's `FileSaver` saves it. A server that can't be asked is noted in the dump, not an error.
+
 ## Navigation
 
-Every page has the same bar, `LongboxNavigationBar` (`ui/navigation`, FEAT-53): the logo, the back button, the title, the page's own icons, the settings cog and the menu. A page passes only its title and its own parts (`actions`, `center`, `pageMenuItems`); where the shared parts lead is one `NavigationActions`, made in `SignedInApp`, which also shows Settings and the logs, so they open over any page. The menu is `NavigationMenuItem`: add an item there and every page has it.
+Every page has the same bar, `LongboxNavigationBar` (`ui/navigation`, FEAT-53): the logo, the back button, the title, the page's own icons, the settings cog and the menu. A page passes only its title and its own parts (`actions`, `center`, `pageMenuItems`); where the shared parts lead is one `NavigationActions`, made in `SignedInApp`, which also shows Settings, so it opens over any page. The menu is `NavigationMenuItem`: add an item there and every page has it. Tools for troubleshooting go in Settings → Debug Tools instead (#155).
 
 - **Narrow windows:** under 700dp wide (`SingleRowMinWidth`), the icons stay in the one row, closer together, and the title is cut short to fit; only `center` (Prev and Next) moves to a second row. `actions` and `center` are told when the bar is narrow: the library stacks Sort and Filter into one button (`SortAndFilterButtons`).
 - **Height:** 80dp on desktop and web; 64dp on Android and in a narrow window.

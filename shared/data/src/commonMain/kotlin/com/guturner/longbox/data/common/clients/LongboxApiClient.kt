@@ -10,7 +10,6 @@ import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.entities.StoredTokens
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.logging.entities.AppLogger
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
@@ -25,17 +24,16 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.plugin
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
-import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import io.ktor.http.takeFrom
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -49,13 +47,15 @@ import kotlin.concurrent.Volatile
  */
 class LongboxApiClient(
     private val engine: HttpClientEngine,
-    private val baseUrl: String,
+    val baseUrl: String,
     private val transport: SessionTransport,
 ) {
     val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
     }
+
+    private val callLog = ApiCallLog(json, usesCookies = transport is SessionTransport.CookieSession)
 
     /** Set by the session repository; invoked when the server rejects the session for good. */
     var onSessionExpired: (() -> Unit)? = null
@@ -68,7 +68,7 @@ class LongboxApiClient(
     private var lastCookieRefreshWorked = false
 
     /** Unauthenticated client used for sign-in and refresh, so refresh can't recurse. */
-    private val plain = HttpClient(engine) { common() }
+    private val plain = HttpClient(engine) { common() }.also(callLog::watch)
 
     val httpClient: HttpClient = HttpClient(engine) {
         common()
@@ -78,7 +78,9 @@ class LongboxApiClient(
                     loadTokens { transport.store.load()?.let { BearerTokens(it.accessToken, it.refreshToken) } }
                     refreshTokens {
                         val refresh = oldTokens?.refreshToken ?: return@refreshTokens null
-                        val response = plain.post("$API_V1/auth/refresh") {
+                        val response = callLog.send(plain) {
+                            method = HttpMethod.Post
+                            url.takeFrom("$API_V1/auth/refresh")
                             markAsRefreshTokenRequest()
                             contentType(ContentType.Application.Json)
                             setBody(RefreshRequest(refresh))
@@ -95,7 +97,7 @@ class LongboxApiClient(
                 }
             }
         }
-    }
+    }.also(callLog::watch)
 
     private fun HttpClientConfig<*>.common() {
         expectSuccess = false
@@ -115,7 +117,8 @@ class LongboxApiClient(
      * when roaming, where the NAS's LAN address simply doesn't route.
      */
     suspend fun isServerReachable(): Boolean = try {
-        val response = plain.get("/healthz") {
+        val response = callLog.send(plain, isProbe = true) {
+            url.takeFrom("/healthz")
             timeout {
                 requestTimeoutMillis = PROBE_TIMEOUT_MS
                 connectTimeoutMillis = PROBE_TIMEOUT_MS
@@ -130,21 +133,18 @@ class LongboxApiClient(
     /** Sends a request, refreshing the cookie session once on 401 for the web client. */
     suspend fun send(block: HttpRequestBuilder.() -> Unit): Result<HttpResponse> = try {
         val refreshesBefore = cookieRefreshes
-        var response = httpClient.request(block)
+        var response = callLog.send(httpClient, block = block)
         if (response.status == HttpStatusCode.Unauthorized && transport is SessionTransport.CookieSession) {
-            if (refreshCookieSession(refreshesBefore)) response = httpClient.request(block)
+            if (refreshCookieSession(refreshesBefore)) response = callLog.send(httpClient, block = block)
         }
         if (response.status == HttpStatusCode.Unauthorized) onSessionExpired?.invoke()
         if (response.status.isSuccess()) {
             Result.Success(response)
         } else {
-            val error = asError(response)
-            AppLogger.warn("API", "HTTP ${response.status.value}: $error")
-            Result.Failure(error)
+            Result.Failure(asError(response))
         }
     } catch (e: Exception) {
         if (e is CancellationException) throw e
-        AppLogger.error("API", "Network error: ${e::class.simpleName}: ${e.message}")
         Result.Failure(ApplicationError.Offline)
     }
 
@@ -172,7 +172,10 @@ class LongboxApiClient(
      */
     private suspend fun refreshCookieSession(refreshesBefore: Int): Boolean = cookieRefreshMutex.withLock {
         if (cookieRefreshes != refreshesBefore) return@withLock lastCookieRefreshWorked
-        lastCookieRefreshWorked = plain.post("$API_V1/auth/refresh").status.isSuccess()
+        lastCookieRefreshWorked = callLog.send(plain) {
+            method = HttpMethod.Post
+            url.takeFrom("$API_V1/auth/refresh")
+        }.status.isSuccess()
         cookieRefreshes++
         lastCookieRefreshWorked
     }
@@ -182,20 +185,31 @@ class LongboxApiClient(
             Result.Success(result.value.body<T>())
         } catch (e: Exception) {
             if (e is CancellationException) throw e
+            logUnreadable(result.value, e)
             Result.Failure(ApplicationError.Unexpected("Unexpected response format from server"))
         }
 
         is Result.Failure -> result
     }
 
-    suspend fun signIn(request: GoogleSignInRequest): HttpResponse = plain.post("$API_V1/auth/google") {
+    @PublishedApi
+    internal fun logUnreadable(
+        response: HttpResponse,
+        cause: Exception,
+    ) = callLog.logUnreadable(response, cause)
+
+    suspend fun signIn(request: GoogleSignInRequest): HttpResponse = callLog.send(plain) {
+        method = HttpMethod.Post
+        url.takeFrom("$API_V1/auth/google")
         contentType(ContentType.Application.Json)
         setBody(request)
     }
 
     suspend fun logout(tokens: StoredTokens?) {
         runCatching {
-            plain.post("$API_V1/auth/logout") {
+            callLog.send(plain) {
+                method = HttpMethod.Post
+                url.takeFrom("$API_V1/auth/logout")
                 tokens?.let { header(HttpHeaders.Authorization, "Bearer ${it.refreshToken}") }
             }
         }

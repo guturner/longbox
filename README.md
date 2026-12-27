@@ -38,7 +38,8 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | 🌈 | **Story arcs** | ComicVine's or Metron's arcs and events, or your own, shown on covers in colour. Your comics' arcs join your list by themselves; give any an alias to sort and search by. |
 | 🔌 | **Integrations** | Turn Metron, ComicVine and eBay on or off, or swap who does what, in one [`integrations.yml`](docs/INTEGRATIONS.md). |
 | ⏳ | **Tasks** | Every scan, sync, lookup and bulk move working in the background, one line each. Pause, resume or stop any of them. |
-| 📈 | **API Monitor** | Charts of your server's Metron, ComicVine and eBay usage against each limit, with the warn and block thresholds from `integrations.yml`. Metron and eBay report their own counts; ComicVine's are estimated. |
+| 📈 | **API Monitor** | Under Settings → Debug Tools: charts of your server's Metron, ComicVine and eBay usage against each limit, with the warn and block thresholds from `integrations.yml`. Metron and eBay report their own counts; ComicVine's are estimated. |
+| 🩺 | **Logs and debug dumps** | Also under Debug Tools: search the app's log, open an entry for its `curl` command and both bodies, or save the last hour of it, the API Monitor and the server's health as one `.zip`, without tokens or email addresses. |
  
 ## 🗂️ Project layout
  

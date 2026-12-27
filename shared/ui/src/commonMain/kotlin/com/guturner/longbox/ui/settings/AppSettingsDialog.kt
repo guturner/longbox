@@ -55,7 +55,10 @@ import com.guturner.longbox.ui.ThemeMode
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.rainbowFor
 
-/** App-wide settings (FEAT-13), each in a section that opens and closes: cover size, marketplace (FEAT-42) and theme. */
+/**
+ * App-wide settings (FEAT-13), each in a section that opens and closes: cover size, marketplace (FEAT-42), theme and
+ * debug tools (#155).
+ */
 @Composable
 internal fun AppSettingsDialog(
     coverSize: CoverSize,
@@ -65,6 +68,8 @@ internal fun AppSettingsDialog(
     onDismiss: () -> Unit,
     /** The account's preferred eBay sellers; null leaves the Marketplace section out. */
     preferredSellers: PreferredSellersViewModel? = null,
+    /** Null leaves the Debug Tools section out. */
+    debugTools: DebugTools? = null,
 ) {
     var open by remember { mutableStateOf<SettingsSection?>(null) }
     val toggle: (SettingsSection) -> Unit = { section -> open = if (open == section) null else section }
@@ -92,6 +97,12 @@ internal fun AppSettingsDialog(
                         Choice(mode.label, selected = themeMode == mode) { onThemeModeChange(mode) }
                     }
                 }
+                if (debugTools != null) {
+                    HorizontalDivider()
+                    Section(SettingsSection.DEBUG_TOOLS, open == SettingsSection.DEBUG_TOOLS, toggle) {
+                        DebugToolButtons(debugTools)
+                    }
+                }
             }
         },
     )
@@ -101,6 +112,7 @@ internal enum class SettingsSection(val title: String) {
     COVER_SIZE("Cover Size"),
     MARKETPLACE("Marketplace"),
     THEME("Theme"),
+    DEBUG_TOOLS("Debug Tools"),
 }
 
 /** A heading that opens and closes its section; opening one closes the others. */

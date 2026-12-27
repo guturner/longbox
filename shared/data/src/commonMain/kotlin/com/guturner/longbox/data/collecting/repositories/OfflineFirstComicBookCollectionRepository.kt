@@ -186,8 +186,6 @@ class OfflineFirstComicBookCollectionRepository(
     ): Result<ComicBookCollectionEntry> {
         loaded.await()
 
-        AppLogger.info("Scan", "Queuing scan: ${barcode.fullBarcode}${targetContainerId?.let { " → container ${it.value}" } ?: ""}")
-
         if (barcode.supplement != null) {
             // A 17-digit scan supersedes any earlier 12-digit-only scan of the same barcode.
             // Drop the stale outbox entry so it isn't replayed to the server. Not a 14-digit one (FIX-101): a
@@ -203,6 +201,17 @@ class OfflineFirstComicBookCollectionRepository(
 
         val change = PendingChange.QueueComicBookScan(Uuid.random().toString(), nowMillis(), barcode.upc, barcode.addOn, targetContainerId?.value)
         enqueue(change)
+        AppLogger.info(
+            "Scan",
+            "Queued scan ${barcode.fullBarcode}",
+            buildMap {
+                put("changeId", change.id)
+                put("barcode", barcode.fullBarcode)
+                targetContainerId?.let { put("containerId", it.value) }
+                put("queuedChanges", pendingChangeOutbox.value.changes.size.toString())
+                put("serverReachable", serverSyncState.value.isServerReachable.toString())
+            },
+        )
 
         scope.launch { syncNow() }
 
@@ -256,6 +265,7 @@ class OfflineFirstComicBookCollectionRepository(
         }
 
         try {
+            val wasReachable = serverSyncState.value.isServerReachable
             if (!apiClient.isServerReachable()) {
                 serverSyncState.update {
                     it.copy(
@@ -263,7 +273,8 @@ class OfflineFirstComicBookCollectionRepository(
                     )
                 }
 
-                AppLogger.debug("Sync", "Server unreachable")
+                // Once, as it goes: the probe behind this repeats every half minute while away.
+                if (wasReachable) AppLogger.warn("Sync", "Server unreachable: working offline", syncFields())
 
                 return Result.Failure(ApplicationError.Offline)
             }
@@ -273,6 +284,7 @@ class OfflineFirstComicBookCollectionRepository(
                     isServerReachable = true,
                 )
             }
+            if (!wasReachable) AppLogger.info("Sync", "Server reachable", syncFields())
 
             val done = mutableSetOf<String>()
 
@@ -293,14 +305,14 @@ class OfflineFirstComicBookCollectionRepository(
                     is Result.Failure -> when (result.error) {
                         // Permanent: the server will never accept it. Drop it rather than block the queue.
                         is ApplicationError.InvalidBarcode, is ApplicationError.InvalidInput, ApplicationError.NotFound -> {
-                            AppLogger.warn("Sync", "Outbox change ${change.id} dropped permanently: ${result.error}")
+                            AppLogger.warn("Sync", "Gave up on a change the server will never take: ${result.error}", changeFields(change))
                             done += change.id
                             refused += change.id
                         }
 
                         // Transient (connection dropped, signed out, throttled): stop, keep order, retry later.
                         else -> {
-                            AppLogger.warn("Sync", "Outbox replay stopped: ${result.error}")
+                            AppLogger.warn("Sync", "Stopped sending changes, to try again later: ${result.error}", changeFields(change))
                             stoppedWith = result
                             break
                         }
@@ -317,7 +329,11 @@ class OfflineFirstComicBookCollectionRepository(
             // between "sent" and "server copy cached". Replays are idempotent if this fetch fails.
             val fresh = if (stoppedWith == null && !isPaused) apiClient.get<CollectionResponse> { url.takeFrom("$API_V1/collection") } else null
             if (fresh is Result.Success) {
-                AppLogger.info("Sync", "Collection refreshed: ${fresh.value.entries.size} entries")
+                AppLogger.info(
+                    "Sync",
+                    "Library synced: ${fresh.value.entries.size} comics",
+                    syncFields() + mapOf("sentChanges" to (done - refused).size.toString(), "refusedChanges" to refused.size.toString()),
+                )
                 val previous = comicBookCollectionCache.value
                 recordFinishedLookups(previous?.entries.orEmpty(), fresh.value.entries)
                 persistCache(
@@ -372,6 +388,14 @@ class OfflineFirstComicBookCollectionRepository(
             serverSyncState.update { it.copy(isSyncing = false) }
         }
     }
+
+    /** Where syncing stands, to log beside what happened (#155). */
+    private fun syncFields(): Map<String, String> = buildMap {
+        put("queuedChanges", pendingChangeOutbox.value.changes.size.toString())
+        serverSyncState.value.lastSyncedAtEpochMillis?.let { put("lastSyncedSecondsAgo", ((nowMillis() - it) / 1_000).toString()) }
+    }
+
+    private fun changeFields(change: PendingChange): Map<String, String> = syncFields() + mapOf("changeId" to change.id)
 
     // ---- tasks (FEAT-52) ----
 

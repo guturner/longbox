@@ -6,6 +6,8 @@ import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
 import com.guturner.longbox.domain.collecting.usecases.FindStoryArcUseCase
 import com.guturner.longbox.domain.collecting.usecases.SearchStoryArcsUseCase
 import com.guturner.longbox.domain.common.IntegrationId
+import com.guturner.longbox.domain.debugging.constants.IntegrationStatus
+import com.guturner.longbox.domain.debugging.entities.IntegrationDiagnostics
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceRepository
 import com.guturner.longbox.domain.marketplace.repositories.MarketplaceSellerRepository
 import com.guturner.longbox.domain.monitoring.entities.ApiLimit
@@ -16,6 +18,7 @@ import com.guturner.longbox.server.collecting.clients.metron.MetronClient
 import com.guturner.longbox.server.collecting.clients.metron.entities.CachedMetronCatalog
 import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.Capability
+import com.guturner.longbox.server.common.CredentialGuard
 import com.guturner.longbox.server.common.Database
 import com.guturner.longbox.server.common.IntegrationsConfig
 import com.guturner.longbox.server.common.IntegrationsConfigException
@@ -53,6 +56,8 @@ class Integrations(
     val refreshPause: Duration?,
     /** Every request to the providers below, counted against their limits for the API Monitor (FEAT-40). */
     val apiUsage: ApiUsageService,
+    /** Whether each provider can be used, for debug dumps (#155). */
+    val diagnose: () -> List<IntegrationDiagnostics>,
 ) {
     /** Every provider Longbox knows, and the jobs each can do. */
     enum class Provider(
@@ -176,7 +181,15 @@ class Integrations(
             fun limits(id: IntegrationId) = limitsFor(id, config, comicVineLimits)
 
             val metronLimits = limits(IntegrationId.METRON)
-            val metron = MetronClient(config.metron, rateLimiterFor(metronLimits), http = outside.metronHttp(), usage = apiUsage)
+            // Kept here as well as by the clients, to say in debug dumps which keys were rejected (#155).
+            val guards = mutableMapOf(IntegrationId.METRON to CredentialGuard("Metron"))
+            val metron = MetronClient(
+                config.metron,
+                rateLimiterFor(metronLimits),
+                http = outside.metronHttp(),
+                usage = apiUsage,
+                guard = guards.getValue(IntegrationId.METRON),
+            )
             val catalog = CachedMetronCatalog(db, metron)
             val monitored = mutableListOf(MonitoredProvider(IntegrationId.METRON, metronLimits, reporter = metron))
 
@@ -189,6 +202,7 @@ class Integrations(
                     ComicVineClient(
                         comicVineConfig,
                         comicVineLimits,
+                        guard = CredentialGuard("ComicVine").also { guards[IntegrationId.COMICVINE] = it },
                         // ComicVine's own pace, and any limit across all its resources, are shared; the rest each resource's own.
                         pace = rateLimiterFor(shared, pacing = listOf(RateLimiter.Window(COMICVINE_PACE_MILLIS, 1, waits = true))),
                         budget = { rateLimiterFor(perResource) },
@@ -202,7 +216,7 @@ class Integrations(
 
             val ebay = config.ebay?.takeIf { integrations.isEnabled(IntegrationId.EBAY) }?.let { ebayConfig ->
                 // One guard for token and search, so a rejected key stops every eBay request until restart.
-                val guard = EbayCredentialGuard()
+                val guard = EbayCredentialGuard().also { guards[IntegrationId.EBAY] = it }
                 val http = outside.ebayHttp()
                 val tokens = EbayTokenProvider(ebayConfig, http, guard)
                 val ebayLimits = limits(IntegrationId.EBAY)
@@ -254,6 +268,23 @@ class Integrations(
                     else -> null
                 },
                 apiUsage = apiUsage,
+                diagnose = {
+                    Provider.entries.map { provider ->
+                        val rejection = guards[provider.id]?.reason
+                        IntegrationDiagnostics(
+                            id = provider.id,
+                            status = when {
+                                !integrations.isEnabled(provider.id) -> IntegrationStatus.OFF
+                                provider.id !in available -> IntegrationStatus.NO_KEYS
+                                rejection != null -> IntegrationStatus.REJECTED
+                                else -> IntegrationStatus.READY
+                            },
+                            // The clients' own words, such as "HTTP 401", never the provider's answer.
+                            detail = rejection,
+                            jobs = Capability.entries.filter { provider.id in active(it) }.map { it.key },
+                        )
+                    }
+                },
             )
         }
 

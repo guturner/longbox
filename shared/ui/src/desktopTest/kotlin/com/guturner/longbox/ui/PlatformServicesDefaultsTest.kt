@@ -19,6 +19,8 @@ class PlatformServicesDefaultsTest {
         assertNull(bare.qrLabelOutput)
         assertFalse(bare.isCompactLayout)
         assertNull(bare.onOpenSettings)
+        assertNull(bare.fileSaver)
+        assertEquals("Unknown", bare.environment.platform)
         assertNull(bare.windowControls)
     }
 

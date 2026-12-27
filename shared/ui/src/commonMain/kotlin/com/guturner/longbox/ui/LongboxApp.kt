@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +33,6 @@ import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.StoryArcId
-import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
 import com.guturner.longbox.domain.sorting.entities.Container
@@ -67,7 +65,8 @@ import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.LocalCoverImageLoader
 import com.guturner.longbox.ui.components.WindowFrame
 import com.guturner.longbox.ui.crediting.CreatorScreen
-import com.guturner.longbox.ui.logging.LogViewerDialog
+import com.guturner.longbox.ui.logging.LogEntryScreen
+import com.guturner.longbox.ui.logging.LogsScreen
 import com.guturner.longbox.ui.marketplace.PriceCheckDialog
 import com.guturner.longbox.ui.monitoring.ApiMonitorScreen
 import com.guturner.longbox.ui.navigation.NavigationActions
@@ -80,6 +79,7 @@ import com.guturner.longbox.ui.scanning.ManualEntryDialog
 import com.guturner.longbox.ui.scanning.ScanScreen
 import com.guturner.longbox.ui.session.SignInScreen
 import com.guturner.longbox.ui.settings.AppSettingsDialog
+import com.guturner.longbox.ui.settings.DebugTools
 import com.guturner.longbox.ui.sorting.ContainersScreen
 import com.guturner.longbox.ui.sorting.ShelfZoom
 import com.guturner.longbox.ui.sorting.StoryArcScreen
@@ -121,6 +121,11 @@ import kotlinx.serialization.Serializable
 
 /** The server's outside API usage against its limits (FEAT-40). */
 @Serializable internal data object ApiMonitorRoute
+
+/** The app's log (#155). */
+@Serializable internal data object LogsRoute
+
+@Serializable internal data class LogEntryRoute(val id: Long)
 
 /** What's working in the background, to pause or stop (FEAT-52). */
 @Serializable internal data object TasksRoute
@@ -205,7 +210,6 @@ private fun SignedInApp(
 
     /** Counts openings of Settings, so each one starts from the server's current seller list. */
     var settingsOpenings by remember { mutableIntStateOf(0) }
-    var showLogs by remember { mutableStateOf(false) }
     // The same instance as LongboxApp's: one per window.
     val display: DisplaySettingsViewModel = viewModel { graph.newDisplaySettingsViewModel() }
     val displaySettings by display.state.collectAsStateWithLifecycle()
@@ -243,10 +247,6 @@ private fun SignedInApp(
                 NavigationMenuItem.STORY_ARCS -> navigator.open(StoryArcsRoute)
 
                 NavigationMenuItem.TASKS -> navigator.open(TasksRoute)
-
-                NavigationMenuItem.API_MONITOR -> navigator.open(ApiMonitorRoute)
-
-                NavigationMenuItem.LOGS -> showLogs = true
 
                 NavigationMenuItem.SIGN_OUT -> onSignOut()
             }
@@ -288,7 +288,7 @@ private fun SignedInApp(
                     openLibrary(LibraryView(container, ComicBookCollectionQueryFilter(containerIds = setOf(container.id))))
                 },
                 navigation = navigation.copy(onBack = null),
-                isBehindDialog = showSettings || showLogs,
+                isBehindDialog = showSettings,
                 shelfZoom = shelfZoom,
                 onShelfZoomChange = { display.setShelfZoom(it.name) },
                 onScanSearch = platform.scanner?.let { { nav.navigate(SearchScanRoute) } },
@@ -402,6 +402,14 @@ private fun SignedInApp(
             val vm = viewModel { graph.newApiMonitorViewModel() }
             ApiMonitorScreen(vm, navigation)
         }
+        composable<LogsRoute> {
+            val vm = viewModel { graph.newLogsViewModel() }
+            LogsScreen(vm, navigation, graph.nowMillis, onOpenEntry = { nav.navigate(LogEntryRoute(it.id)) })
+        }
+        composable<LogEntryRoute> { entry ->
+            val vm = viewModel { graph.newLogEntryViewModel(entry.toRoute<LogEntryRoute>().id) }
+            LogEntryScreen(vm, navigation)
+        }
         composable<TasksRoute> {
             val vm = viewModel { graph.newTasksViewModel() }
             TasksScreen(vm, navigation, graph.nowMillis)
@@ -460,11 +468,17 @@ private fun SignedInApp(
             onThemeModeChange = onThemeModeChange,
             onDismiss = { showSettings = false },
             preferredSellers = sellers,
+            debugTools = DebugTools(
+                dump = viewModel(key = "debug-dump-$settingsOpenings") { graph.newDebugDumpViewModel() },
+                onOpenApiMonitor = {
+                    showSettings = false
+                    navigator.open(ApiMonitorRoute)
+                },
+                onOpenLogs = {
+                    showSettings = false
+                    navigator.open(LogsRoute)
+                },
+            ),
         )
-    }
-
-    if (showLogs) {
-        val logEntries by AppLogger.logEntryFlow.collectAsState()
-        LogViewerDialog(entries = logEntries, onDismiss = { showLogs = false })
     }
 }

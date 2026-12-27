@@ -3,7 +3,9 @@ package com.guturner.longbox.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
+import com.guturner.longbox.domain.debugging.entities.ClientEnvironment
 import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
+import com.guturner.longbox.presentation.debugging.constants.FileSaveResult
 import com.guturner.longbox.ui.components.WindowControls
 
 /** What each app shell provides that the shared UI can't do itself. */
@@ -37,6 +39,12 @@ interface PlatformServices {
 
     /** How this platform hands off a container's QR label: saved (Android) or printed (desktop). Null on web. */
     val qrLabelOutput: QrLabelOutput? get() = null
+
+    /** Saves a file wherever this platform keeps the user's files (#155). Null where it can't. */
+    val fileSaver: FileSaver? get() = null
+
+    /** What this app runs on, for debug dumps (#155). */
+    val environment: ClientEnvironment get() = ClientEnvironment()
 
     /** True on mobile (Android) where screen real estate is limited. Desktop/Web are false. */
     val isCompactLayout: Boolean get() = false
@@ -76,6 +84,15 @@ enum class QrLabelOutputResult {
     /** The user backed out of the save or print dialog. */
     CANCELLED,
     FAILED,
+}
+
+/** Saves a file to the device (#155). */
+fun interface FileSaver {
+    /** Saves [bytes] as [fileName], or whatever and wherever the user picks where the platform asks. */
+    suspend fun save(
+        fileName: String,
+        bytes: ByteArray,
+    ): FileSaveResult
 }
 
 interface ScannerContent {

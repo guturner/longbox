@@ -11,6 +11,8 @@ import com.guturner.longbox.data.collecting.repositories.OfflineFirstComicBookCo
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.KeyValueStore
+import com.guturner.longbox.data.debugging.repositories.LongboxApiServerDiagnosticsRepository
+import com.guturner.longbox.data.debugging.repositories.ZipDebugDumpRepository
 import com.guturner.longbox.data.marketplace.repositories.EbayMarketplaceLinks
 import com.guturner.longbox.data.marketplace.repositories.LongboxApiMarketplaceRepository
 import com.guturner.longbox.data.marketplace.repositories.LongboxApiPreferredSellerRepository
@@ -43,6 +45,7 @@ import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.debugging.usecases.CreateDebugDumpUseCase
 import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceLinkRepository
 import com.guturner.longbox.domain.marketplace.repositories.PreferredSellerRepository
@@ -91,6 +94,9 @@ import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionVie
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.collecting.views.LinkComicBookViewModel
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
+import com.guturner.longbox.presentation.debugging.views.DebugDumpViewModel
+import com.guturner.longbox.presentation.logging.views.LogEntryViewModel
+import com.guturner.longbox.presentation.logging.views.LogsViewModel
 import com.guturner.longbox.presentation.marketplace.views.PreferredSellersViewModel
 import com.guturner.longbox.presentation.marketplace.views.PriceCheckViewModel
 import com.guturner.longbox.presentation.monitoring.views.ApiMonitorViewModel
@@ -159,6 +165,10 @@ class AppGraph(
     /** The server's outside API usage, for the API Monitor (FEAT-40). */
     private val apiUsageRepository: ApiUsageRepository = LongboxApiUsageRepository(api)
 
+    /** Settings → Debug Tools → Debug Dump (#155). */
+    private val createDebugDump =
+        CreateDebugDumpUseCase(AppLogger.logEntryFlow, apiUsageRepository, LongboxApiServerDiagnosticsRepository(api), ZipDebugDumpRepository(), nowMillis)
+
     /** The user's own titles and issue numbers for their comics, to sort and search by (FEAT-48). */
     private val saveComicBookAlias = SaveComicBookAliasUseCase(LongboxApiComicBookAliasRepository(api, offlineFirst))
     private val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport)
@@ -215,6 +225,12 @@ class AppGraph(
     // The ViewModels, built here so the screens never see a repository or a use case.
 
     internal fun newApiMonitorViewModel() = ApiMonitorViewModel(apiUsageRepository)
+
+    internal fun newLogsViewModel() = LogsViewModel(AppLogger.logEntryFlow)
+
+    internal fun newLogEntryViewModel(id: Long) = LogEntryViewModel(id, AppLogger.logEntryFlow)
+
+    internal fun newDebugDumpViewModel() = DebugDumpViewModel(createDebugDump)
 
     internal fun newTasksViewModel() = TasksViewModel(tasks, taskHistory, syncRepository)
 

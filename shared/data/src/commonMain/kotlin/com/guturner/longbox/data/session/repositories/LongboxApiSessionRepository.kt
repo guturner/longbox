@@ -8,6 +8,7 @@ import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.entities.StoredTokens
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.logging.entities.AppLogger
 import com.guturner.longbox.domain.session.repositories.SessionRepository
 import io.ktor.client.call.body
 import io.ktor.http.isSuccess
@@ -27,7 +28,10 @@ class LongboxApiSessionRepository(
 
     init {
         // Any 401 that survives a refresh attempt means the session is gone: show sign-in again.
-        apiClient.onSessionExpired = { signedIn.value = false }
+        apiClient.onSessionExpired = {
+            if (signedIn.value) AppLogger.warn("Session", "The server ended the session: sign in again")
+            signedIn.value = false
+        }
     }
 
     override suspend fun restoreSession(): Boolean {
@@ -53,6 +57,7 @@ class LongboxApiSessionRepository(
         }
 
         if (!response.status.isSuccess()) {
+            AppLogger.warn("Session", "Sign-in refused", mapOf("status" to response.status.value.toString(), "client" to client))
             return Result.Failure(if (response.status.value == 403) ApplicationError.Unauthorized else ApplicationError.Unexpected("Sign-in failed"))
         }
         if (transport is SessionTransport.Bearer) {
@@ -60,6 +65,7 @@ class LongboxApiSessionRepository(
             transport.store.save(StoredTokens(tokens.accessToken, tokens.refreshToken))
         }
         signedIn.value = true
+        AppLogger.info("Session", "Signed in", mapOf("client" to client))
         return Result.Success(Unit)
     }
 
@@ -68,5 +74,6 @@ class LongboxApiSessionRepository(
         apiClient.logout(tokens)
         (transport as? SessionTransport.Bearer)?.store?.clear()
         signedIn.value = false
+        AppLogger.info("Session", "Signed out")
     }
 }

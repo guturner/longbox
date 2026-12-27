@@ -2,6 +2,7 @@ package com.guturner.longbox.server
 
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.common.CSRF_HEADER
+import com.guturner.longbox.contract.common.REQUEST_ID_HEADER
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.server.collecting.persistence.JdbcCollectionStore
@@ -13,6 +14,8 @@ import com.guturner.longbox.server.collecting.services.ContainerContentsListener
 import com.guturner.longbox.server.collecting.services.IssueDetailsRefresher
 import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.debugging.rest.serverDiagnosticsRoutes
+import com.guturner.longbox.server.debugging.services.ServerDiagnosticsService
 import com.guturner.longbox.server.marketplace.persistence.JdbcPreferredSellerStore
 import com.guturner.longbox.server.marketplace.rest.marketplaceRoutes
 import com.guturner.longbox.server.marketplace.services.MarketplaceService
@@ -115,6 +118,8 @@ fun Application.module(
     val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list, arcAliases = arcAliases)
     val pullListService = PullListService(JdbcPullListStore(db))
 
+    val diagnostics = ServerDiagnosticsService(db::diagnose, integrations.diagnose)
+
     val imageClient = outside.imageHttp()
 
     val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -143,8 +148,11 @@ fun Application.module(
     if (config.behindProxy) install(XForwardedHeaders)
 
     install(CallId) {
+        // The app's own id for the request when it sends one, so its log and this one can be matched up (#155).
+        header(REQUEST_ID_HEADER)
         generate { UUID.randomUUID().toString() }
-        verify { it.length <= 64 }
+        // It ends up in the log, so nothing that could pass for another line of it.
+        verify { CALL_ID.matches(it) }
     }
     install(CallLogging) {
         level = Level.INFO
@@ -177,6 +185,8 @@ fun Application.module(
             allowMethod(HttpMethod.Delete)
             allowHeader(HttpHeaders.ContentType)
             allowHeader(CSRF_HEADER)
+            allowHeader(REQUEST_ID_HEADER)
+            exposeHeader(REQUEST_ID_HEADER)
         }
     }
 
@@ -200,11 +210,14 @@ fun Application.module(
         marketplaceRoutes(MarketplaceService(integrations.marketplace, integrations.sellerCheck, JdbcPreferredSellerStore(db)))
         imageProxyRoutes(imageClient, allowedHosts = IMAGE_HOSTS)
         apiUsageRoutes(integrations.apiUsage)
+        serverDiagnosticsRoutes(diagnostics)
 
         // Serve the built Compose/Wasm web app from the same origin, so cookies can be SameSite=Strict.
         System.getenv("WEB_DIST_DIR")?.let { dir -> staticFiles("/", File(dir)) { default("index.html") } }
     }
 }
+
+private val CALL_ID = Regex("[A-Za-z0-9-]{1,64}")
 
 private val IMAGE_HOSTS: Set<String> =
     (System.getenv("IMAGE_HOSTS") ?: "static.metron.cloud,metron.cloud,i.ebayimg.com,comicvine.gamespot.com")

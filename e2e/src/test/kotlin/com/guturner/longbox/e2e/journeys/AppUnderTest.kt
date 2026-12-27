@@ -34,7 +34,10 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.guturner.longbox.domain.common.ContainerId
+import com.guturner.longbox.domain.debugging.entities.ClientEnvironment
 import com.guturner.longbox.e2e.Longbox
+import com.guturner.longbox.presentation.debugging.constants.FileSaveResult
+import com.guturner.longbox.ui.FileSaver
 import com.guturner.longbox.ui.LongboxApp
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.QrLabelOutput
@@ -90,6 +93,16 @@ class TestPlatform(
             return QrLabelOutputResult.DONE
         }
     }
+
+    /** Files saved to the device, by name. */
+    val saved = mutableMapOf<String, ByteArray>()
+
+    override val fileSaver = FileSaver { fileName, bytes ->
+        saved[fileName] = bytes
+        FileSaveResult.SAVED
+    }
+
+    override val environment = ClientEnvironment(platform = "Test", appVersion = "1.0.0")
 
     override val onOpenSettings: () -> Unit = { settingsOpened = true }
 }
