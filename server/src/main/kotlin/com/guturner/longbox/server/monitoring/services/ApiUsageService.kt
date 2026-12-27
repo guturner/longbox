@@ -91,7 +91,7 @@ class ApiUsageService(
         scope: CoroutineScope,
         flushEveryMillis: Long = FLUSH_MILLIS,
     ): Job = scope.launch {
-        var sincePrune = Long.MAX_VALUE
+        var sincePrune = PRUNE_MILLIS // due with the first flush
         try {
             while (isActive) {
                 delay(flushEveryMillis)

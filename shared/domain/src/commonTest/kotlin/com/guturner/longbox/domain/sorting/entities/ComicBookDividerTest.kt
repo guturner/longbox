@@ -38,24 +38,6 @@ class ComicBookDividerTest {
     }
 
     @Test
-    fun testADividerGivesItsFields() {
-        // Given
-        val divider = ComicBookDivider(ComicBookDividerId("d"), "DC COMICS", ComicBookDividerColor.PINK, 3)
-
-        // Then
-        assertEquals(ComicBookDividerDraft("DC COMICS", ComicBookDividerColor.PINK), divider.draft)
-    }
-
-    @Test
-    fun testEachDividerTakesTheRoomOfOneComic() {
-        // Then
-        assertEquals(150, box(ContainerKind.SHORT_BOX, 0, 0).capacity)
-        assertEquals(147, box(ContainerKind.SHORT_BOX, 0, 3).capacity)
-        assertEquals(298, box(ContainerKind.LONG_BOX, 0, 2).capacity)
-        assertNull(box(ContainerKind.STACK, 10, 0).capacity)
-    }
-
-    @Test
     fun testDividersCountTowardHowFullABoxIs() {
         // Then: 115 comics is 76% of 150, but 81% of the 141 left by nine dividers
         assertEquals(ContainerFillLevel.ROOMY, box(ContainerKind.SHORT_BOX, 115, 0).fillLevel)

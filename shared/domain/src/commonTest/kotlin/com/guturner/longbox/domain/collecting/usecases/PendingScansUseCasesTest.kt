@@ -1,7 +1,7 @@
 package com.guturner.longbox.domain.collecting.usecases
 
+import com.guturner.longbox.domain.FakeComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures
-import com.guturner.longbox.domain.MockComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.PendingScanSummary
@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 /** FEAT-39: the Android status bar's pending scan count, and its Remove All action. */
 class PendingScansUseCasesTest {
 
-    private val collection = MockComicBookCollectionRepository()
+    private val collection = FakeComicBookCollectionRepository()
     private val observe = ObservePendingScansUseCase(collection)
     private val removeFailed = RemoveFailedLookupsUseCase(collection)
 

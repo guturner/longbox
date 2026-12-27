@@ -25,6 +25,9 @@ import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorRef
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.take
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -317,5 +320,76 @@ class CollectionSearchTest {
         // Then: the field, then the collection's own characters, most common first
         assertEquals(listOf("CHARACTER "), fields)
         assertEquals(listOf("character IS Catwoman "), values)
+    }
+
+    @Test
+    fun testAnUnresolvedScanIsFoundOnlyByItsBarcodeAndContainer() {
+        // Given: a scan the catalog hasn't matched, so nothing is known about its comic
+        val scan = batman30.copy(comicBook = null, scannedBarcode = "76194138548000111")
+        fun finds(text: String) = CollectionSearch.matches(scan, CollectionSearch.parse(text))
+
+        // Then
+        for (field in listOf("publisher", "series", "writer", "artist", "creator", "arc", "character")) assertFalse(finds("$field CONTAINS a"), field)
+        assertFalse(finds("issue >= 0"))
+        assertFalse(finds("year >= 0"))
+        assertTrue(finds("container IS dc-box"))
+        assertTrue(finds("barcode = 761941385480"))
+        assertTrue(finds("761941385480"))
+    }
+
+    @Test
+    fun testComparisonsIncludeTheirBoundsOnlyWhenTheySaySo() {
+        // Then: Batman #30 (2017), #45 (2018) and #60 (2019), Saga #12 (2013), Batman and Robin #1 (2009)
+        assertEquals(listOf(batman30, saga12, batmanRobin), hits("issue <= 30"))
+        assertEquals(listOf(saga12, batmanRobin), hits("issue < 30"))
+        assertEquals(listOf(batman60), hits("issue > 45"))
+        assertEquals(listOf(batman45, batman60), hits("issue >= 45"))
+        assertEquals(listOf(batman30, batman45), hits("year BETWEEN 2017 AND 2018"))
+        assertEquals(listOf(batman30, batman60, saga12, batmanRobin), hits("year != 2018"))
+        assertEquals(listOf(batman45, batman60, saga12, batmanRobin), hits("barcode != ${batman30.scannedBarcode}"))
+    }
+
+    @Test
+    fun testAClauseStillBeingTypedNarrowsNothing() {
+        // Then
+        assertEquals(all, hits("year BETWEEN"))
+        assertEquals(all, hits("year BETWEEN 2017"))
+        assertEquals(all, hits("year BETWEEN 2017 AND"))
+        assertEquals(all, hits("publisher IS"))
+        assertEquals(all, hits("\"\""))
+    }
+
+    @Test
+    fun testQuotedWordsAreNeverFieldsOrOperators() {
+        // Then: looked for as written, anywhere on the comic
+        assertEquals(listOf(SearchClause.Anywhere("publisher")), CollectionSearch.parse("\"publisher\"").clauses)
+        assertNotNull(CollectionSearch.parse("publisher \"is\" DC").problem)
+    }
+
+    @Test
+    fun testAScanNotLookedUpYetMatchesOnlyItsBarcode() {
+        // Given: a scan the catalog hasn't matched, with nothing else known about it
+        val scan = batman30.copy(comicBook = null, containerId = null, containerName = null)
+        fun finds(text: String) = CollectionSearch.matches(scan, CollectionSearch.parse(text))
+
+        // Then
+        listOf("publisher", "series", "writer", "artist", "creator", "arc", "character").forEach { field ->
+            assertFalse(finds("$field CONTAINS a"), field)
+        }
+        assertFalse(finds("issue IS 30"))
+        assertFalse(finds("year IS 2017"))
+        assertTrue(finds("barcode IS ${scan.scannedBarcode}"))
+    }
+
+    @Test
+    fun testABarcodeMatchesAnyIssueOfItsUpcButNoPartOfAnAddOn() {
+        // Given
+        val barcode = batman30.scannedBarcode
+
+        // Then
+        assertTrue(batman30 in hits("barcode IS ${barcode.take(12)}"))
+        assertEquals(emptyList(), hits("barcode IS ${barcode.take(14)}"))
+        assertEquals(emptyList(), hits("barcode IS batman"))
+        assertFalse(batman30 in hits("barcode IS NOT ${barcode.take(12)}"))
     }
 }

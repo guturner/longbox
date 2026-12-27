@@ -31,7 +31,7 @@ class StoryArcCatalogOf(
  * A provider of summaries, arcs and characters. With [catalogsOwn], it answers with each comic's own (as Metron does);
  * otherwise from [known] (its cache) and [lookups] (what asking it finds). Set [failure] to make lookups fail.
  */
-class MockIssueDetailsRepository(
+class FakeIssueDetailsRepository(
     override val source: IntegrationId = IntegrationId.COMICVINE,
     private val catalogsOwn: Boolean = false,
 ) : IssueDetailsRepository {
@@ -62,10 +62,10 @@ class MockIssueDetailsRepository(
 }
 
 /** Each comic keeps the catalog's own summary and arcs, as with no integrations.yml. */
-fun catalogsOwnDetails() = MockIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true).let { EnrichComicBooksUseCase(listOf(it), listOf(it)) }
+fun catalogsOwnDetails() = FakeIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true).let { EnrichComicBooksUseCase(listOf(it), listOf(it)) }
 
 /** Other catalogs' ids for arcs, from [arcs]; set [failure] to make every lookup fail. */
-class MockCrossReferences : ComicBookCrossReferenceRepository {
+class FakeCrossReferences : ComicBookCrossReferenceRepository {
     val issues = mutableMapOf<Pair<ComicBookId, IntegrationId>, Long>()
     val arcs = mutableMapOf<Pair<StoryArcId, IntegrationId>, StoryArcId>()
     val asked = mutableListOf<StoryArcId>()

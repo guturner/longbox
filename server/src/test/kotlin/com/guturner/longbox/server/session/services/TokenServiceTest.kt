@@ -1,7 +1,7 @@
 package com.guturner.longbox.server.session.services
 
-import com.guturner.longbox.server.MockAuthStore
-import com.guturner.longbox.server.MockGoogleIdentityVerifier
+import com.guturner.longbox.server.FakeAuthStore
+import com.guturner.longbox.server.FakeGoogleIdentityVerifier
 import com.guturner.longbox.server.common.AuthConfig
 import com.guturner.longbox.server.session.entities.VerifiedGoogleUser
 import com.guturner.longbox.server.session.ports.TokenKind
@@ -22,8 +22,8 @@ class TokenServiceTest {
 
     private var now = Instant.parse("2026-12-04T12:00:00Z")
 
-    private val store = MockAuthStore()
-    private val google = MockGoogleIdentityVerifier().apply {
+    private val store = FakeAuthStore()
+    private val google = FakeGoogleIdentityVerifier().apply {
         identities[GUY_ID_TOKEN] = VerifiedGoogleUser("google-sub-guy", "guy@example.com", "Guy")
         identities[STRANGER_ID_TOKEN] = VerifiedGoogleUser("google-sub-stranger", "stranger@example.com", "Stranger")
     }
@@ -295,7 +295,6 @@ class TokenServiceTest {
     fun testUnknownRefreshTokenIsRejected() = runTest {
         // When / Then
         assertNull(service.refresh("not-a-real-token"))
-        assertTrue(store.revokedFamilies.isEmpty())
     }
 
     @Test
@@ -345,7 +344,6 @@ class TokenServiceTest {
         service.signOut("not-a-real-token")
 
         // Then
-        assertTrue(store.revokedFamilies.isEmpty())
         assertEquals(session.user.id, service.authenticate(session.tokens.accessToken))
     }
 

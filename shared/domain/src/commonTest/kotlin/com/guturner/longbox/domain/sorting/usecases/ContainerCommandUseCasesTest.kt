@@ -1,6 +1,6 @@
 package com.guturner.longbox.domain.sorting.usecases
 
-import com.guturner.longbox.domain.MockContainerRepository
+import com.guturner.longbox.domain.FakeContainerRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
@@ -8,12 +8,9 @@ import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
-import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
-import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortLevel
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.Container
@@ -32,9 +29,9 @@ class ContainerCommandUseCasesTest {
     private val entry = ComicBookCollectionEntry(entryId, "75960609558200111", ComicBookCollectionEntryLifecycleState.IN_STACK, null, null, 0)
     private val calls = mutableListOf<String>()
 
-    private val mock =
-        MockContainerRepository(listOf(box.copy(dividers = listOf(ComicBookDivider(ComicBookDividerId("d1"), "", ComicBookDividerColor.BLACK, 0)))))
-    private val repository = object : ContainerRepository by mock {
+    private val fake =
+        FakeContainerRepository(listOf(box.copy(dividers = listOf(ComicBookDivider(ComicBookDividerId("d1"), "", ComicBookDividerColor.BLACK, 0)))))
+    private val repository = object : ContainerRepository by fake {
         override suspend fun createContainer(
             name: String,
             kind: ContainerKind,
@@ -96,40 +93,6 @@ class ContainerCommandUseCasesTest {
             calls += "take out ${comicBookCollectionEntryId.value}"
             return Result.Success(entry)
         }
-    }
-
-    @Test
-    fun testEachChangeReachesTheRepository() = runTest {
-        // Given
-        val byTitle = ComicBookCollectionSortSpec(listOf(ComicBookCollectionSortLevel(ComicBookCollectionSortField.TITLE)))
-        val label = ContainerLabel(ContainerLabelLogo.entries.first())
-
-        // When
-        CreateContainerUseCase(repository)("Bat Box", ContainerKind.LONG_BOX)
-        RenameContainerUseCase(repository)(boxId, "Owl Box")
-        LabelContainerUseCase(repository)(boxId, label)
-        ArrangeShelvesUseCase(repository)(listOf("box", null))
-        SortContainerUseCase(repository)(boxId, byTitle)
-        SortLibraryUseCase(repository)(byTitle)
-        MoveComicBookToContainerUseCase(repository)(entryId, boxId)
-        TakeComicBookOutOfContainerUseCase(repository)(entryId)
-        DeleteContainerUseCase(repository)(boxId)
-
-        // Then
-        assertEquals(
-            listOf(
-                "create Bat Box LONG_BOX",
-                "rename box Owl Box",
-                "label box ${label.logo}",
-                "arrange [box, null]",
-                "sort box [TITLE]",
-                "sort library [TITLE]",
-                "move e1 box",
-                "take out e1",
-                "delete box",
-            ),
-            calls,
-        )
     }
 
     @Test

@@ -15,12 +15,12 @@ import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.PullListTracking
+import com.guturner.longbox.presentation.FakeComicBookAliasRepository
+import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
+import com.guturner.longbox.presentation.FakeComicBookCollectionLinkRepository
+import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
+import com.guturner.longbox.presentation.FakePullListRepository
 import com.guturner.longbox.presentation.Fixtures
-import com.guturner.longbox.presentation.MockComicBookAliasRepository
-import com.guturner.longbox.presentation.MockComicBookCatalogRepository
-import com.guturner.longbox.presentation.MockComicBookCollectionLinkRepository
-import com.guturner.longbox.presentation.MockComicBookCollectionRepository
-import com.guturner.longbox.presentation.MockPullListRepository
 import com.guturner.longbox.presentation.collecting.states.ComicBookAliasEditorState
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
@@ -48,8 +48,8 @@ class ComicBookDetailViewModelTest {
     private val dcComicBook = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)
     private val imageComicBook = Fixtures.comicBook(2, Fixtures.imageComicsComicBookPublisher)
 
-    private val catalogRepository = MockComicBookCatalogRepository(listOf(dcComicBook, imageComicBook))
-    private val comicBookCollectionRepository = MockComicBookCollectionRepository()
+    private val catalogRepository = FakeComicBookCatalogRepository(listOf(dcComicBook, imageComicBook))
+    private val comicBookCollectionRepository = FakeComicBookCollectionRepository()
 
     @BeforeTest
     fun setup() {
@@ -223,7 +223,7 @@ class ComicBookDetailViewModelTest {
         val E4 = ComicBookCollectionEntryId("e4")
     }
 
-    private val pullList = MockPullListRepository()
+    private val pullList = FakePullListRepository()
 
     private fun fullViewModel() = ComicBookDetailViewModel(
         comicBookId = dcComicBook.id,
@@ -360,7 +360,7 @@ class ComicBookDetailViewModelTest {
     @Test
     fun testUnlinkSendsTheCopyBackToTheCatalog() = runTest {
         // Given: a copy linked to this comic by hand (FIX-93)
-        val links = MockComicBookCollectionLinkRepository()
+        val links = FakeComicBookCollectionLinkRepository()
         val copy = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e1"), comicBook = dcComicBook).copy(isLinkedByHand = true)
         val vm = ComicBookDetailViewModel(
             comicBookId = dcComicBook.id,
@@ -380,7 +380,7 @@ class ComicBookDetailViewModelTest {
     @Test
     fun testAFailedUnlinkIsShownUntilSeen() = runTest {
         // Given
-        val links = MockComicBookCollectionLinkRepository().apply { error = ApplicationError.Offline }
+        val links = FakeComicBookCollectionLinkRepository().apply { error = ApplicationError.Offline }
         val copy = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e1"), comicBook = dcComicBook).copy(isLinkedByHand = true)
         val vm = ComicBookDetailViewModel(
             comicBookId = dcComicBook.id,
@@ -411,7 +411,7 @@ class ComicBookDetailViewModelTest {
         assertEquals(null, vm.message.value)
     }
 
-    private val aliasRepository = MockComicBookAliasRepository()
+    private val aliasRepository = FakeComicBookAliasRepository()
 
     private fun aliasingViewModel() = ComicBookDetailViewModel(
         comicBookId = dcComicBook.id,

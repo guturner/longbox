@@ -1,6 +1,6 @@
 package com.guturner.longbox.server.session.services
 
-import com.guturner.longbox.server.MockGoogleIdentityVerifier
+import com.guturner.longbox.server.FakeGoogleIdentityVerifier
 import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.common.AuthConfig
 import com.guturner.longbox.server.session.entities.VerifiedGoogleUser
@@ -18,7 +18,7 @@ import kotlin.test.assertNull
  * using its old token and saving the new ones when the user signs out. Found by the end-to-end tests (one run in three).
  */
 class TokenServiceRaceTest {
-    private val google = MockGoogleIdentityVerifier().apply {
+    private val google = FakeGoogleIdentityVerifier().apply {
         identities["google-id-token"] = VerifiedGoogleUser("google-sub-guy", "guy@example.com", "Guy")
     }
     private val config = AuthConfig(googleClientIds = listOf("android-client"), allowedEmails = listOf("guy@example.com"))

@@ -55,7 +55,7 @@ import kotlin.time.TimeSource
  */
 class ServerEndToEndTest {
     private val metron = FakeMetron()
-    private val google = MockGoogleIdentityVerifier().apply {
+    private val google = FakeGoogleIdentityVerifier().apply {
         identities[OWNER_TOKEN] = VerifiedGoogleUser("google-sub-owner", "guy@example.com", "Guy")
         identities[FRIEND_TOKEN] = VerifiedGoogleUser("google-sub-friend", "friend@example.com", "Friend")
         identities[STRANGER_TOKEN] = VerifiedGoogleUser("google-sub-stranger", "stranger@example.com", null)
@@ -394,5 +394,26 @@ class ServerEndToEndTest {
 
         /** Absolute Batman #1: UPC-A plus its 5-digit add-on. */
         const val ABSOLUTE_BATMAN_1 = "75960609558200111"
+    }
+
+    @Test
+    fun testWithTheDatabaseGoneTheServerSaysItsDownAndGivesNothingAway() {
+        // Given: a database of its own, so taking it away breaks no other test
+        val (database, drop) = TestDatabase.disposable()
+        config = config.copy(database = database)
+        longbox {
+            val token = signIn()
+            assertEquals(HttpStatusCode.OK, client.get("/healthz").status)
+
+            // When
+            drop()
+            val health = client.get("/healthz")
+            val library = api(token).get("$API_V1/collection")
+
+            // Then: the apps go offline on the first, and the second says nothing about why
+            assertEquals(HttpStatusCode.ServiceUnavailable, health.status)
+            assertEquals(HttpStatusCode.InternalServerError, library.status)
+            assertEquals(ApplicationErrorDto("internal", "Something went wrong"), library.body<ApplicationErrorDto>())
+        }
     }
 }

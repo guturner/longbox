@@ -26,10 +26,18 @@ dependencies {
 val androidClasses = rootProject.layout.projectDirectory.dir("androidApp/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")
 val webSources = rootProject.layout.projectDirectory.dir("webApp/src")
 
+// Every module's tests, read as source: ArchUnit only sees the code they test.
+val testSources = fileTree(rootProject.layout.projectDirectory) {
+    include("**/src/test/**/*.kt", "**/src/testFixtures/**/*.kt", "**/src/*Test/**/*.kt")
+    exclude("**/build/**")
+}
+
 tasks.test {
     dependsOn(":androidApp:compileDebugKotlin")
     inputs.dir(androidClasses).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(webSources).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(testSources).withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("longbox.androidClasses", androidClasses.asFile.absolutePath)
     systemProperty("longbox.webSources", webSources.asFile.absolutePath)
+    systemProperty("longbox.testSources", rootProject.layout.projectDirectory.asFile.absolutePath)
 }

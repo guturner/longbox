@@ -153,4 +153,25 @@ class ContainerMapperTest {
         // Then: null, so a device keeps the order it has rather than clearing it
         assertNull(list.librarySort)
     }
+
+    @Test
+    fun testALabelSurvivesTheTripAndOneFromANewerServerLosesOnlyWhatIsntKnown() {
+        // Given
+        val label = ContainerLabel(ContainerLabelLogo.BATMAN, "Owls", ContainerLabelTextPosition.BELOW, showInQr = false)
+        val box = Container(ContainerId("a"), "Box", ContainerKind.LONG_BOX, entryCount = 0, createdAtEpochMillis = 0, label = label)
+        val dto = ContainerMapper.asContainerDto(box)
+
+        // Then
+        assertEquals(label, ContainerMapper.asContainer(dto)?.label)
+        assertEquals(
+            ContainerLabel(ContainerLabelLogo.BATMAN),
+            ContainerMapper.asContainer(ContainerMapper.asContainerDto(box.copy(label = ContainerLabel(ContainerLabelLogo.BATMAN))))?.label,
+        )
+
+        // When
+        val newer = ContainerMapper.asContainer(dto.copy(labelText = null, labelTextPosition = "DIAGONAL"))?.label
+
+        // Then
+        assertEquals("" to ContainerLabelTextPosition.NONE, newer?.text to newer?.textPosition)
+    }
 }

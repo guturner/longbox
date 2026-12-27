@@ -1,6 +1,6 @@
 package com.guturner.longbox.domain.collecting.usecases
 
-import com.guturner.longbox.domain.MockStoryArcCatalogRepository
+import com.guturner.longbox.domain.FakeStoryArcCatalogRepository
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.common.ApplicationError
@@ -14,8 +14,8 @@ import kotlin.test.assertTrue
 
 class StoryArcCatalogUseCasesTest {
 
-    private val comicVine = MockStoryArcCatalogRepository(IntegrationId.COMICVINE)
-    private val metron = MockStoryArcCatalogRepository(IntegrationId.METRON)
+    private val comicVine = FakeStoryArcCatalogRepository(IntegrationId.COMICVINE)
+    private val metron = FakeStoryArcCatalogRepository(IntegrationId.METRON)
     private val owlsComicVine = StoryArc(StoryArcId(55766, IntegrationId.COMICVINE), "Court of Owls", null, null)
     private val owlsMetron = StoryArc(StoryArcId(12), "Court of Owls", null, null)
 

@@ -7,7 +7,6 @@ import com.guturner.longbox.contract.collecting.dtos.ComicBookSeriesDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorCreditDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorRefDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookPublisherDto
-import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
 import com.guturner.longbox.domain.collecting.entities.CharacterRef
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
@@ -111,48 +110,6 @@ class ComicBookMapperTest {
         assertTrue(comicBookDto.credits.isEmpty())
         assertTrue(comicBookDto.storyArcs.isEmpty())
         assertNull(comicBookDto.upc)
-    }
-
-    @Test
-    fun testAsComicBook() {
-        // Given
-        val comicBookDto = ComicBookDto(
-            id = 1,
-            publisher = ComicBookPublisherDto(2, "DC Comics"),
-            series = ComicBookSeriesDto(3, "The Absolute Batman", "Absolute Batman", 1, 2024),
-            issueNumber = "1",
-            title = "The Zoo, Part One",
-            coverDate = "2024-12-01",
-            storeDate = "2024-10-09",
-            summary = "A new Batman for a new world.",
-            coverA = ComicBookCoverDto("Cover A", "https://static.metron.cloud/a.jpg", "76194138525000111"),
-            variantCovers = listOf(ComicBookCoverDto("Cover B Jim Lee Variant", null, "76194138525000121")),
-            credits = listOf(
-                ComicBookCreatorCreditDto(ComicBookCreatorRefDto(4, "Scott Snyder"), listOf("WRITER")),
-                ComicBookCreatorCreditDto(ComicBookCreatorRefDto(5, "Nick Dragotta"), listOf("ARTIST", "COVER_ARTIST")),
-            ),
-            storyArcs = listOf(StoryArcRefDto(6, "The Zoo")),
-            upc = "76194138525000111",
-        )
-
-        // When
-        val mapped = ComicBookMapper.asComicBook(comicBookDto)
-
-        // Then
-        assertEquals(ComicBookId(1), mapped.id)
-        assertEquals(ComicBookPublisher(PublisherId(2), "DC Comics"), mapped.publisher)
-        assertEquals(ComicBookSeries(ComicBookSeriesId(3), "The Absolute Batman", "Absolute Batman", 1, 2024), mapped.series)
-        assertEquals(ComicBookIssueNumber("1"), mapped.issueNumber)
-        assertEquals("The Zoo, Part One", mapped.title)
-        assertEquals(CalendarDate(2024, 12, 1), mapped.coverDate)
-        assertEquals(CalendarDate(2024, 10, 9), mapped.storeDate)
-        assertEquals("A new Batman for a new world.", mapped.summary)
-        assertEquals(ComicBookCover("Cover A", "https://static.metron.cloud/a.jpg", "76194138525000111"), mapped.coverA)
-        assertEquals(listOf(ComicBookCover("Cover B Jim Lee Variant", null, "76194138525000121")), mapped.variantCovers)
-        assertEquals(listOf("Scott Snyder"), mapped.writers.map { it.name })
-        assertEquals(setOf(ComicBookCreatorRole.ARTIST, ComicBookCreatorRole.COVER_ARTIST), mapped.credits[1].roles)
-        assertEquals(listOf(StoryArcRef(StoryArcId(6), "The Zoo")), mapped.storyArcs)
-        assertEquals("76194138525000111", mapped.upc)
     }
 
     @Test

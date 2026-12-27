@@ -1,8 +1,8 @@
 package com.guturner.longbox.domain.scanning.usecases
 
+import com.guturner.longbox.domain.FakeComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures.absoluteBatmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.comicBook
-import com.guturner.longbox.domain.MockComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
@@ -46,11 +46,11 @@ class CheckComicBookOwnershipUseCaseTest {
         // Given
         val ownedComic = owned("${upc}00111", issue1)
 
-        val mockComicBookCollectionRepository = MockComicBookCollectionRepository(listOf(ownedComic))
-        val mockCheckComicBookOwnershipUseCase = CheckComicBookOwnershipUseCase(mockComicBookCollectionRepository)
+        val fakeComicBookCollectionRepository = FakeComicBookCollectionRepository(listOf(ownedComic))
+        val checkComicBookOwnershipUseCase = CheckComicBookOwnershipUseCase(fakeComicBookCollectionRepository)
 
         // When
-        val result = mockCheckComicBookOwnershipUseCase(upc, "00111")
+        val result = checkComicBookOwnershipUseCase(upc, "00111")
 
         // Then
         assertIs<ComicBookOwnership.Owned>(result)
@@ -61,7 +61,7 @@ class CheckComicBookOwnershipUseCaseTest {
         // Given: a February Conan the Barbarian, and a 12-digit-only scan of another (FIX-101)
         val conan = "071486024989"
         val ownedComics = listOf(owned("${conan}02", comicBook = null), owned(conan, comicBook = null))
-        val check = CheckComicBookOwnershipUseCase(MockComicBookCollectionRepository(ownedComics))
+        val check = CheckComicBookOwnershipUseCase(FakeComicBookCollectionRepository(ownedComics))
 
         // When
         val february = check(conan, "02")
@@ -79,11 +79,11 @@ class CheckComicBookOwnershipUseCaseTest {
         // Given
         val ownedComic = owned("${upc}00111", issue1)
 
-        val mockComicBookCollectionRepository = MockComicBookCollectionRepository(listOf(ownedComic))
-        val mockCheckComicBookOwnershipUseCase = CheckComicBookOwnershipUseCase(mockComicBookCollectionRepository)
+        val fakeComicBookCollectionRepository = FakeComicBookCollectionRepository(listOf(ownedComic))
+        val checkComicBookOwnershipUseCase = CheckComicBookOwnershipUseCase(fakeComicBookCollectionRepository)
 
         // When
-        val result = mockCheckComicBookOwnershipUseCase(upc, "00121")
+        val result = checkComicBookOwnershipUseCase(upc, "00121")
 
         // Then
         assertIs<ComicBookOwnership.OwnIssueDifferentCover>(result)
@@ -100,12 +100,12 @@ class CheckComicBookOwnershipUseCaseTest {
             state = ComicBookCollectionEntryLifecycleState.PENDING,
         )
 
-        val mockComicBookCollectionRepository = MockComicBookCollectionRepository(listOf(pendingComicBook))
-        val mockCheckComicBookOwnershipUseCase = CheckComicBookOwnershipUseCase(mockComicBookCollectionRepository)
+        val fakeComicBookCollectionRepository = FakeComicBookCollectionRepository(listOf(pendingComicBook))
+        val checkComicBookOwnershipUseCase = CheckComicBookOwnershipUseCase(fakeComicBookCollectionRepository)
 
         // When
-        val result00211 = mockCheckComicBookOwnershipUseCase(upc, "00211")
-        val result00311 = mockCheckComicBookOwnershipUseCase(upc, "00311")
+        val result00211 = checkComicBookOwnershipUseCase(upc, "00211")
+        val result00311 = checkComicBookOwnershipUseCase(upc, "00311")
 
         // Then
         assertIs<ComicBookOwnership.Owned>(result00211)
@@ -117,13 +117,26 @@ class CheckComicBookOwnershipUseCaseTest {
         // Given
         val ownedComic = owned("${upc}00111", issue1)
 
-        val mockComicBookCollectionRepository = MockComicBookCollectionRepository(listOf(ownedComic))
-        val mockCheckComicBookOwnershipUseCase = CheckComicBookOwnershipUseCase(mockComicBookCollectionRepository)
+        val fakeComicBookCollectionRepository = FakeComicBookCollectionRepository(listOf(ownedComic))
+        val checkComicBookOwnershipUseCase = CheckComicBookOwnershipUseCase(fakeComicBookCollectionRepository)
 
         // When
-        val result = mockCheckComicBookOwnershipUseCase("759606095583", "00111")
+        val result = checkComicBookOwnershipUseCase("759606095583", "00111")
 
         // Then
         assertEquals(ComicBookBarcodeError.INVALID_CHECK_DIGIT, assertIs<ComicBookOwnership.Invalid>(result).error)
+    }
+
+    @Test
+    fun testTheCatalogsCodeForTheCoverOwnedCountsToo() = runTest {
+        // Given: Cover B, scanned with a sticker's code the catalog doesn't list
+        val collection = FakeComicBookCollectionRepository(listOf(owned("761941385480", issue1, cover = "Cover B")))
+        val check = CheckComicBookOwnershipUseCase(collection)
+
+        // Then: that cover is owned, the regular one isn't, and a barcode with no add-on doesn't say which issue it is
+        assertIs<ComicBookOwnership.Owned>(check(upc, "00121"))
+        assertIs<ComicBookOwnership.OwnIssueDifferentCover>(check(upc, "00111"))
+        assertIs<ComicBookOwnership.NotOwned>(check(upc, null))
+        assertIs<ComicBookOwnership.NotOwned>(check(upc, "00211"))
     }
 }

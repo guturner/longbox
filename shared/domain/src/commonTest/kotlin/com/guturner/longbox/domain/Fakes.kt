@@ -37,7 +37,7 @@ import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
-class MockComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> = emptyList()) :
+class FakeComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> = emptyList()) :
     ComicBookCollectionRepository,
     ComicBookScanRepository {
     val entries = MutableStateFlow(initial)
@@ -78,7 +78,7 @@ class MockComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> 
     }
 }
 
-class MockComicBookBarcodeRepository(private val byCode: Map<String, ComicBook>) : ComicBookBarcodeRepository {
+class FakeComicBookBarcodeRepository(private val byCode: Map<String, ComicBook>) : ComicBookBarcodeRepository {
     val queried = mutableListOf<String>()
 
     override suspend fun findComicBookByBarcode(barcode: String): Result<ComicBook?> {
@@ -88,7 +88,7 @@ class MockComicBookBarcodeRepository(private val byCode: Map<String, ComicBook>)
 }
 
 /** Serves [containers] as the cached container list; the use cases under test only read it. */
-class MockContainerRepository(initial: List<Container> = emptyList()) : ContainerRepository {
+class FakeContainerRepository(initial: List<Container> = emptyList()) : ContainerRepository {
     val containers = MutableStateFlow(initial)
 
     /** Every divider added: (box, draft, position). */
@@ -170,7 +170,7 @@ class MockContainerRepository(initial: List<Container> = emptyList()) : Containe
 }
 
 /** The user's arcs list in memory; records what was saved, attached and detached. */
-class MockUserStoryArcRepository(initial: List<UserStoryArc> = emptyList()) : UserStoryArcRepository {
+class FakeUserStoryArcRepository(initial: List<UserStoryArc> = emptyList()) : UserStoryArcRepository {
     val arcs = MutableStateFlow(initial)
     val created = mutableListOf<UserStoryArcDraft>()
     val updated = mutableListOf<Pair<UserStoryArcId, UserStoryArcDraft>>()
@@ -221,7 +221,7 @@ class MockUserStoryArcRepository(initial: List<UserStoryArc> = emptyList()) : Us
 }
 
 /** The user's comic aliases in memory (FEAT-48); records what was saved. Set [failure] to fail every save. */
-class MockComicBookAliasRepository : ComicBookAliasRepository {
+class FakeComicBookAliasRepository : ComicBookAliasRepository {
     val saved = mutableListOf<Pair<ComicBookId, ComicBookAlias>>()
     var failure: ApplicationError? = null
 
@@ -236,7 +236,7 @@ class MockComicBookAliasRepository : ComicBookAliasRepository {
 }
 
 /** One provider of summaries and arcs: [known] is its cache, [lookups] what asking it finds (FEAT-45). */
-class MockIssueDetailsRepository(override val source: IntegrationId) : IssueDetailsRepository {
+class FakeIssueDetailsRepository(override val source: IntegrationId) : IssueDetailsRepository {
     val known = mutableMapOf<ComicBookId, IssueDetails>()
     val lookups = mutableMapOf<ComicBookId, IssueDetails>()
     val lookedUp = mutableListOf<ComicBookId>()
@@ -253,7 +253,7 @@ class MockIssueDetailsRepository(override val source: IntegrationId) : IssueDeta
 }
 
 /** One catalog's arcs in memory; set [failure] to make every call fail. */
-class MockStoryArcCatalogRepository(override val source: IntegrationId) : StoryArcCatalogRepository {
+class FakeStoryArcCatalogRepository(override val source: IntegrationId) : StoryArcCatalogRepository {
     val arcs = mutableListOf<StoryArc>()
     val searches = mutableListOf<String>()
     var failure: ApplicationError? = null

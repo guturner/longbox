@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.AsyncTaskId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.session.entities.SyncState
@@ -18,6 +19,7 @@ import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
 import com.guturner.longbox.domain.tasking.constants.AsyncTaskOutcome
 import com.guturner.longbox.domain.tasking.constants.AsyncTaskStatus
 import com.guturner.longbox.domain.tasking.entities.AsyncTask
+import com.guturner.longbox.domain.tasking.entities.AsyncTaskProgress
 import com.guturner.longbox.domain.tasking.entities.AsyncTaskSummary
 import com.guturner.longbox.domain.tasking.entities.FinishedAsyncTask
 import com.guturner.longbox.domain.tasking.repositories.AsyncTaskHistoryRepository
@@ -27,7 +29,9 @@ import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.ScannerContent
 import com.guturner.longbox.ui.navigation.NavigationActions
+import com.guturner.longbox.ui.tasking.TasksScreen
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,7 +42,7 @@ class TasksScreenTest {
 
     /** A task that does as it's told: paused, resumed, or gone. */
     private inner class FakeTask(override val summary: AsyncTaskSummary) : AsyncTask {
-        override suspend fun pause() = change { FakeTask(summary.copy(status = AsyncTaskStatus.PAUSED)) }
+        override suspend fun pause() = refusal?.let { Result.Failure(it) } ?: change { FakeTask(summary.copy(status = AsyncTaskStatus.PAUSED)) }
 
         override suspend fun resume() = change { FakeTask(summary.copy(status = AsyncTaskStatus.RUNNING)) }
 
@@ -49,6 +53,9 @@ class TasksScreenTest {
             return Result.Success(Unit)
         }
     }
+
+    /** Why tasks won't pause; null when they will. */
+    private var refusal: ApplicationError? = null
 
     private val tasks = object : AsyncTaskRepository {
         val all = MutableStateFlow(emptyList<AsyncTask>())
@@ -160,5 +167,20 @@ class TasksScreenTest {
         // Then
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Nothing is running.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         awaitNoText("Finished")
+    }
+
+    @Test
+    fun testATaskThatWontPauseSaysWhy() = runComposeUiTest {
+        // Given: a lookup, which the server does, and the server can't be reached
+        showTasks(syncTask.copy(progress = AsyncTaskProgress(1, 2)))
+        awaitText("Sync library")
+        refusal = ApplicationError.Offline
+
+        // When
+        onNodeWithContentDescription("Pause Sync library").performClick()
+
+        // Then
+        awaitText("Can't reach the server. Is Tailscale connected?")
+        onNodeWithContentDescription("Pause Sync library").assertIsDisplayed()
     }
 }

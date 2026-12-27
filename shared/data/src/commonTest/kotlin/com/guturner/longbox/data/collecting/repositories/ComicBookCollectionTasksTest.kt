@@ -63,6 +63,12 @@ class ComicBookCollectionTasksTest {
     private val received = mutableListOf<String>()
     private var libraryFetches = 0
 
+    /** Barcodes the server answers with an error instead of taking. */
+    private val refusals = mutableMapOf<String, HttpStatusCode>()
+
+    /** When set, the server can't list the library, though it still takes changes. */
+    private var libraryFailure: HttpStatusCode? = null
+
     /** When set, the server waits for it before answering a scan. */
     private var scanGate: CompletableDeferred<Unit>? = null
 
@@ -330,6 +336,7 @@ class ComicBookCollectionTasksTest {
                 val barcode = scan.code + scan.addOn.orEmpty()
                 if (barcode !in received) received += barcode
                 scanGate?.await()
+                refusals[barcode]?.let { return respond("", it) }
                 answer(library.getOrPut(scan.clientMutationId!!) { entry(scan.clientMutationId!!, barcode) })
             }
 
@@ -350,8 +357,89 @@ class ComicBookCollectionTasksTest {
 
             else -> {
                 libraryFetches++
+                libraryFailure?.let { return respond("", it) }
                 respond(json.encodeToString(CollectionResponse.serializer(), CollectionResponse(library.values.toList())), HttpStatusCode.OK, jsonHeaders)
             }
         }
+    }
+
+    @Test
+    fun testAChangeTheServerWillNeverTakeIsDroppedSoTheRestGoOn() = runTest(dispatcher) {
+        // Given
+        val repo = repository()
+        isOnline = false
+        repo.queueComicBookScan(batman)
+        repo.queueComicBookScan(superman)
+        refusals[batman.fullBarcode] = HttpStatusCode.BadRequest
+
+        // When
+        isOnline = true
+        val synced = repo.syncNow()
+
+        // Then
+        assertEquals(Result.Success(Unit), synced)
+        assertEquals(0, repo.state.value.pendingChanges)
+        assertEquals(listOf(superman.fullBarcode), repo.observeComicBookCollectionEntries().first().map { it.scannedBarcode })
+        assertEquals(setOf("ADD_SCAN 759606095582 00111 FAILED", "ADD_SCAN 761941385495 00211 DONE"), finished().toSet())
+    }
+
+    @Test
+    fun testAChangeTheServerCantTakeRightNowHoldsTheRestInOrder() = runTest(dispatcher) {
+        // Given
+        val repo = repository()
+        isOnline = false
+        repo.queueComicBookScan(batman)
+        repo.queueComicBookScan(superman)
+        refusals[batman.fullBarcode] = HttpStatusCode.ServiceUnavailable
+
+        // When
+        isOnline = true
+        val stopped = repo.syncNow()
+
+        // Then: nothing lost, nothing sent out of order
+        assertEquals(Result.Failure(ApplicationError.Offline), stopped)
+        assertEquals(listOf(batman.fullBarcode), received)
+        assertEquals(2, repo.state.value.pendingChanges)
+
+        // When: the server is well again
+        refusals.clear()
+        repo.syncNow()
+
+        // Then
+        assertEquals(0, repo.state.value.pendingChanges)
+        assertEquals(2, repo.observeComicBookCollectionEntries().first().size)
+    }
+
+    @Test
+    fun testARemovalSentBeforeTheLibraryCouldBeFetchedStaysRemoved() = runTest(dispatcher) {
+        // Given
+        library["s"] = entry("s", superman.fullBarcode)
+        val repo = repository()
+        libraryFailure = HttpStatusCode.InternalServerError
+
+        // When
+        repo.removeComicBookCollectionEntry(ComicBookCollectionEntryId("s"))
+        val synced = repo.syncNow()
+
+        // Then: not sent again, and not back on screen
+        assertIs<Result.Failure>(synced)
+        assertEquals(0, repo.state.value.pendingChanges)
+        assertEquals(emptyList(), repo.observeComicBookCollectionEntries().first())
+    }
+
+    @Test
+    fun testScanningAnIssuesAddOnReplacesTheScanWithoutIt() = runTest(dispatcher) {
+        // Given: a first read that missed the add-on, still on the device
+        val repo = repository()
+        isOnline = false
+        repo.queueComicBookScan(ComicBookBarcode(batman.upc, null))
+
+        // When
+        repo.queueComicBookScan(batman)
+        isOnline = true
+        repo.syncNow()
+
+        // Then
+        assertEquals(listOf(batman.fullBarcode), received)
     }
 }

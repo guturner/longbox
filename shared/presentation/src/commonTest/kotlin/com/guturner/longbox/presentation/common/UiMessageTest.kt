@@ -1,8 +1,10 @@
 package com.guturner.longbox.presentation.common
 
+import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.results.ContainerRoom
 import com.guturner.longbox.presentation.Fixtures
+import com.guturner.longbox.presentation.common.toUiMessage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -28,5 +30,11 @@ class UiMessageTest {
 
         // Then
         assertEquals("Long Box 1 only has room for 4 more comics, not 7.", message.text)
+    }
+
+    @Test
+    fun testABusyCatalogSaysWhenItWillTryAgainIfItKnows() {
+        assertEquals("The comic catalog is busy; retrying in about 2 min.", ApplicationError.RateLimited(61).toUiMessage().text)
+        assertEquals("The comic catalog is busy.", ApplicationError.RateLimited(null).toUiMessage().text)
     }
 }

@@ -17,8 +17,8 @@ import com.guturner.longbox.domain.common.ComicBookSeriesId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
+import com.guturner.longbox.server.FakeComicBookCatalogSearchRepository
 import com.guturner.longbox.server.Fixtures
-import com.guturner.longbox.server.MockComicBookCatalogSearchRepository
 import com.guturner.longbox.server.StoryArcCatalogOf
 import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.jsonClient
@@ -38,7 +38,7 @@ class CatalogSearchRoutesTest {
     private val sessions = TestSessions()
     private val image = ComicBookPublisher(PublisherId(7), "Image")
     private val marvel = ComicBookPublisher(PublisherId(1), "Marvel")
-    private val search = MockComicBookCatalogSearchRepository().apply {
+    private val search = FakeComicBookCatalogSearchRepository().apply {
         publishers += listOf(image, marvel)
         series += ComicBookSeriesSummary(ComicBookSeriesId(500), "Saga (2012)", image, yearBegan = 2012, issueCount = 72)
         series += ComicBookSeriesSummary(ComicBookSeriesId(600), "Savage Avengers (2019)", marvel)

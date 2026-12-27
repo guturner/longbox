@@ -56,18 +56,31 @@ object TestDatabase {
     }
 
     /** Makes a database for this JVM alone on the server [shared] points at, and drops it again on the way out. */
-    private fun ownDatabaseOn(shared: DatabaseConfig): DatabaseConfig {
-        val name = shared.jdbcUrl.substringAfterLast('/').substringBefore('?') + "_" + ProcessHandle.current().pid()
-        fun onServer(sql: String) = DriverManager.getConnection(shared.jdbcUrl, shared.username, shared.password).use { connection ->
-            connection.createStatement().use { it.execute(sql) }
-        }
-        onServer("drop database if exists $name")
-        onServer("create database $name")
-        Runtime.getRuntime().addShutdownHook(Thread { runCatching { onServer("drop database if exists $name with (force)") } })
+    private fun ownDatabaseOn(
+        shared: DatabaseConfig,
+        suffix: String = ProcessHandle.current().pid().toString(),
+    ): DatabaseConfig {
+        val name = shared.jdbcUrl.substringAfterLast('/').substringBefore('?') + "_" + suffix
+        shared.execute("drop database if exists $name")
+        shared.execute("create database $name")
+        Runtime.getRuntime().addShutdownHook(Thread { runCatching { shared.execute("drop database if exists $name with (force)") } })
         return shared.copy(
             jdbcUrl =
             shared.jdbcUrl.substringBeforeLast('/') + "/" + name + shared.jdbcUrl.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" },
         )
+    }
+
+    private fun DatabaseConfig.execute(sql: String) = DriverManager.getConnection(jdbcUrl, username, password).use { connection ->
+        connection.createStatement().use { it.execute(sql) }
+    }
+
+    /** A second, empty database, and what drops it while a server is still using it, as if Postgres had gone away. */
+    fun disposable(): Pair<DatabaseConfig, () -> Unit> {
+        cleanConfig()
+        val shared = databaseConfig!!
+        val config = ownDatabaseOn(shared, suffix = "gone")
+        val name = config.jdbcUrl.substringAfterLast('/').substringBefore('?')
+        return config to { shared.execute("drop database $name with (force)") }
     }
 
     private val database: Database? by lazy { databaseConfig?.let(Database::connect) }

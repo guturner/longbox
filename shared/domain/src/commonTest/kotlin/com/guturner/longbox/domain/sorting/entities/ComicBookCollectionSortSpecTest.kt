@@ -21,6 +21,7 @@ import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
+import kotlinx.coroutines.flow.map
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -51,30 +52,6 @@ class ComicBookCollectionSortSpecTest {
 
         // When / Then
         assertEquals(listOf("e3", "e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.TITLE to true)))
-    }
-
-    @Test
-    fun testDescendingReversesTheOrder() {
-        // Given
-        val entries = listOf(
-            comicBookCollectionEntry(comicBook(1, absoluteBatmanComicBookSeries, "1"), addedAtMillis = 1),
-            comicBookCollectionEntry(comicBook(2, xMenComicBookSeries, "1"), addedAtMillis = 2),
-        )
-
-        // When / Then
-        assertEquals(listOf("e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.TITLE to false)))
-    }
-
-    @Test
-    fun testUnresolvedEntriesSortLastWhenAscending() {
-        // Given: a scan the catalog hasn't resolved yet has no title to sort by
-        val entries = listOf(
-            comicBookCollectionEntry(null, addedAtMillis = 1),
-            comicBookCollectionEntry(comicBook(2, batmanComicBookSeries, "1"), addedAtMillis = 2),
-        )
-
-        // When / Then
-        assertEquals(listOf("e2", "e1"), entries.sortedBy(spec(ComicBookCollectionSortField.TITLE to true)))
     }
 
     @Test
@@ -324,5 +301,68 @@ class ComicBookCollectionSortSpecTest {
 
         // Then
         assertFalse(ComicBookCollectionSortSpec(levels).isValid)
+    }
+
+    @Test
+    fun testComicsWithNothingToSortByStayLastWhicheverWayEveryFieldSorts() {
+        // Given: a comic with every detail, one the catalog knows little about, and two scans it hasn't matched
+        val full = comicBook(
+            1,
+            batmanComicBookSeries,
+            "1",
+            credits = listOf(writer(kingComicBookCreator), penciller(janinComicBookCreator)),
+            arcs = listOf(absolutePowerStoryArc),
+            storeDate = CalendarDate(2024, 10, 9),
+        ).copy(coverDate = CalendarDate(2024, 12, 1))
+        val entries = listOf(
+            comicBookCollectionEntry(null, addedAtMillis = 1),
+            comicBookCollectionEntry(null, addedAtMillis = 2),
+            comicBookCollectionEntry(comicBook(3, batmanComicBookSeries, "1"), addedAtMillis = 3),
+            comicBookCollectionEntry(full, addedAtMillis = 4),
+        )
+        val everyComicHas = setOf(
+            ComicBookCollectionSortField.TITLE,
+            ComicBookCollectionSortField.TITLE_ALIAS,
+            ComicBookCollectionSortField.ISSUE_NUMBER,
+            ComicBookCollectionSortField.ISSUE_NUMBER_ALIAS,
+            ComicBookCollectionSortField.PUBLISHER,
+            ComicBookCollectionSortField.COVER,
+        )
+
+        for (field in ComicBookCollectionSortField.entries) {
+            for (ascending in listOf(true, false)) {
+                // When
+                val sorted = entries.sortedBy(spec(field to ascending))
+
+                // Then: ties keep the order they were in
+                assertEquals(if (field in everyComicHas) listOf("e3", "e4", "e1", "e2") else listOf("e4", "e1", "e2", "e3"), sorted, "$field $ascending")
+            }
+        }
+    }
+
+    @Test
+    fun testComicsWithoutTheValueSortLastWhicheverFieldItIs() {
+        // Given: a scan nothing is known about, a comic with no credits or arcs, and one with everything
+        val full =
+            comicBook(
+                3,
+                xMenComicBookSeries,
+                "1",
+                credits = listOf(writer(kingComicBookCreator), penciller(janinComicBookCreator)),
+                arcs = listOf(absolutePowerStoryArc),
+            )
+        val entries = listOf(
+            comicBookCollectionEntry(null, addedAtMillis = 1),
+            comicBookCollectionEntry(comicBook(2, absoluteBatmanComicBookSeries, "1"), addedAtMillis = 2),
+            comicBookCollectionEntry(full, addedAtMillis = 3),
+        )
+
+        // When / Then
+        listOf(ComicBookCollectionSortField.WRITER, ComicBookCollectionSortField.ARTIST, ComicBookCollectionSortField.EVENT).forEach { field ->
+            listOf(true, false).forEach { ascending -> assertEquals("e3", entries.sortedBy(spec(field to ascending)).first(), "$field $ascending") }
+        }
+        listOf(ComicBookCollectionSortField.PUBLISHER, ComicBookCollectionSortField.COVER).forEach { field ->
+            assertEquals("e1", entries.sortedBy(spec(field to true)).last(), "$field")
+        }
     }
 }

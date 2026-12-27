@@ -7,11 +7,14 @@ import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.InMemoryKeyValueStore
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.StoryArc
+import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
+import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -51,6 +54,12 @@ class LongboxApiComicBookCatalogRepositoryTest {
             "$API_V1/catalog/series" -> ok("""{"series":[{"id":500,"displayName":"Saga (2012)","publisher":{"id":7,"name":"Image"},"yearBegan":2012}]}""")
 
             "$API_V1/releases" -> ok("""{"from":"2024-10-02","to":"2024-10-08","comics":[]}""")
+
+            "/healthz" -> respond("ok", HttpStatusCode.OK)
+
+            "$API_V1/collection" -> ok("""{"entries":[]}""")
+
+            "$API_V1/creators/4" -> ok("""{"id":4,"name":"Scott Snyder","bio":"Wrote Batman."}""")
 
             "$API_V1/arcs/61292" -> request.url.parameters["source"].let { source ->
                 ok("""{"id":61292,"name":"${if (source == "comicvine") "DC K.O." else "Metron's arc"}"${source?.let { ",\"source\":\"$it\"" }.orEmpty()}}""")
@@ -128,8 +137,27 @@ class LongboxApiComicBookCatalogRepositoryTest {
         assertEquals(listOf("comicvine", null), arcRequests.map { it.url.parameters["source"] })
     }
 
-    private fun catalog() = LongboxApiComicBookCatalogRepository(
-        apiClient,
-        OfflineFirstComicBookCollectionRepository(apiClient, InMemoryKeyValueStore(), scope) { 0L },
-    )
+    /** The on-device copy of the library, which the catalog falls back on. */
+    private val library = OfflineFirstComicBookCollectionRepository(apiClient, InMemoryKeyValueStore(), scope) { 0L }
+
+    private fun catalog() = LongboxApiComicBookCatalogRepository(apiClient, library)
+
+    @Test
+    fun testCreatorsAndArcsSeenBeforeCanBeReadWithNoSignal() = runTest {
+        // Given: both looked at once, at home
+        library.syncNow()
+        val catalog = catalog()
+        val creator = catalog.findComicBookCreatorById(ComicBookCreatorId(4))
+        val arc = catalog.findStoryArcById(StoryArcId(61292, IntegrationId.COMICVINE))
+
+        // When: roaming
+        failure = HttpStatusCode.ServiceUnavailable
+
+        // Then
+        assertEquals("Wrote Batman.", assertIs<Result.Success<ComicBookCreator>>(creator).value.bio)
+        assertEquals(creator, catalog.findComicBookCreatorById(ComicBookCreatorId(4)))
+        assertEquals(arc, catalog.findStoryArcById(StoryArcId(61292, IntegrationId.COMICVINE)))
+        assertEquals(Result.Failure(ApplicationError.Offline), catalog.findStoryArcById(StoryArcId(61292)), "Metron's arc 61292 is another one")
+        assertEquals(Result.Failure(ApplicationError.Offline), catalog.findComicBookCreatorById(ComicBookCreatorId(5)))
+    }
 }

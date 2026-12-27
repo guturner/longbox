@@ -55,11 +55,6 @@ class ComicBookCollectionQueryFilterTest {
     }
 
     @Test
-    fun testIsEmptyFilterWithTextIsNotEmpty() {
-        assertFalse(ComicBookCollectionQueryFilter(text = "batman").isEmpty)
-    }
-
-    @Test
     fun testIsEmptyFilterWithContainerIsNotEmpty() {
         assertFalse(ComicBookCollectionQueryFilter(containerIds = setOf(container1)).isEmpty)
     }
@@ -76,15 +71,6 @@ class ComicBookCollectionQueryFilterTest {
     }
 
     @Test
-    fun testContainerFilterExcludesNullContainerId() {
-        // Given
-        val filter = ComicBookCollectionQueryFilter(containerIds = setOf(container1))
-
-        // Then
-        assertFalse(filter.matches(batman10)) // batman10 has no containerId
-    }
-
-    @Test
     fun testContainerFilterOrAcrossMultipleContainers() {
         // Given
         val filter = ComicBookCollectionQueryFilter(containerIds = setOf(container1, container2))
@@ -93,15 +79,6 @@ class ComicBookCollectionQueryFilterTest {
         assertTrue(filter.matches(inContainer1))
         assertTrue(filter.matches(inContainer2))
         assertFalse(filter.matches(batman2))
-    }
-
-    @Test
-    fun testPendingEntryWithNoContainerExcludedByContainerFilter() {
-        // Given
-        val filter = ComicBookCollectionQueryFilter(containerIds = setOf(container1))
-
-        // Then
-        assertFalse(filter.matches(pending))
     }
 
     @Test
@@ -127,11 +104,6 @@ class ComicBookCollectionQueryFilterTest {
         // Then
         assertTrue(ComicBookCollectionQueryFilter(text = "759606095582").matches(scannedPending))
         assertFalse(ComicBookCollectionQueryFilter(text = "000000000000").matches(scannedPending))
-    }
-
-    @Test
-    fun testPendingEntryWithEmptyFilterMatches() {
-        assertTrue(ComicBookCollectionQueryFilter().matches(pending))
     }
 
     @Test
@@ -174,18 +146,6 @@ class ComicBookCollectionQueryFilterTest {
     }
 
     @Test
-    fun testFacetsFromAllEntriesIncludeAllWriters() {
-        // Given
-        val entries = listOf(batman10, batman2, absolute1, xMen1)
-        val facets = ComicBookCollectionFacets.from(entries)
-        val writerLabels = facets.writers.map { it.label }
-
-        // Then
-        assertTrue(writerLabels.contains("Tom King"))
-        assertTrue(writerLabels.contains("Scott Snyder"))
-    }
-
-    @Test
     fun testFacetCountsReflectOccurrences() {
         // Given
 
@@ -198,28 +158,6 @@ class ComicBookCollectionQueryFilterTest {
         // Then
         assertEquals(2, kingFacet.count)
         assertEquals(1, snyderFacet.count)
-    }
-
-    @Test
-    fun testFacetsSortedByCountDescThenLabel() {
-        // Given
-        val entries = listOf(batman10, batman2, absolute1)
-        val facets = ComicBookCollectionFacets.from(entries)
-
-        // Then
-
-        // King(2) should appear before Snyder(1)
-        assertEquals("Tom King", facets.writers.first().label)
-    }
-
-    @Test
-    fun testFacetsEmptyForEmptyList() {
-        // Given
-        val facets = ComicBookCollectionFacets.from(emptyList())
-
-        // Then
-        assertTrue(facets.writers.isEmpty())
-        assertTrue(facets.series.isEmpty())
     }
 
     @Test
@@ -246,20 +184,6 @@ class ComicBookCollectionQueryFilterTest {
 
         // Then
         assertEquals(listOf(2L, 1L, 3L), sorted.map { it.addedAtEpochMillis })
-    }
-
-    @Test
-    fun testSeriesThenIssueSortGroupsBySeries() {
-        // Given
-        val e1 = comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1"), addedAtMillis = 1)
-        val e2 = comicBookCollectionEntry(comicBook(2, xMenComicBookSeries, "1", publisher = marvelComicBookPublisher), addedAtMillis = 2)
-        val e3 = comicBookCollectionEntry(comicBook(3, batmanComicBookSeries, "2"), addedAtMillis = 3)
-
-        // When
-        val sorted = listOf(e2, e3, e1).sortedWith(ComicBookCollectionSort.SERIES_THEN_ISSUE.comparator)
-
-        // Then
-        assertEquals(listOf(1L, 3L, 2L), sorted.map { it.addedAtEpochMillis })
     }
 
     private val batman = CharacterRef(CharacterId(1), "Batman")

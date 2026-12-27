@@ -9,7 +9,7 @@ import com.guturner.longbox.contract.pulling.dtos.PullListMarkDto
 import com.guturner.longbox.contract.pulling.dtos.PullListMarkKind
 import com.guturner.longbox.contract.pulling.dtos.PullListResponse
 import com.guturner.longbox.domain.pulling.entities.PullList
-import com.guturner.longbox.server.MockPullListStore
+import com.guturner.longbox.server.FakePullListStore
 import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
 import com.guturner.longbox.server.jsonBody
@@ -30,7 +30,7 @@ import kotlin.test.assertEquals
 class PullListRoutesTest {
 
     private val sessions = TestSessions()
-    private val service = PullListService(MockPullListStore()) { LocalDate.of(2024, 10, 9) }
+    private val service = PullListService(FakePullListStore()) { LocalDate.of(2024, 10, 9) }
 
     private val dc = PullListEntryDto.Publisher("DC Comics")
     private val pickedUp = PullListMarkDto("2024-10-02", 7, PullListMarkKind.PICKED_UP)
@@ -103,14 +103,13 @@ class PullListRoutesTest {
     }
 
     @Test
-    fun testTooManyChangesAtOnceAreABadRequest() = testApplication {
+    fun testMoreChangesThanADeviceWouldSendAreRefusedUnread() = testApplication {
         // Given
         api()
+        val changes = List(PullList.MAX_CHANGES + 1) { PullListChangeDto.Mark(pickedUp, marked = true) }
 
         // When
-        val response = signedIn().post("$API_V1/pull-list/changes") {
-            jsonBody(PullListChangesRequest(List(PullList.MAX_CHANGES + 1) { PullListChangeDto.AddEntry(dc) }))
-        }
+        val response = signedIn().post("$API_V1/pull-list/changes") { jsonBody(PullListChangesRequest(changes)) }
 
         // Then
         assertEquals(HttpStatusCode.BadRequest, response.status)

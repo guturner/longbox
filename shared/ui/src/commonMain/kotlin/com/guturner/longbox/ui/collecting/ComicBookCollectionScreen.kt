@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
-import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.session.entities.SyncState
@@ -99,7 +98,6 @@ import com.guturner.longbox.ui.navigation.NavigationActions
 import com.guturner.longbox.ui.navigation.PageMenuItem
 import com.guturner.longbox.ui.navigation.RefreshButton
 import com.guturner.longbox.ui.sorting.ComicBookDividerDialog
-import com.guturner.longbox.ui.sorting.MoveToContainerSheet
 import com.guturner.longbox.ui.sorting.ShelfSearchBar
 import com.guturner.longbox.ui.sorting.fillLabelColorOnSurface
 import com.guturner.longbox.ui.tagging.StoryArcBadges
@@ -230,7 +228,6 @@ internal fun ComicBookCollectionScreen(
     val snackbar = remember { SnackbarHostState() }
     var openFacet by remember { mutableStateOf<FacetKind?>(null) }
     var filterOpen by remember { mutableStateOf(false) }
-    var moveSheetEntry by remember { mutableStateOf<ComicBookCollectionEntryId?>(null) }
     var showMultiMoveSheet by remember { mutableStateOf(false) }
     // The selection action last picked, kept here for the next batch: a finished action lets go of its comics (FIX-94).
     val pickedSelectionAction = remember { mutableStateOf(SelectionAction.MOVE) }
@@ -417,7 +414,6 @@ internal fun ComicBookCollectionScreen(
                 BoxBrowseContent(
                     items = state.boxItems,
                     onOpenComic = onOpenComic,
-                    onMoveEntry = { moveSheetEntry = it },
                     onRemove = { viewModel.remove(it) },
                     onOpenDiagnostics = { entry -> diagnosticEntry = entry },
                     pendingComicBookCollectionEntryIds = state.pendingMoveEntries,
@@ -511,18 +507,6 @@ internal fun ComicBookCollectionScreen(
             FacetKind.PUBLISHER ->
                 FacetPickerDialog(kind.label, facets.publishers, state.query.filter.publisherIds, viewModel::togglePublisher) { openFacet = null }
         }
-    }
-
-    moveSheetEntry?.let { entryId ->
-        MoveToContainerSheet(
-            comicBookCollectionEntryId = entryId,
-            containers = containers,
-            currentContainerId = state.comicBookCollectionEntries.find { it.id == entryId }?.containerId,
-            onMove = { id, containerId -> viewModel.moveToContainer(id, containerId) },
-            onRemoveFromContainer = { id -> viewModel.removeFromContainer(id) },
-            onCreateAndMove = { name, kind -> viewModel.createContainerAndMove(name, kind, entryId) },
-            onDismiss = { moveSheetEntry = null },
-        )
     }
 
     val arcSheetFor = arcSheet.entryIds

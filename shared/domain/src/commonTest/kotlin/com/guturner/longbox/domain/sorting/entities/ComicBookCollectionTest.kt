@@ -1,5 +1,6 @@
 package com.guturner.longbox.domain.sorting.entities
 
+import com.guturner.longbox.domain.FakeComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures.absoluteBatmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.absolutePowerStoryArc
 import com.guturner.longbox.domain.Fixtures.batmanComicBookSeries
@@ -13,7 +14,6 @@ import com.guturner.longbox.domain.Fixtures.penciller
 import com.guturner.longbox.domain.Fixtures.snyderComicBookCreator
 import com.guturner.longbox.domain.Fixtures.writer
 import com.guturner.longbox.domain.Fixtures.xMenComicBookSeries
-import com.guturner.longbox.domain.MockComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
@@ -125,18 +125,13 @@ class ComicBookCollectionTest {
     }
 
     @Test
-    fun testReleaseDateSortPutsUndatedLast() {
-        assertEquals(listOf("e3", "e4"), query(sort = ComicBookCollectionSort.RELEASE_DATE_NEWEST).take(2))
-    }
-
-    @Test
     fun testViewComicBookCollectionUseCaseBuildsFacetsFromWholeCollection() = runTest {
         // Given
-        val mockMockComicBookCollectionRepository = MockComicBookCollectionRepository(allComicBookCollectionEntries)
-        val mockViewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(mockMockComicBookCollectionRepository)
+        val fakeComicBookCollectionRepository = FakeComicBookCollectionRepository(allComicBookCollectionEntries)
+        val viewComicBookCollectionUseCase = ViewComicBookCollectionUseCase(fakeComicBookCollectionRepository)
 
         // When
-        val view = mockViewComicBookCollectionUseCase(
+        val view = viewComicBookCollectionUseCase(
             flowOf(
                 ComicBookCollectionQuery(ComicBookCollectionQueryFilter(publisherIds = setOf(marvelComicBookPublisher.id))),
             ),
@@ -148,5 +143,19 @@ class ComicBookCollectionTest {
         assertEquals(listOf("Tom King", "Scott Snyder"), view.facets.writers.map { it.label })
         assertEquals(2, view.facets.writers.first().count)
         assertEquals(listOf("Absolute Power"), view.facets.storyArcs.map { it.label })
+    }
+
+    @Test
+    fun testTheDefaultOrderOfOneSeriesNameIsItsOlderVolumeFirst() {
+        // Given: two volumes of Batman on the stack, and two scans still waiting, the later one first
+        val volume3 = comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1"), addedAtMillis = 1)
+        val volume2 = comicBookCollectionEntry(comicBook(2, batmanComicBookSeries.copy(volume = 2, yearBegan = 2011), "1"), addedAtMillis = 2)
+        val scans = listOf(4L, 3L).map { comicBookCollectionEntry(null, addedAtMillis = it, state = ComicBookCollectionEntryLifecycleState.PENDING) }
+
+        // When
+        val sorted = (scans + volume3 + volume2).sortedWith(ComicBookCollectionSort.SERIES_THEN_ISSUE.comparator)
+
+        // Then
+        assertEquals(listOf("e2", "e1", "e3", "e4"), sorted.map { it.id.value })
     }
 }

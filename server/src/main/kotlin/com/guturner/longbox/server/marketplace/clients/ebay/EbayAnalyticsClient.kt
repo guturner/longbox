@@ -13,9 +13,9 @@ import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
+import io.ktor.serialization.ContentConvertException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.SerializationException
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.time.Instant
@@ -74,7 +74,7 @@ class EbayAnalyticsClient(
         return when {
             response.status == HttpStatusCode.OK -> try {
                 usageOf(response.body<EbayRateLimitsResponse>())
-            } catch (e: SerializationException) {
+            } catch (e: ContentConvertException) {
                 log.warn("eBay sent a usage answer Longbox can't read")
                 emptyList()
             }

@@ -90,4 +90,25 @@ class CatalogRecordsTest {
         assertEquals(listOf(batman), CatalogRecords.decodeCharacterRefs(savedCharacters))
         assertEquals(listOf(batman), CatalogRecords.decodeCharacterRefs(CatalogRecords.encodeCharacterRefs(listOf(batman))))
     }
+
+    @Test
+    fun testWhatTheCatalogLeftOutStaysLeftOut() {
+        // Given
+        val bare = comicBook.copy(
+            title = null,
+            coverDate = null,
+            storeDate = null,
+            summary = null,
+            credits = emptyList(),
+            storyArcs = emptyList(),
+            upc = null,
+            characters = null,
+        )
+        val lee = ComicBookCreator(ComicBookCreatorId(1), "Stan Lee", null, null, CalendarDate(1922, 12, 28), CalendarDate(2018, 11, 12))
+        val unknown = lee.copy(birthDate = null, deathDate = null)
+
+        // Then
+        assertEquals(bare, CatalogRecords.decodeComicBook(CatalogRecords.encodeComicBook(bare)))
+        listOf(lee, unknown).forEach { assertEquals(it, CatalogRecords.decodeComicBookCreator(CatalogRecords.encodeComicBookCreator(it))) }
+    }
 }

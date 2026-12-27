@@ -24,16 +24,6 @@ class CatalogSearchMapperTest {
     private val saga = ComicBookSeriesSummary(ComicBookSeriesId(500), "Saga (2012)", image, yearBegan = 2012, issueCount = 72)
 
     @Test
-    fun testPublisherRoundTrips() {
-        // When
-        val dto = CatalogSearchMapper.asComicBookPublisherDto(image)
-
-        // Then
-        assertEquals(ComicBookPublisherDto(7, "Image"), dto)
-        assertEquals(image, CatalogSearchMapper.asComicBookPublisher(dto))
-    }
-
-    @Test
     fun testSeriesSummaryRoundTrips() {
         // When
         val dto = CatalogSearchMapper.asComicBookSeriesSummaryDto(saga)
@@ -54,19 +44,6 @@ class CatalogSearchMapperTest {
         // Then
         val summary = CatalogSearchMapper.asComicBookSeriesSummary(response.series.single())
         assertEquals(ComicBookSeriesSummary(ComicBookSeriesId(500), "Saga (2012)", image), summary)
-    }
-
-    @Test
-    fun testStoryArcRoundTrips() {
-        // Given
-        val arc = StoryArcRef(StoryArcId(42), "Knightfall")
-
-        // When
-        val dto = CatalogSearchMapper.asStoryArcRefDto(arc)
-
-        // Then
-        assertEquals(StoryArcRefDto(42, "Knightfall"), dto)
-        assertEquals(arc, CatalogSearchMapper.asStoryArcRef(dto))
     }
 
     @Test

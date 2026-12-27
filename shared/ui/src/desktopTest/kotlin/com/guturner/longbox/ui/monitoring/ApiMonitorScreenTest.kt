@@ -6,6 +6,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,6 +30,7 @@ import com.guturner.longbox.presentation.monitoring.views.ApiMonitorViewModel
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.ScannerContent
+import com.guturner.longbox.ui.monitoring.ApiMonitorScreen
 import com.guturner.longbox.ui.navigation.NavigationActions
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -190,5 +192,60 @@ class ApiMonitorScreenTest {
         assertNull(barAt(100f, 100f, 4))
         assertNull(barAt(-1f, 100f, 4))
         assertNull(barAt(10f, 100f, 0))
+    }
+
+    /** [report] with the usual thresholds for Metron's day beside its minute, and [used] of the minute gone. */
+    private fun metronAt(used: Int) = report.copy(
+        providers = report.providers.take(1).map {
+            it.copy(
+                limits = listOf(burst, burst.copy(key = "sustained", requests = 5_000, windowSeconds = 86_400, warnAt = 3_750, blockAt = 4_500)),
+                statuses = it.statuses.map { status -> status.copy(used = used, remaining = burst.requests - used, resetsAtEpochMillis = null) },
+                windows = it.windows + ApiWindowSeries("sustained", null, listOf(100, 200, 300, 400)),
+            )
+        },
+    )
+
+    @Test
+    fun testEitherOfAProvidersLimitsCanBeCharted() = runComposeUiTest {
+        // Given: at its block threshold
+        answer = Result.Success(metronAt(used = 19))
+        val vm = ApiMonitorViewModel(repository)
+        showMonitor(vm)
+        onNodeWithText("19 of 20").assertExists()
+
+        // When
+        onNodeWithText("sustained", substring = true).performClick()
+        onNodeWithTag(REQUESTS_CHART_TAG).performTouchInput { click(centerRight.copy(x = centerRight.x - 2f)) }
+
+        // Then
+        onNodeWithText("Sustained window", substring = true).assertExists()
+        onNodeWithTag(BAR_DETAILS_TAG).assertTextContains("Window peaked at 400 of 5000", substring = true)
+    }
+
+    @Test
+    fun testARefreshThatFailsKeepsTheChartUp() = runComposeUiTest {
+        // Given
+        showMonitor(ApiMonitorViewModel(repository).also { it.setRange(ApiUsageRange.HOUR) })
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("17 of 20").fetchSemanticsNodes().isNotEmpty() }
+        answer = Result.Failure(ApplicationError.Offline)
+
+        // When
+        onNodeWithContentDescription("Refresh").performClick()
+
+        // Then
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Couldn't refresh:", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("17 of 20").assertExists()
+    }
+
+    @Test
+    fun testWithNothingSwitchedOnThereIsNothingToMonitor() = runComposeUiTest {
+        // Given
+        answer = Result.Success(report.copy(providers = emptyList()))
+
+        // When
+        showMonitor(ApiMonitorViewModel(repository))
+
+        // Then
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("No outside APIs are switched on.").fetchSemanticsNodes().isNotEmpty() }
     }
 }

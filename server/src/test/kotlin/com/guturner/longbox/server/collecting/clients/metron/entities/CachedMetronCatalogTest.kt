@@ -35,6 +35,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
 import java.time.Instant
@@ -63,6 +64,9 @@ class CachedMetronCatalogTest {
 
     /** Set to make Metron answer every request with this status. */
     private var metronStatus: HttpStatusCode? = null
+
+    /** Paths Metron fails, while the rest answer. */
+    private val failingPaths = mutableSetOf<String>()
 
     /** What the UPC search finds. */
     private var upcMatches: List<Long> = listOf(ISSUE_ID)
@@ -97,6 +101,7 @@ class CachedMetronCatalogTest {
     private fun MockRequestHandleScope.metron(request: HttpRequestData): HttpResponseData {
         metronStatus?.let { return respond("", it) }
         val path = request.url.encodedPath
+        if (path in failingPaths) return respond("", HttpStatusCode.InternalServerError)
         return when {
             path == "/api/issue/" ->
                 ok("""{"count":${upcMatches.size},"next":null,"results":[${upcMatches.joinToString(",") { listItem(it) }}]}""")
@@ -838,5 +843,26 @@ class CachedMetronCatalogTest {
              "characters":[{"id":1,"name":"Batman","modified":"2024-10-01T12:00:00-04:00"},
                            {"id":2,"name":"Alfred Pennyworth","modified":"2024-10-01T12:00:00-04:00"}]}
         """.trimIndent()
+    }
+
+    @Test
+    fun testALookupMetronFailsHalfwayThroughFailsAndRemembersNothing() = runTest {
+        // Given: the barcode is found, but not the issue it's on
+        failingPaths += "/api/issue/$ISSUE_ID/"
+        val catalog = catalog()
+
+        // When / Then
+        assertIs<Result.Failure>(catalog.findComicBookByBarcode(BARCODE))
+        assertIs<Result.Failure>(catalog.searchIssuesByBarcode("07148602498902"))
+        assertIs<Result.Failure>(catalog.searchIssues(ComicBookSeriesId(9_000), "1"))
+        assertEquals(emptyMap(), db.cachedBarcodes(), "A failure isn't a miss, so the next scan asks again")
+
+        // When / Then
+        failingPaths += "/api/issue/"
+        assertIs<Result.Failure>(catalog.searchIssuesByBarcode("07148602498902"))
+
+        // When / Then: well again
+        failingPaths.clear()
+        assertEquals(ComicBookId(ISSUE_ID), catalog.findComicBookByBarcode(BARCODE).successValue()?.id)
     }
 }

@@ -41,6 +41,7 @@ The `:architecture` module runs [ArchUnit](https://www.archunit.org/) over the c
 - **Presentation:** no Compose or networking; ViewModels are named `*ViewModel` and live in `views` packages; they change data only through use cases.
 - **Data / UI:** data repositories implement the domain's interfaces, in `repositories` packages; `AppGraph` is the only UI code that touches `:shared:data`, Ktor, or the domain's repositories and use cases.
 - **Server:** `rest` goes through `services`, never `ports`, `persistence` or `clients`; services know nothing of the contract or of `persistence`; `ports` know nothing of their implementations; `persistence` and `clients` keep their own formats, never the contract's; the Metron, ComicVine and eBay clients are only reached through the domain's interfaces, wired in `Application.module`.
+- **Tests:** no mocking libraries or `Mock*` classes; every `Fake*Store` runs the same `*StoreContract` as its `Jdbc*Store`. See [How Longbox is tested](../CONTRIBUTING.md#how-longbox-is-tested).
 
 **Why Kotlin Multiplatform plus Compose Multiplatform for all three clients:** Android, desktop (JVM) and server-side JVM are *Stable* targets, and Compose UI is Stable on Android and desktop. Web on Kotlin/Wasm is *Beta* ([kotlinlang.org, stability of supported platforms](https://kotlinlang.org/docs/multiplatform/supported-platforms.html)). Beta is acceptable for a personal web client. If it bites, Kotlin/JS (Stable) is the fallback.
 

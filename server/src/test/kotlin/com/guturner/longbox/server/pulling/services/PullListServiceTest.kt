@@ -12,58 +12,22 @@ import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.PullListMark
 import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
 import com.guturner.longbox.domain.pulling.entities.key
-import com.guturner.longbox.server.MockPullListStore
+import com.guturner.longbox.server.FakePullListStore
 import kotlinx.coroutines.test.runTest
 import java.time.LocalDate
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class PullListServiceTest {
 
-    private val store = MockPullListStore()
+    private val store = FakePullListStore()
     private val service = PullListService(store) { LocalDate.of(2024, 10, 9) }
     private val userId = UUID.randomUUID()
 
     private val dc = PullListEntry.ByPublisher("DC Comics")
     private val saga = PullListEntry.BySeries(ComicBookSeriesId(500), "Saga (2012)", "Image", fromIssue = "55")
-
-    @Test
-    fun testANewAccountHasAnEmptyPullList() = runTest {
-        // When
-        val result = service.pullList(userId)
-
-        // Then
-        assertEquals(Result.Success(PullList()), result)
-    }
-
-    @Test
-    fun testChangesAreAppliedInOrderAndTheResultReturned() = runTest {
-        // Given
-        val dcWithoutBatman = dc.copy(excludedSeries = listOf(SeriesExclusion(ComicBookSeriesId(10), "Batman (2016)")))
-        val mark = PullListMark(CalendarDate.parse("2024-10-02")!!, ComicBookId(7), PullListMarkKind.PICKED_UP)
-
-        // When: DC is replaced by DC-without-Batman, and the mark set then cleared
-        val result = service.applyChanges(
-            userId,
-            listOf(
-                PullListChange.AddEntry(dc),
-                PullListChange.AddEntry(saga),
-                PullListChange.AddEntry(dcWithoutBatman),
-                PullListChange.Mark(mark, marked = true),
-                PullListChange.Mark(mark.copy(kind = PullListMarkKind.SKIPPED), marked = true),
-                PullListChange.Mark(mark, marked = false),
-            ),
-        )
-
-        // Then
-        val pullList = assertIs<Result.Success<PullList>>(result).value
-        assertEquals(listOf<PullListEntry>(dcWithoutBatman, saga), pullList.entries)
-        assertEquals(listOf(mark.copy(kind = PullListMarkKind.SKIPPED)), pullList.marks)
-        assertEquals(Result.Success(pullList), service.pullList(userId))
-    }
 
     @Test
     fun testMarksOlderThanEightWeeksAreDropped() = runTest {
@@ -75,7 +39,6 @@ class PullListServiceTest {
         val result = service.applyChanges(userId, listOf(PullListChange.Mark(old, true), PullListChange.Mark(oldestKept, true)))
 
         // Then
-        assertEquals(LocalDate.of(2024, 8, 14), store.applied.single().second)
         assertEquals(listOf(oldestKept), assertIs<Result.Success<PullList>>(result).value.marks)
     }
 
@@ -86,7 +49,7 @@ class PullListServiceTest {
 
         // Then
         assertIs<ApplicationError.InvalidInput>(assertIs<Result.Failure>(result).error)
-        assertTrue(store.applied.isEmpty())
+        assertEquals(PullList(), store.load(userId))
     }
 
     @Test
@@ -115,7 +78,7 @@ class PullListServiceTest {
             val result = service.applyChanges(userId, listOf(PullListChange.AddEntry(dc), change))
             assertIs<ApplicationError.InvalidInput>(assertIs<Result.Failure>(result).error, "$change")
         }
-        assertTrue(store.applied.isEmpty())
+        assertEquals(PullList(), store.load(userId))
     }
 
     @Test

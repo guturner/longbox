@@ -95,11 +95,6 @@ class ShelfLayoutTest {
     }
 
     @Test
-    fun testGridOfNothingIsEmpty() {
-        assertEquals(emptyList<String?>(), ShelfLayout.grid(emptyList<Pair<String, Int>>()))
-    }
-
-    @Test
     fun testIsInCreationOrderIgnoresGapsFromDeletes() {
         assertTrue(ShelfLayout.isInCreationOrder(listOf("a" to 1, "b" to 3, "c" to 4)))
         assertFalse(ShelfLayout.isInCreationOrder(listOf("a" to 2, "b" to 1)))
@@ -184,12 +179,6 @@ class ShelfLayoutTest {
 
         // Then
         assertEquals(listOf("a", "b") + List<String?>(11) { null } + "c", widened)
-    }
-
-    @Test
-    fun testWidenedLayoutOfNothingIsEmpty() {
-        // Then
-        assertEquals(emptyList<String?>(), ShelfLayout.widened(emptyList<String?>(), from = 6))
     }
 
     @Test

@@ -4,8 +4,8 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
-import com.guturner.longbox.server.MockCrossReferences
-import com.guturner.longbox.server.MockUserStoryArcStore
+import com.guturner.longbox.server.FakeCrossReferences
+import com.guturner.longbox.server.FakeUserStoryArcStore
 import kotlinx.coroutines.test.runTest
 import java.util.UUID
 import kotlin.test.Test
@@ -13,8 +13,8 @@ import kotlin.test.assertEquals
 
 class StoryArcRelinkerTest {
 
-    private val store = MockUserStoryArcStore()
-    private val crossReferences = MockCrossReferences()
+    private val store = FakeUserStoryArcStore()
+    private val crossReferences = FakeCrossReferences()
     private val relinker = StoryArcRelinker(store, crossReferences, IntegrationId.COMICVINE)
     private val guy = UUID.randomUUID()
 

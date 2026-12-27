@@ -1,7 +1,7 @@
 package com.guturner.longbox.presentation.session.views
 
 import com.guturner.longbox.domain.common.ApplicationError
-import com.guturner.longbox.presentation.MockSessionRepository
+import com.guturner.longbox.presentation.FakeSessionRepository
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.session.constants.SessionPhase
@@ -15,14 +15,14 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SessionViewModelTest {
 
     private val mainDispatcher = UnconfinedTestDispatcher()
-    private val sessionRepository = MockSessionRepository()
+    private val sessionRepository = FakeSessionRepository()
 
     @BeforeTest
     fun setup() {
@@ -112,7 +112,7 @@ class SessionViewModelTest {
         vm.onGoogleIdToken("google-id-token")
 
         // Then
-        assertEquals(listOf("google-id-token"), sessionRepository.signInIdTokens)
+        assertEquals("google-id-token", sessionRepository.signedInWith)
         assertEquals(SessionPhase.SIGNED_IN, vm.phase.value)
         assertNull(vm.message.value)
     }
@@ -127,7 +127,7 @@ class SessionViewModelTest {
 
         // Then
         assertEquals(UiMessage("Sign-in was cancelled."), vm.message.value)
-        assertTrue(sessionRepository.signInIdTokens.isEmpty())
+        assertNull(sessionRepository.signedInWith)
         assertEquals(SessionPhase.SIGNED_OUT, vm.phase.value)
     }
 
@@ -185,7 +185,7 @@ class SessionViewModelTest {
         vm.signOut()
 
         // Then
-        assertEquals(1, sessionRepository.signOutCount)
+        assertFalse(sessionRepository.isSignedIn.value)
         assertEquals(SessionPhase.SIGNED_OUT, vm.phase.value)
     }
 

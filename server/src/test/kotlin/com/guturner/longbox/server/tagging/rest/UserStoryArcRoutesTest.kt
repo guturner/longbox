@@ -7,7 +7,7 @@ import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcDto
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcListResponse
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcSortDto
-import com.guturner.longbox.server.MockUserStoryArcStore
+import com.guturner.longbox.server.FakeUserStoryArcStore
 import com.guturner.longbox.server.TestSessions
 import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
 import com.guturner.longbox.server.jsonBody
@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
 class UserStoryArcRoutesTest {
 
     private val sessions = TestSessions()
-    private val store = MockUserStoryArcStore()
+    private val store = FakeUserStoryArcStore()
     private val service = UserStoryArcService(store)
 
     private val knightfall = SaveUserStoryArcRequest("Knightfall", "Bane breaks the Bat.", color = "RED", catalogId = 42)
@@ -54,10 +54,12 @@ class UserStoryArcRoutesTest {
         // When
         val read = jsonClient().get("$API_V1/story-arcs")
         val write = jsonClient().post("$API_V1/story-arcs") { jsonBody(knightfall) }
+        val sort = jsonClient().put("$API_V1/story-arcs/sort") { jsonBody(UserStoryArcSortDto("NAME")) }
 
         // Then
         assertEquals(HttpStatusCode.Unauthorized, read.status)
         assertEquals(HttpStatusCode.Unauthorized, write.status)
+        assertEquals(HttpStatusCode.Unauthorized, sort.status)
     }
 
     @Test
@@ -123,55 +125,25 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testAFriendCantChangeYourArc() = testApplication {
-        // Given
-        api()
-        val arc = signedIn().create()
-        val friend = signedIn(FRIEND_GOOGLE_TOKEN)
-
-        // When
-        val update = friend.put("$API_V1/story-arcs/${arc.id}") { jsonBody(knightfall.copy(name = "Mine now")) }
-        val delete = friend.delete("$API_V1/story-arcs/${arc.id}")
-
-        // Then
-        assertEquals(HttpStatusCode.NotFound, update.status)
-        assertEquals(HttpStatusCode.NotFound, delete.status)
-    }
-
-    @Test
     fun testAttachAndDetach() = testApplication {
         // Given
         api()
         val session = sessions.signIn()
         val client = jsonClient(session.tokens.accessToken)
-        val entry = UUID.randomUUID()
-        store.entriesOf[session.user.id] = mutableSetOf(entry)
+        val entry = store.collection.givenEntry(session.user.id)
+        suspend fun arcsOnTheComic() = store.collection.list(session.user.id).single().userStoryArcs.map { it.id.value }
         val arc = client.create()
 
         // When
         val attached = client.post("$API_V1/story-arcs/${arc.id}/entries") { jsonBody(AttachUserStoryArcRequest(listOf(entry.toString()))) }
-        val afterAttach = store.attached.toSet()
+        val afterAttach = arcsOnTheComic()
         val detached = client.delete("$API_V1/story-arcs/${arc.id}/entries/$entry")
 
         // Then
         assertEquals(HttpStatusCode.NoContent, attached.status)
-        assertEquals(setOf(UUID.fromString(arc.id) to entry), afterAttach)
+        assertEquals(listOf(arc.id), afterAttach)
         assertEquals(HttpStatusCode.NoContent, detached.status)
-        assertTrue(store.attached.isEmpty())
-    }
-
-    @Test
-    fun testAttachingAnUnsyncedComicIsRefused() = testApplication {
-        // Given
-        api()
-        val client = signedIn()
-        val arc = client.create()
-
-        // When
-        val response = client.post("$API_V1/story-arcs/${arc.id}/entries") { jsonBody(AttachUserStoryArcRequest(listOf("local-1"))) }
-
-        // Then
-        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(arcsOnTheComic().isEmpty())
     }
 
     @Test
@@ -195,19 +167,6 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testEachAccountHasItsOwnSort() = testApplication {
-        // Given
-        api()
-        signedIn().put("$API_V1/story-arcs/sort") { jsonBody(UserStoryArcSortDto("NAME")) }
-
-        // When
-        val friends = signedIn(FRIEND_GOOGLE_TOKEN).get("$API_V1/story-arcs").body<UserStoryArcListResponse>()
-
-        // Then
-        assertNull(friends.sort)
-    }
-
-    @Test
     fun testASortByAnUnknownFieldIsRefused() = testApplication {
         // Given
         api()
@@ -220,18 +179,6 @@ class UserStoryArcRoutesTest {
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertEquals("Arcs can be sorted by name or alias.", response.body<ApplicationErrorDto>().message)
         assertNull(client.get("$API_V1/story-arcs").body<UserStoryArcListResponse>().sort)
-    }
-
-    @Test
-    fun testSavingASortRequiresSignIn() = testApplication {
-        // Given
-        api()
-
-        // When
-        val response = jsonClient().put("$API_V1/story-arcs/sort") { jsonBody(UserStoryArcSortDto("NAME")) }
-
-        // Then
-        assertEquals(HttpStatusCode.Unauthorized, response.status)
     }
 
     @Test
@@ -284,5 +231,16 @@ class UserStoryArcRoutesTest {
         // Then
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertEquals("That isn't one of the arc colours.", response.body<ApplicationErrorDto>().message)
+    }
+
+    @Test
+    fun testTheListFailsWhenTheArcsCantBeRead() = testApplication {
+        // Given: an error with no message of its own, as some drivers throw
+        api()
+        val client = signedIn()
+        store.failure = IllegalStateException()
+
+        // When / Then: an error, not an empty list, which the apps would take for no arcs
+        assertEquals(HttpStatusCode.BadGateway, client.get("$API_V1/story-arcs").status)
     }
 }

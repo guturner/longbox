@@ -1,8 +1,8 @@
 package com.guturner.longbox.domain.collecting.usecases
 
+import com.guturner.longbox.domain.FakeComicBookAliasRepository
 import com.guturner.longbox.domain.Fixtures.batmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.comicBook
-import com.guturner.longbox.domain.MockComicBookAliasRepository
 import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookId
@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class SaveComicBookAliasUseCaseTest {
 
     private val comic = comicBook(7, batmanComicBookSeries, "1")
-    private val repository = MockComicBookAliasRepository()
+    private val repository = FakeComicBookAliasRepository()
     private val save = SaveComicBookAliasUseCase(repository)
 
     @Test

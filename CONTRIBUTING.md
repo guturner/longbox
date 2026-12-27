@@ -22,6 +22,7 @@ Longbox follows a negotiated reading of Clean Architecture, organised package-by
 - Domain repositories are interfaces whose names end in `Repository`, and use cases end in `UseCase`.
 - Server routes go through services. They never touch `persistence` or `clients` directly.
 - API clients (Metron, eBay) are reached only through domain interfaces.
+- Tests use fakes, not mocks, and every fake store passes the same contract as the real one.
 
 ```bash
 ./gradlew :architecture:test
@@ -38,7 +39,9 @@ If a rule seems wrong for your change, raise it in the pull request rather than 
 - Test classes end in `Test`, test functions start with `test`, and tests use `// Given`, `// When`, `// Then` comments.
 - Coverage is measured with Kover: `./gradlew :koverHtmlReport`, then open `build/reports/kover/html/index.html`.
   Only device glue is left out (`coverageExcludedClasses` in `build.gradle.kts`): code that needs a real camera,
-  Keystore or window, and calls logic that is measured.
+  Keystore or window, and calls logic that is measured. So are the server's `testFixtures`, which are test code.
+- Codecov's overall number runs lower than Kover's, because a line with an untaken branch (`?:`, `?.`, `if`) doesn't
+  count as covered. Keep it at **93%** or more.
 
 ### How Longbox is tested
 
@@ -46,7 +49,8 @@ From the inside out, each layer tests what the one inside it can't:
 
 | Layer | Where | What it runs |
 |---|---|---|
-| Unit | each module's `test` source set | one class, with fakes for what it talks to |
+| Unit | each module's `test` source set | one behaviour, through the real classes behind it, with fakes only for repositories, stores and outside services |
+| Store contracts | `server/.../<feature>/ports/*StoreContract` | what each store promises, run on both the real Postgres store and the fake the other tests use |
 | Server integration | `server/src/test` | the server's routes and stores against a real Postgres, with Flyway's migrations |
 | Composition root | `ServerEndToEndTest` | `Application.module` exactly as `main` wires it; only the outside services (Google, Metron, ComicVine, eBay) are swapped, through `OutsideServices` |
 | Wire level | `MetronClientOverTheWireTest` | the HTTP clients against a real socket: timeouts, dropped connections, malformed bodies |
@@ -56,6 +60,27 @@ From the inside out, each layer tests what the one inside it can't:
 
 Guidelines that come with it:
 
+- **Test what it does, not how.** Longbox takes the classicist side of
+  [Mocks Aren't Stubs](https://martinfowler.com/articles/mocksArentStubs.html): act, then check the result or the state
+  left behind, never which methods were called. Ask of each assertion: could I refactor without changing behaviour and
+  break this? A fake may count calls only where the call *is* the behaviour: a request to Metron or eBay (each one is
+  rationed), polling, a refresh, or a change that must not have been sent. There's no mocking library, and ArchUnit
+  keeps it that way.
+- **Fakes work.** A `Fake*` keeps state and follows the real thing's rules, so tests read it back like the real one. A
+  fake store's rules are proven by its `*StoreContract`; add a rule there first, and both sides have to keep it.
+- **One layer owns each behaviour.** Test it there, and not again further out unless the test is about the layers
+  fitting together:
+
+  | Layer | Owns |
+  |---|---|
+  | Store contract | ordering, keys, idempotency, whole-batch writes, each account seeing only its own |
+  | Service or use case | the rules: limits, validation, what's announced |
+  | Route | sign-in, status codes, JSON, ids that aren't ids, errors that give nothing away |
+  | ViewModel | what the screen shows, and what each action changes |
+  | Screen | what's on it and where each tap goes |
+
+- **A test has to earn its place.** Leave out one that only repeats a constant, a getter or a pass-through, or that
+  can't fail unless another does too.
 - **Test through the real wiring.** End-to-end tests start the composition roots, not copies of them, so a module
   left out of `Application.module` or `AppGraph` fails a test: the server's whole, and the client's through the UI
   journeys. `AppGraph` keeps its repositories to itself, so the client-against-server tests use `AppClient`, built

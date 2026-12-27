@@ -2,11 +2,12 @@ package com.guturner.longbox.presentation.monitoring.views
 
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.IntegrationId
+import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.monitoring.constants.ApiRequestOutcome
 import com.guturner.longbox.domain.monitoring.constants.ApiUsageRange
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
-import com.guturner.longbox.presentation.monitoring.MockApiUsageRepository
+import com.guturner.longbox.presentation.monitoring.FakeApiUsageRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,7 +26,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class ApiMonitorViewModelTest {
 
-    private val repository = MockApiUsageRepository()
+    private val repository = FakeApiUsageRepository()
 
     @BeforeTest
     fun setUp() {
@@ -164,5 +165,22 @@ class ApiMonitorViewModelTest {
 
         // Then
         assertIs<Loadable.Ready<*>>(vm.state.value.report)
+    }
+
+    @Test
+    fun testChoosingTheProviderAlreadyShownKeepsItsFilters() = runTest {
+        // Given
+        val vm = ApiMonitorViewModel(repository)
+        val shown = vm.state.value.providers.first().provider
+        vm.selectProvider(shown)
+        vm.selectBucket(1)
+
+        // When
+        vm.selectProvider(shown)
+
+        // Then
+        assertEquals(1, vm.state.value.selectedBucket)
+        vm.selectBucket(null)
+        assertNull(vm.state.value.selectedBucket)
     }
 }

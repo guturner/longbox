@@ -6,10 +6,10 @@ import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.server.FakeComicBookBarcodeRepository
+import com.guturner.longbox.server.FakeComicBookCollectionStore
+import com.guturner.longbox.server.FakeContainerStore
 import com.guturner.longbox.server.Fixtures
-import com.guturner.longbox.server.MockComicBookBarcodeRepository
-import com.guturner.longbox.server.MockComicBookCollectionStore
-import com.guturner.longbox.server.MockContainerStore
 import com.guturner.longbox.server.RecordingEventPublisher
 import com.guturner.longbox.server.collecting.events.ComicBookCollectionEntryEvent
 import com.guturner.longbox.server.collecting.ports.BarcodeLink
@@ -32,8 +32,8 @@ class ScanComicBookConsumerTest {
     private val entryId = UUID.randomUUID()
     private val owner = UUID.randomUUID()
 
-    private val store = MockComicBookCollectionStore()
-    private val lookup = MockComicBookBarcodeRepository()
+    private val store = FakeComicBookCollectionStore()
+    private val lookup = FakeComicBookBarcodeRepository()
     private val events = RecordingEventPublisher()
     private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(lookup), events, now = { fixedNow })
 
@@ -58,7 +58,7 @@ class ScanComicBookConsumerTest {
         consumer.process(pendingScan())
 
         // Then: stored as Cover A, and announced
-        assertEquals(listOf(MockComicBookCollectionStore.Resolved(entryId, 42, null)), store.resolved)
+        assertEquals(listOf(FakeComicBookCollectionStore.Resolved(entryId, 42, null)), store.resolved)
         assertEquals(1, events.recorded.size)
         val event = assertIs<ComicBookCollectionEntryEvent.LookupSucceeded>(events.recorded[0])
         assertEquals(entryId, event.entryId)
@@ -77,7 +77,7 @@ class ScanComicBookConsumerTest {
 
         // Then
         assertEquals(emptyList(), lookup.requested)
-        assertEquals(listOf(MockComicBookCollectionStore.Resolved(entryId, 42, "Cover B", linkedByHand = true)), store.resolved)
+        assertEquals(listOf(FakeComicBookCollectionStore.Resolved(entryId, 42, "Cover B", linkedByHand = true)), store.resolved)
         val event = assertIs<ComicBookCollectionEntryEvent.LookupSucceeded>(events.recorded.single())
         assertEquals(42L, event.comicId)
         assertEquals("Cover B", event.ownedCoverName)
@@ -107,29 +107,26 @@ class ScanComicBookConsumerTest {
         consumer.process(pendingScan())
 
         // Then
-        assertEquals(listOf(MockComicBookCollectionStore.Resolved(entryId, 42, null)), store.resolved)
+        assertEquals(listOf(FakeComicBookCollectionStore.Resolved(entryId, 42, null)), store.resolved)
     }
 
     @Test
     fun testResolvedComicRenamesTheUnnamedBoxItWasScannedInto() = runTest {
         // Given: scanned into an unnamed box (FEAT-37), and now the catalog knows it
-        val userId = UUID.randomUUID()
-        val containers = MockContainerStore()
-        val box = containers.insert(userId, UUID.randomUUID(), "New Short Box", ContainerKind.SHORT_BOX, autoNamed = true)
-        val resolved = Fixtures.comicBookCollectionEntry(entryId, state = ComicBookCollectionEntryLifecycleState.IN_BOX)
-            .copy(comicBook = Fixtures.comicBook(42), containerId = box.id)
-        containers.entries[entryId] = resolved
+        val containers = FakeContainerStore(store)
+        val box = containers.insert(owner, UUID.randomUUID(), "New Short Box", ContainerKind.SHORT_BOX, autoNamed = true)
+        val scanned = containers.givenEntryIn(box)
         val naming = ScanComicBookConsumer(
             store,
             ResolveBarcodeUseCase(lookup),
             events,
             now = { fixedNow },
-            containerContents = ContainerAutoNamer(containers) { listOf(resolved) },
+            containerContents = ContainerAutoNamer(containers) { store.list(it) },
         )
         lookup.responses["75960609558200111"] = Result.Success(Fixtures.comicBook(42))
 
         // When
-        naming.process(pendingScan())
+        naming.process(pendingScan(id = scanned))
 
         // Then: named after its one title, Batman
         assertEquals("BATMA", containers.containers.getValue(UUID.fromString(box.id.value)).name)
@@ -147,7 +144,7 @@ class ScanComicBookConsumerTest {
 
         // Then: same issue, with the owned cover remembered
         assertEquals(listOf("75960609558200121", "75960609558200111"), lookup.requested)
-        assertEquals(listOf(MockComicBookCollectionStore.Resolved(entryId, 42, "Cover B Jim Lee Variant")), store.resolved)
+        assertEquals(listOf(FakeComicBookCollectionStore.Resolved(entryId, 42, "Cover B Jim Lee Variant")), store.resolved)
         val event = assertIs<ComicBookCollectionEntryEvent.LookupSucceeded>(events.recorded.single())
         assertEquals("Cover B Jim Lee Variant", event.ownedCoverName)
     }
@@ -162,7 +159,7 @@ class ScanComicBookConsumerTest {
 
         // Then: parked for ten years without spending a Metron request on it
         assertTrue(lookup.requested.isEmpty())
-        assertEquals(listOf(MockComicBookCollectionStore.NotFound(entryId, fixedNow.plus(Duration.ofDays(3650)))), store.notFound)
+        assertEquals(listOf(FakeComicBookCollectionStore.NotFound(entryId, fixedNow.plus(Duration.ofDays(3650)))), store.notFound)
         val event = assertIs<ComicBookCollectionEntryEvent.LookupFailed>(events.recorded.single())
         assertEquals(entryId, event.entryId)
         assertTrue(event.permanent)
@@ -177,7 +174,7 @@ class ScanComicBookConsumerTest {
         consumer.process(scan)
 
         // Then: checked again tomorrow
-        assertEquals(listOf(MockComicBookCollectionStore.NotFound(entryId, fixedNow.plus(Duration.ofDays(1)))), store.notFound)
+        assertEquals(listOf(FakeComicBookCollectionStore.NotFound(entryId, fixedNow.plus(Duration.ofDays(1)))), store.notFound)
         val event = assertIs<ComicBookCollectionEntryEvent.LookupFailed>(events.recorded.single())
         assertEquals(entryId, event.entryId)
         assertEquals(1, event.attempts)
@@ -221,7 +218,7 @@ class ScanComicBookConsumerTest {
         consumer.process(pendingScan(attempts = 3))
 
         // Then: wait as long as Metron asked; being throttled isn't the comic's fault
-        assertEquals(listOf(MockComicBookCollectionStore.Rescheduled(entryId, fixedNow.plusSeconds(120), countAttempt = false)), store.rescheduled)
+        assertEquals(listOf(FakeComicBookCollectionStore.Rescheduled(entryId, fixedNow.plusSeconds(120), countAttempt = false)), store.rescheduled)
         assertTrue(events.recorded.isEmpty(), "Throttling is invisible to the user; the entry just stays pending")
     }
 
@@ -234,7 +231,7 @@ class ScanComicBookConsumerTest {
         consumer.process(pendingScan())
 
         // Then
-        assertEquals(listOf(MockComicBookCollectionStore.Rescheduled(entryId, fixedNow.plusSeconds(60), countAttempt = false)), store.rescheduled)
+        assertEquals(listOf(FakeComicBookCollectionStore.Rescheduled(entryId, fixedNow.plusSeconds(60), countAttempt = false)), store.rescheduled)
     }
 
     @Test
@@ -246,7 +243,7 @@ class ScanComicBookConsumerTest {
         consumer.process(pendingScan(attempts = 3))
 
         // Then
-        assertEquals(listOf(MockComicBookCollectionStore.Rescheduled(entryId, fixedNow.plus(Duration.ofMinutes(5)), countAttempt = false)), store.rescheduled)
+        assertEquals(listOf(FakeComicBookCollectionStore.Rescheduled(entryId, fixedNow.plus(Duration.ofMinutes(5)), countAttempt = false)), store.rescheduled)
         assertTrue(events.recorded.isEmpty())
     }
 
@@ -259,7 +256,7 @@ class ScanComicBookConsumerTest {
         consumer.process(pendingScan(attempts = 3))
 
         // Then: no 401 loop, and the scan survives until the admin fixes the credentials
-        assertEquals(listOf(MockComicBookCollectionStore.Rescheduled(entryId, fixedNow.plus(Duration.ofHours(24)), countAttempt = false)), store.rescheduled)
+        assertEquals(listOf(FakeComicBookCollectionStore.Rescheduled(entryId, fixedNow.plus(Duration.ofHours(24)), countAttempt = false)), store.rescheduled)
         assertTrue(store.notFound.isEmpty())
         assertTrue(events.recorded.isEmpty())
     }
@@ -275,7 +272,7 @@ class ScanComicBookConsumerTest {
             store.rescheduled.clear()
             consumer.process(pendingScan(attempts = attempts))
             assertEquals(
-                listOf(MockComicBookCollectionStore.Rescheduled(entryId, fixedNow.plus(Duration.ofMinutes(minutes)), countAttempt = true)),
+                listOf(FakeComicBookCollectionStore.Rescheduled(entryId, fixedNow.plus(Duration.ofMinutes(minutes)), countAttempt = true)),
                 store.rescheduled,
                 "After $attempts attempts the backoff must be $minutes min",
             )

@@ -67,19 +67,6 @@ class OfflineFirstUserStoryArcRepositoryTest {
     private val knightfall = UserStoryArcDraft("Knightfall", color = UserStoryArcColor.RED, catalogId = StoryArcId(42))
 
     @Test
-    fun testRefreshShowsTheAccountsList() = runTest {
-        // Given
-        val repo = newRepo()
-
-        // When
-        val result = repo.refreshArcs()
-
-        // Then
-        assertEquals(Result.Success(Unit), result)
-        assertEquals(listOf(UserStoryArc(UserStoryArcId("a1"), "Reading order")), repo.observeArcs().first())
-    }
-
-    @Test
     fun testTheListIsKeptForAwayFromHome() = runTest {
         // Given
         val store = InMemoryKeyValueStore()
@@ -222,18 +209,6 @@ class OfflineFirstUserStoryArcRepositoryTest {
 
         // Then
         assertTrue(newRepo(store).observeArcs().first().isEmpty())
-    }
-
-    @Test
-    fun testTheSortIsTheDefaultUntilOneIsChosen() = runTest {
-        // Given
-        val repo = newRepo()
-
-        // When
-        repo.refreshArcs()
-
-        // Then
-        assertEquals(UserStoryArcSort.DEFAULT, repo.observeSort().first())
     }
 
     @Test

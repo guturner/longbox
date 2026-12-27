@@ -1,8 +1,10 @@
 package com.guturner.longbox.server.marketplace.clients.ebay
 
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.marketplace.entities.BuyingOption
 import com.guturner.longbox.domain.marketplace.entities.ComicBookGrade
 import com.guturner.longbox.domain.marketplace.entities.MarketplaceListings
+import com.guturner.longbox.domain.marketplace.entities.Money
 import com.guturner.longbox.domain.marketplace.entities.PreferredListing
 import com.guturner.longbox.domain.marketplace.entities.PriceCheck
 import com.guturner.longbox.domain.marketplace.entities.SellerLookup
@@ -10,6 +12,7 @@ import com.guturner.longbox.domain.marketplace.entities.SlabPreference
 import com.guturner.longbox.server.marketplace.clients.ebay.dtos.EbayAmount
 import com.guturner.longbox.server.marketplace.clients.ebay.dtos.EbayAspectDistribution
 import com.guturner.longbox.server.marketplace.clients.ebay.dtos.EbayAspectValue
+import com.guturner.longbox.server.marketplace.clients.ebay.dtos.EbayImage
 import com.guturner.longbox.server.marketplace.clients.ebay.dtos.EbayItemSummary
 import com.guturner.longbox.server.marketplace.clients.ebay.dtos.EbayRefinement
 import com.guturner.longbox.server.marketplace.clients.ebay.dtos.EbaySearchResponse
@@ -21,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class EbayMarketplaceTest {
@@ -31,6 +35,8 @@ class EbayMarketplaceTest {
         var sellersAnswer: (Map<String, List<String>>) -> EbaySearchResponse = { EbaySearchResponse() },
         var answer: (Map<String, List<String>>) -> EbaySearchResponse,
     ) : EbaySearch {
+        /** Whether eBay fails the search with this aspect filter. */
+        var failWhen: (Map<String, List<String>>) -> Boolean = { false }
         val calls = mutableListOf<Triple<String, Boolean, Map<String, List<String>>>>()
         val sellerCalls = mutableListOf<Pair<Collection<String>, Map<String, List<String>>>>()
         val sellerKeywords = mutableListOf<String>()
@@ -40,6 +46,7 @@ class EbayMarketplaceTest {
             aspectFilter: Map<String, List<String>>,
             sellers: Collection<String>,
         ): Result<EbaySearchResponse> {
+            if (failWhen(aspectFilter)) return Result.Failure(EbayErrors.unreachable())
             if (sellers.isNotEmpty()) {
                 sellerCalls += sellers to aspectFilter
                 sellerKeywords += keywords
@@ -331,5 +338,62 @@ class EbayMarketplaceTest {
         // Then: cached in memory for an hour, well inside eBay's six-hour rule, then fetched again
         assertEquals(2, search.calls.size)
         assertEquals(now.toEpochMilli(), refreshed.fetchedAtEpochMillis)
+    }
+
+    @Test
+    fun testAListingWithoutTheEssentialsIsLeftOut() = runTest {
+        // Given
+        val good = item("Batman #150", "5.00")
+        val search = Search {
+            EbaySearchResponse(
+                listOf(
+                    good.copy(
+                        buyingOptions = listOf("AUCTION", "BEST_OFFER", "CLASSIFIED_AD"),
+                        image = EbayImage("http://i.ebayimg.com/plain-http.jpg"),
+                        shippingOptions = listOf(
+                            EbayShippingOption(null),
+                            EbayShippingOption(EbayAmount("9.00", "USD")),
+                            EbayShippingOption(EbayAmount("4.00", "USD")),
+                        ),
+                    ),
+                    good.copy(title = null),
+                    good.copy(title = " "),
+                    good.copy(price = null),
+                    good.copy(price = EbayAmount("free", "USD")),
+                    good.copy(price = EbayAmount("-1", "USD")),
+                    good.copy(itemWebUrl = null),
+                    good.copy(itemWebUrl = "javascript:alert(1)"),
+                ),
+            )
+        }
+
+        // When
+        val listing = EbayMarketplace(search, now = { now }).check(PriceCheck("Batman", "150")).listings.single()
+
+        // Then: only what the app can use, with the cheapest shipping
+        assertEquals(setOf(BuyingOption.AUCTION, BuyingOption.BEST_OFFER), listing.buyingOptions)
+        assertNull(listing.imageUrl)
+        assertEquals(Money(400, "USD"), listing.shipping)
+    }
+
+    @Test
+    fun testEbaysFailureIsPassedOnAndNotRemembered() = runTest {
+        // Given
+        val down = Result.Failure(EbayErrors.unreachable())
+        val search = Search { EbaySearchResponse(listOf(item("Batman #150", "5.00")), gradeAspect("9.4 Near Mint")) }
+        val marketplace = EbayMarketplace(search, now = { now })
+        val graded = PriceCheck("Batman", "150", grade = ComicBookGrade.NEAR_MINT)
+
+        // When / Then: any search failing fails the check
+        search.failWhen = { true }
+        assertEquals(down, marketplace.findListings(graded))
+        assertEquals(down, marketplace.findPreferredListing(SellerLookup("Batman", "150", listOf("mycomicshop"))))
+        assertEquals(down, marketplace.sellsComics("mycomicshop"))
+        search.failWhen = { aspectFilter -> aspectFilter.isNotEmpty() }
+        assertEquals(down, marketplace.findListings(graded), "The search narrowed to the grade")
+
+        // When / Then: eBay is back
+        search.failWhen = { false }
+        assertIs<Result.Success<*>>(marketplace.findListings(graded))
     }
 }

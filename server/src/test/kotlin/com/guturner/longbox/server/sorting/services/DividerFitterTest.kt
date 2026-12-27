@@ -4,7 +4,7 @@ import com.guturner.longbox.domain.common.ComicBookDividerId
 import com.guturner.longbox.domain.sorting.constants.ComicBookDividerColor
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
-import com.guturner.longbox.server.MockContainerStore
+import com.guturner.longbox.server.FakeContainerStore
 import com.guturner.longbox.server.collecting.services.ContainerContentsListener
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -13,13 +13,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /** FEAT-47: a divider left past the end of a box as comics leave moves to the end. */
 class DividerFitterTest {
 
     private val userId = UUID.randomUUID()
-    private val store = MockContainerStore()
+    private val store = FakeContainerStore()
     private val fitter: ContainerContentsListener = DividerFitter(store)
 
     @Test
@@ -35,7 +34,6 @@ class DividerFitterTest {
 
         // Then
         assertEquals(0, store.containers.getValue(uuid).dividers.single().position)
-        assertEquals(listOf(userId to uuid), store.fits)
     }
 
     @Test
@@ -62,13 +60,10 @@ class DividerFitterTest {
     fun testContainerOfIsTheOwnersOnly() = runTest {
         // Given
         val box = store.givenContainer(userId, "Event Box", ContainerKind.SHORT_BOX)
-        store.givenEntriesIn(box, 1)
-        val entryId = store.entries.keys.single()
+        val (entryId) = store.givenEntriesIn(box, 1)
 
         // Then
         assertEquals(UUID.fromString(box.id.value), fitter.containerOf(userId, entryId))
         assertNull(fitter.containerOf(UUID.randomUUID(), entryId))
-        fitter.entryChanged(entryId)
-        assertTrue(store.fits.isEmpty())
     }
 }

@@ -5,8 +5,8 @@ import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.IntegrationId
+import com.guturner.longbox.server.FakeIssueDetailsRepository
 import com.guturner.longbox.server.Fixtures
-import com.guturner.longbox.server.MockIssueDetailsRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -20,8 +20,8 @@ import kotlin.time.Duration.Companion.seconds
 
 class IssueDetailsRefresherTest {
 
-    private val comicVine = MockIssueDetailsRepository(IntegrationId.COMICVINE)
-    private val metron = MockIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true)
+    private val comicVine = FakeIssueDetailsRepository(IntegrationId.COMICVINE)
+    private val metron = FakeIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true)
     private val enrich = EnrichComicBooksUseCase(listOf(comicVine, metron), listOf(comicVine, metron))
     private val comics = (1L..3L).map { Fixtures.comicBook(it) }
     private val sleeps = mutableListOf<Duration>()

@@ -115,4 +115,11 @@ class QrLabelsTest {
     fun testPlainCodeScans() {
         assertEquals(deepLink, decode(drawQrLabel(deepLink, size, null, null, textAbove = false)))
     }
+
+    @Test
+    fun testALogoOrTextAloneStillScans() {
+        listOf(logo to null, null to "Owls").forEach { (image, text) ->
+            assertEquals(deepLink, decode(drawQrLabel(deepLink, size, image, text, textAbove = false)))
+        }
+    }
 }

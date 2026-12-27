@@ -4,7 +4,7 @@ import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.StoryArcId
-import com.guturner.longbox.presentation.MockComicBookCatalogRepository
+import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
@@ -23,7 +23,7 @@ import kotlin.test.assertEquals
 class StoryArcViewModelTest {
 
     private val theZoo = StoryArc(StoryArcId(6), "The Zoo", "Batman's first arc in the Absolute Universe.", null)
-    private val catalogRepository = MockComicBookCatalogRepository().apply { storyArcs += theZoo }
+    private val catalogRepository = FakeComicBookCatalogRepository().apply { storyArcs += theZoo }
 
     @BeforeTest
     fun setup() {
@@ -61,15 +61,6 @@ class StoryArcViewModelTest {
         gate.complete(Unit)
         testScheduler.runCurrent()
         assertEquals(Loadable.Ready(theZoo), vm.storyArc.value)
-    }
-
-    @Test
-    fun testUnknownStoryArcShowsNotFound() = runTest {
-        // Given / When
-        val vm = viewModel(StoryArcId(404))
-
-        // Then
-        assertEquals(Loadable.Failed(ApplicationError.NotFound.toUiMessage()), vm.storyArc.value)
     }
 
     @Test

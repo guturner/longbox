@@ -2,6 +2,7 @@ package com.guturner.longbox.domain.marketplace.entities
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -100,5 +101,31 @@ class ListingFiltersTest {
         assertFalse(ListingFilters.isCover("Batman #150 CVR B", "150", "A"))
         assertFalse(ListingFilters.isCover("Batman #150 Foil Variant", "150", "A"))
         assertTrue(ListingFilters.isCover("Batman #150 CVR B", "150", "B"))
+    }
+
+    @Test
+    fun testMatchingAVariantByNameLooksAtItsPrintingAndGradingOnly() {
+        // Given
+        fun listing(title: String) = MarketplaceListing(title, Money(500, "USD"), null, emptySet(), null, null, null, listingUrl = "https://example.com/1")
+        val listings = listOf("Batman #2 1:25 Ratio", "Batman #2 1:25 Ratio 2nd Print", "Batman #2 1:25 CGC 9.8", "Batman #2 #3 lot").map(::listing)
+        val raw = PriceCheck("Batman", "2", cover = "1:25 Ratio")
+
+        // Then
+        assertEquals(listOf("Batman #2 1:25 Ratio"), ListingFilters.matching(listings, raw).map { it.title })
+        assertEquals(listOf("Batman #2 1:25 Ratio 2nd Print"), ListingFilters.matching(listings, raw.copy(printing = 2)).map { it.title })
+        assertEquals(listOf("Batman #2 1:25 CGC 9.8"), ListingFilters.matching(listings, raw.copy(slab = SlabPreference.SLABBED)).map { it.title })
+    }
+
+    @Test
+    fun testMoneyInTwoCurrenciesCantBeAdded() {
+        // Then
+        assertEquals(Money(750, "USD"), Money(500, "USD") + Money(250, "USD"))
+        assertFailsWith<IllegalArgumentException> { Money(500, "USD") + Money(250, "CAD") }
+    }
+
+    @Test
+    fun testANumberOffTheGradingScaleIsNotAGrade() {
+        assertEquals(9.4, ListingFilters.gradeInTitle("Batman #1 0.1 oz mailer CGC 9.4"))
+        assertNull(ListingFilters.gradeInTitle("Batman #1 0.1 oz mailer"))
     }
 }

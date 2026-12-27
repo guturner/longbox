@@ -1,7 +1,7 @@
 package com.guturner.longbox.domain.scanning.usecases
 
+import com.guturner.longbox.domain.FakeComicBookBarcodeRepository
 import com.guturner.longbox.domain.Fixtures
-import com.guturner.longbox.domain.MockComicBookBarcodeRepository
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.common.ApplicationError
@@ -26,7 +26,7 @@ class ResolveBarcodeUseCaseTest {
         variants = listOf(ComicBookCover("Cover B Jim Lee Variant", null, "76194131581200221")),
     )
 
-    private val catalog = MockComicBookBarcodeRepository(mapOf("76194131581200211" to batmanSuperman2, "76194131581200221" to batmanSuperman2))
+    private val catalog = FakeComicBookBarcodeRepository(mapOf("76194131581200211" to batmanSuperman2, "76194131581200221" to batmanSuperman2))
     private val resolve = ResolveBarcodeUseCase(catalog)
 
     private fun barcode(addOn: String) = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse("761941315812", addOn)).barcode
@@ -77,7 +77,7 @@ class ResolveBarcodeUseCaseTest {
     @Test
     fun testNothingMatchesIsNotFound() = runTest {
         // Given
-        val empty = MockComicBookBarcodeRepository(emptyMap())
+        val empty = FakeComicBookBarcodeRepository(emptyMap())
 
         // When
         val result = ResolveBarcodeUseCase(empty)(barcode("00212"))
@@ -91,7 +91,7 @@ class ResolveBarcodeUseCaseTest {
     fun testNoAddOnIsTriedOnce() = runTest {
         // Given: Batman: Earth One Special Preview Edition prints no add-on (FIX-86)
         val earthOne = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse("761941312392", null)).barcode
-        val empty = MockComicBookBarcodeRepository(emptyMap())
+        val empty = FakeComicBookBarcodeRepository(emptyMap())
 
         // When
         ResolveBarcodeUseCase(empty)(earthOne)
@@ -104,7 +104,7 @@ class ResolveBarcodeUseCaseTest {
     fun testPeriodicalAddOnIsLookedUpWithItsTwoDigits() = runTest {
         // Given: Conan the Barbarian #131, a February 1982 Marvel newsstand book (FIX-101)
         val conan131 = Fixtures.comicBook(id = 131, series = Fixtures.batmanComicBookSeries, number = "131")
-        val metron = MockComicBookBarcodeRepository(mapOf("07148602498902" to conan131))
+        val metron = FakeComicBookBarcodeRepository(mapOf("07148602498902" to conan131))
         val scanned = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse("071486024989", "02")).barcode
 
         // When
@@ -119,7 +119,7 @@ class ResolveBarcodeUseCaseTest {
     fun testPeriodicalAddOnIsLookedUpAsItsCoverPrintsIt() = runTest {
         // Given: Metron stores Conan the Barbarian #101 (Aug 1979) without the check digit the cover leaves off (FIX-101)
         val conan101 = Fixtures.comicBook(id = 101, series = Fixtures.batmanComicBookSeries, number = "101")
-        val metron = MockComicBookBarcodeRepository(mapOf("0714860249808" to conan101))
+        val metron = FakeComicBookBarcodeRepository(mapOf("0714860249808" to conan101))
         val scanned = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse("071486024989", "08")).barcode
 
         // When
@@ -167,7 +167,7 @@ class ResolveBarcodeUseCaseTest {
     fun testMetronsMistypedCoverAIsFound() = runTest {
         // Given: Blue & Gold (2021) #2 as Metron has it (FIX-86): 761941373065 00211 stored as 76194137306550021
         val blueAndGold2 = Fixtures.comicBook(id = 36486, series = Fixtures.batmanComicBookSeries, number = "2")
-        val metron = MockComicBookBarcodeRepository(mapOf("76194137306550021" to blueAndGold2))
+        val metron = FakeComicBookBarcodeRepository(mapOf("76194137306550021" to blueAndGold2))
         val scanned = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse("761941373065", "00211")).barcode
 
         // When
@@ -190,7 +190,7 @@ class ResolveBarcodeUseCaseTest {
                 ComicBookCover("Cover C 1:25 Mike Choi Variant", null, "76194137799500331"),
             ),
         )
-        val metron = MockComicBookBarcodeRepository(
+        val metron = FakeComicBookBarcodeRepository(
             mapOf("76194137799550031" to cityBoy3, "76194137799500321" to cityBoy3, "76194137799500331" to cityBoy3),
         )
         fun scanned(addOn: String) = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse("761941377995", addOn)).barcode
@@ -210,7 +210,7 @@ class ResolveBarcodeUseCaseTest {
     fun testMistypedMatchOfAnotherIssueIsIgnored() = runTest {
         // Given: the mistyped form of #2 happens to be issue #500's real code in the same series
         val issue500 = Fixtures.comicBook(id = 500, series = Fixtures.batmanComicBookSeries, number = "500")
-        val metron = MockComicBookBarcodeRepository(mapOf("76194137306550021" to issue500))
+        val metron = FakeComicBookBarcodeRepository(mapOf("76194137306550021" to issue500))
         val scanned = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse("761941373065", "00211")).barcode
 
         // When / Then: not #2, so not a match
@@ -228,5 +228,13 @@ class ResolveBarcodeUseCaseTest {
 
         // When / Then: retried later rather than given up on
         assertEquals(Result.Failure(ApplicationError.RateLimited(60)), ResolveBarcodeUseCase(flaky)(scanned))
+    }
+
+    @Test
+    fun testAVariantTheCatalogDoesntNameIsCalledByItsNumberAndPrinting() = runTest {
+        // Then: past the listed covers, and in the printings after the first
+        assertEquals("Variant 5", ownedCoverOf("00251"))
+        assertEquals("Variant 5, 3rd Printing", ownedCoverOf("00253"))
+        assertEquals("4th Printing", ownedCoverOf("00214"))
     }
 }

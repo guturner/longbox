@@ -70,6 +70,10 @@ val coverageExcludedClasses = listOf(
     // The desktop app's main(), which only opens the window and wires it up, and the Windows Credential Manager.
     "com.guturner.longbox.desktop.MainKt*",
     "com.guturner.longbox.desktop.WindowsCredentialTokenStore*",
+    // The server's test fixtures: stand-ins for Metron, eBay and Postgres that tests are written with, not code to test.
+    "com.guturner.longbox.server.FakeMetron*",
+    "com.guturner.longbox.server.FakeEbay*",
+    "com.guturner.longbox.server.TestDatabase*",
 )
 
 /** Line coverage Longbox, and each of its modules, must keep. */

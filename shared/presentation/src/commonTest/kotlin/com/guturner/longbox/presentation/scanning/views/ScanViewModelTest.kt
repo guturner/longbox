@@ -7,16 +7,18 @@ import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseC
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
+import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
+import com.guturner.longbox.presentation.FakeContainerRepository
 import com.guturner.longbox.presentation.Fixtures
-import com.guturner.longbox.presentation.MockComicBookCollectionRepository
-import com.guturner.longbox.presentation.MockContainerRepository
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -31,8 +33,8 @@ import kotlin.test.assertTrue
 class ScanViewModelTest {
 
     private var now = 0L
-    private val repo = MockComicBookCollectionRepository()
-    private val containerRepository = MockContainerRepository()
+    private val repo = FakeComicBookCollectionRepository()
+    private val containerRepository = FakeContainerRepository(repo)
     private lateinit var viewModel: ScanViewModel
 
     private val ownedComicBook = Fixtures.comicBook(1, Fixtures.dcComicBookPublisher)
@@ -365,7 +367,7 @@ class ScanViewModelTest {
     }
 
     @Test
-    fun testConfirmMoveToContainerMovesTheExistingCopy() {
+    fun testConfirmMoveToContainerMovesTheExistingCopy() = runTest {
         // Given
         containerRepository.containers.value = listOf(Fixtures.container("box", kind = ContainerKind.LONG_BOX))
         viewModel.selectContainer(ContainerId("box"))
@@ -376,7 +378,8 @@ class ScanViewModelTest {
         viewModel.confirmMoveToContainer()
 
         // Then: moved, counted as handled, and no extra copy queued
-        assertEquals(listOf(OWNED to ContainerId("box")), containerRepository.moves)
+        repo.refreshComicBookCollection()
+        assertEquals(ContainerId("box"), repo.containerOf(OWNED))
         assertNull(viewModel.state.value.duplicatePending)
         assertEquals(1, viewModel.state.value.sessionCount)
         assertTrue(repo.queuedBarcodes.isEmpty())
@@ -392,7 +395,6 @@ class ScanViewModelTest {
         viewModel.confirmMoveToContainer()
 
         // Then: the prompt stays up for the user to choose
-        assertTrue(containerRepository.moves.isEmpty())
         assertNotNull(viewModel.state.value.duplicatePending)
     }
 
@@ -603,19 +605,7 @@ class ScanViewModelTest {
     }
 
     @Test
-    fun testScanIntoAStackHasNoLimit() {
-        // Given
-        containerRepository.containers.value = listOf(Fixtures.container("stack", entryCount = 5_000))
-
-        // When
-        viewModel.onDetected("759606095582", "00111")
-
-        // Then
-        assertEquals(listOf<ContainerId?>(ContainerId("stack")), repo.queuedTargetContainerIds)
-    }
-
-    @Test
-    fun testConfirmMoveIntoAFullBoxIsRefused() {
+    fun testConfirmMoveIntoAFullBoxIsRefused() = runTest {
         // Given: the copy is unsorted, and the box is full
         givenShortBoxHolding(150)
         repo.entries.value += Fixtures.comicBookCollectionEntry(OWNED, ownedComicBook)
@@ -625,7 +615,8 @@ class ScanViewModelTest {
         viewModel.confirmMoveToContainer()
 
         // Then
-        assertTrue(containerRepository.moves.isEmpty())
+        repo.refreshComicBookCollection()
+        assertNull(repo.containerOf(OWNED))
         assertNull(viewModel.state.value.duplicatePending)
         assertEquals(0, viewModel.state.value.sessionCount)
         assertEquals("Short Box 1 is full (150 comics). Pick another container.", viewModel.state.value.recent.first().message.text)
@@ -667,5 +658,46 @@ class ScanViewModelTest {
 
     private companion object {
         val OWNED = ComicBookCollectionEntryId("owned")
+    }
+
+    @Test
+    fun testAMainCodeAloneIsCheckedAddedAgainAndMovedLikeAnyOther() = runTest {
+        // Given: an older comic, with no add-on, on the stack
+        givenShortBoxHolding(0)
+        val old = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("old"), comicBook = null).copy(scannedBarcode = "759606095582")
+        repo.entries.value = listOf(old)
+
+        // When
+        viewModel.onDetected("759606095582", null)
+        assertEquals("759606095582", viewModel.state.value.duplicatePending?.displayTitle)
+        viewModel.confirmMoveToContainer()
+
+        // Then
+        repo.refreshComicBookCollection()
+        assertEquals(ContainerId("box"), repo.containerOf(old.id))
+
+        // When
+        now += 60_000
+        viewModel.onDetected("759606095582", null)
+        viewModel.confirmAddCopy()
+
+        // Then
+        assertTrue("Added another copy" in viewModel.state.value.recent.first().message.text)
+    }
+
+    @Test
+    fun testADifferentCoverOfAScanNotLookedUpYetIsNamedByItsNumber() {
+        // Given
+        repo.entries.value =
+            listOf(Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e"), comicBook = null).copy(scannedBarcode = "75960609558200111"))
+        viewModel.setMode(ScanMode.CHECK)
+
+        // When
+        viewModel.onDetected("759606095582", "00121")
+
+        // Then
+        val card = viewModel.state.value.ownership
+        assertEquals("You own a different cover", card?.title)
+        assertTrue("issue #1" in card?.detail.orEmpty())
     }
 }

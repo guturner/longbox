@@ -1,6 +1,8 @@
 package com.guturner.longbox.domain.monitoring.entities
 
+import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.monitoring.constants.ApiUsageLevel
+import com.guturner.longbox.domain.monitoring.constants.ApiUsageSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -43,5 +45,31 @@ class ApiLimitTest {
         assertFailsWith<IllegalArgumentException> { ApiLimit("x", 20, 60, 1, 21) }
         assertFailsWith<IllegalArgumentException> { ApiLimit("x", 20, 60, 19, 18) }
         assertFailsWith<IllegalArgumentException> { ApiLimit("x", 20, 60, 0, 18) }
+    }
+
+    @Test
+    fun testAWindowWithoutANameIsGivenInSeconds() {
+        // Then
+        assertEquals("20 per 90 seconds", burst.copy(windowSeconds = 90).description)
+    }
+
+    @Test
+    fun testAProviderIsAsBusyAsItsWorstLimitAndCalmWithNone() {
+        // Given
+        fun provider(vararg used: Pair<String, Int>) = ApiProviderUsage(
+            IntegrationId.METRON,
+            resources = listOf("issue"),
+            limits = listOf(burst),
+            statuses = used.map { (key, count) ->
+                ApiLimitStatus(key, resource = null, used = count, remaining = null, resetsAtEpochMillis = null, source = ApiUsageSource.entries.first())
+            },
+            requests = emptyList(),
+            windows = emptyList(),
+        )
+
+        // Then: a status for a limit this app doesn't know counts for nothing
+        assertEquals(ApiUsageLevel.WARN, provider("burst" to 3, "burst" to 17).level)
+        assertEquals(ApiUsageLevel.OK, provider("mystery" to 5_000).level)
+        assertEquals(ApiUsageLevel.OK, provider().level)
     }
 }

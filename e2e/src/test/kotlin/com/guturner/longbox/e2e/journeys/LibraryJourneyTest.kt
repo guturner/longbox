@@ -133,7 +133,7 @@ class LibraryJourneyTest {
     }
 
     @Test
-    fun testAScanMetronDoesNotKnowIsLinkedByHandOrRemoved() = Longbox.serve {
+    fun testScansMetronDoesNotKnowAreRemovedTogether() = Longbox.serve {
         // Given: a barcode Metron has no issue for
         val account = seed(scans = mapOf("Unknown #1" to "07148602498900211"), boxed = emptyMap(), boxes = emptyMap())
         app {
@@ -148,6 +148,30 @@ class LibraryJourneyTest {
 
             // Then
             eventuallyNow<Any> { account.library().takeIf { it.isEmpty() } }
+        }
+    }
+
+    @Test
+    fun testAScanMetronDoesNotKnowIsLinkedByHand() = Longbox.serve {
+        // Given: Absolute Batman #2 with a barcode Metron doesn't have
+        val account = seed(scans = mapOf("Unknown #2" to "07148602498900211"), boxed = emptyMap(), boxes = emptyMap())
+        app {
+            signIn()
+            clickDescribed("Menu")
+            click("Show All Comics")
+
+            // When
+            click("Unknown")
+            click("Link to a Metron issue…")
+            typeInDialog("Absolute")
+            click("Absolute Batman (2024)")
+            click("Absolute Batman (2024) #2")
+
+            // Then: it's that comic for every device, and keeps the barcode it was scanned with
+            val linked = eventuallyNow { account.library().singleOrNull { it.isLinkedByHand } }
+            assertEquals("Absolute Batman (2024) #2", linked.comicBook?.displayTitle)
+            assertEquals("07148602498900211", linked.scannedBarcode)
+            waitForText("Absolute Batman (2024)")
         }
     }
 }

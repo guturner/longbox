@@ -13,9 +13,9 @@ import com.guturner.longbox.domain.pulling.constants.DEFAULT_PULL_LIST_PUBLISHER
 import com.guturner.longbox.domain.pulling.constants.NEW_RELEASE_PUBLISHERS
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.usecases.StreamWeeklyReleasesUseCase
+import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
+import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
 import com.guturner.longbox.presentation.Fixtures
-import com.guturner.longbox.presentation.MockComicBookCatalogRepository
-import com.guturner.longbox.presentation.MockComicBookCollectionRepository
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import kotlinx.coroutines.CompletableDeferred
@@ -50,8 +50,8 @@ class ComicBookReleaseWeekViewModelTest {
 
     private val clock = Clock { CalendarDate(2024, 10, 2) } // a Wednesday: new comic book day
 
-    private val catalogRepository = MockComicBookCatalogRepository()
-    private val comicBookCollectionRepository = MockComicBookCollectionRepository()
+    private val catalogRepository = FakeComicBookCatalogRepository()
+    private val comicBookCollectionRepository = FakeComicBookCollectionRepository()
 
     @BeforeTest
     fun setup() {

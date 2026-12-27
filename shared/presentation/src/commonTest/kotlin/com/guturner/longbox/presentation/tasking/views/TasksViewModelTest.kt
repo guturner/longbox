@@ -13,7 +13,7 @@ import com.guturner.longbox.domain.tasking.entities.AsyncTaskSummary
 import com.guturner.longbox.domain.tasking.entities.FinishedAsyncTask
 import com.guturner.longbox.domain.tasking.repositories.AsyncTaskHistoryRepository
 import com.guturner.longbox.domain.tasking.repositories.AsyncTaskRepository
-import com.guturner.longbox.presentation.MockSyncRepository
+import com.guturner.longbox.presentation.FakeSyncRepository
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.tasking.states.FinishedTaskLine
 import com.guturner.longbox.presentation.tasking.states.TaskLine
@@ -74,7 +74,7 @@ class TasksViewModelTest {
             all.value = emptyList()
         }
     }
-    private val sync = MockSyncRepository()
+    private val sync = FakeSyncRepository()
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(dispatcher)

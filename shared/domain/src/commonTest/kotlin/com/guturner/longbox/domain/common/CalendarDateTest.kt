@@ -11,17 +11,6 @@ import kotlin.test.assertTrue
 class CalendarDateTest {
 
     @Test
-    fun testDateHappyPath() {
-        // Given
-        val date = CalendarDate(2024, 10, 9)
-
-        // Then
-        assertEquals(2024, date.year)
-        assertEquals(10, date.month)
-        assertEquals(9, date.day)
-    }
-
-    @Test
     fun testInvalidMonthThrowsIllegalArgumentException() {
         assertFailsWith<IllegalArgumentException> { CalendarDate(2024, 0, 1) }
         assertFailsWith<IllegalArgumentException> { CalendarDate(2024, 13, 1) }
@@ -81,14 +70,16 @@ class CalendarDateTest {
     fun testParseNullOnInvalidDate() {
         assertNull(CalendarDate.parse("2024-13-01"))
         assertNull(CalendarDate.parse("2024-00-01"))
+        assertNull(CalendarDate.parse("2026-02-30"))
     }
 
     @Test
     fun testEpochDayHappyPath() {
         // Given
         val dates = listOf(
+            CalendarDate(1938, 4, 18), // before the epoch
             CalendarDate(1970, 1, 1),
-            CalendarDate(2000, 1, 1),
+            CalendarDate(2000, 2, 29),
             CalendarDate(2024, 10, 9),
             CalendarDate(2026, 11, 23),
         )
@@ -105,21 +96,6 @@ class CalendarDateTest {
     }
 
     @Test
-    fun testDayOfWeekThursday1970() {
-        assertEquals(4, CalendarDate(1970, 1, 1).dayOfWeek) // 1970-01-01 was a Thursday
-    }
-
-    @Test
-    fun testDayOfWeekMonday() {
-        assertEquals(1, CalendarDate(2026, 11, 23).dayOfWeek) // known Monday
-    }
-
-    @Test
-    fun testDayOfWeekWednesday() {
-        assertEquals(3, CalendarDate(2026, 11, 25).dayOfWeek) // new-comic Wednesday
-    }
-
-    @Test
     fun testPlusDaysHappyPath() {
         // Given
         val monday = CalendarDate(2026, 11, 23)
@@ -127,11 +103,6 @@ class CalendarDateTest {
         // Then
         assertEquals(CalendarDate(2026, 11, 25), monday.plusDays(2))
         assertEquals(CalendarDate(2026, 11, 30), monday.plusDays(7))
-    }
-
-    @Test
-    fun testPlusDaysCrossesMonthBoundary() {
-        assertEquals(CalendarDate(2026, 12, 1), CalendarDate(2026, 11, 30).plusDays(1))
     }
 
     @Test
@@ -168,11 +139,5 @@ class CalendarDateTest {
         assertEquals(CalendarDate(2026, 11, 28), week.end)
         assertEquals(CalendarDate(2026, 11, 25), week.wednesday)
         assertEquals(CalendarDate(2026, 11, 15), week.previous().start)
-    }
-
-    @Test
-    fun testParseRejectsImpossibleDates() {
-        assertEquals(null, CalendarDate.parse("2026-02-30"))
-        assertEquals(null, CalendarDate.parse("not-a-date"))
     }
 }

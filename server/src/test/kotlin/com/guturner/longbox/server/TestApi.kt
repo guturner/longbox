@@ -38,8 +38,8 @@ val apiJson = Json {
 
 /** The server owner and a second allowed account, for checking users can't reach each other's data. */
 class TestSessions {
-    val authStore = MockAuthStore()
-    val google = MockGoogleIdentityVerifier().apply {
+    val authStore = FakeAuthStore()
+    val google = FakeGoogleIdentityVerifier().apply {
         identities[OWNER_GOOGLE_TOKEN] = VerifiedGoogleUser("google-sub-owner", "guy@example.com", "Guy")
         identities[FRIEND_GOOGLE_TOKEN] = VerifiedGoogleUser("google-sub-friend", "friend@example.com", "Friend")
         identities[STRANGER_GOOGLE_TOKEN] = VerifiedGoogleUser("google-sub-stranger", "stranger@example.com", "Stranger")

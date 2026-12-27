@@ -1,9 +1,9 @@
 package com.guturner.longbox.domain.scanning.usecases
 
+import com.guturner.longbox.domain.FakeComicBookBarcodeRepository
+import com.guturner.longbox.domain.FakeComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures.absoluteBatmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.comicBook
-import com.guturner.longbox.domain.MockComicBookBarcodeRepository
-import com.guturner.longbox.domain.MockComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookBarcodeError
@@ -36,32 +36,32 @@ class QueueComicBookScanUseCaseTest {
     @Test
     fun testInvalidScanNeverReachesRepository() = runTest {
         // Given
-        val mockComicBookCollectionRepository = MockComicBookCollectionRepository()
+        val fakeComicBookCollectionRepository = FakeComicBookCollectionRepository()
 
         // When
-        val result = QueueComicBookScanUseCase(mockComicBookCollectionRepository)("759606095583", "00111")
+        val result = QueueComicBookScanUseCase(fakeComicBookCollectionRepository)("759606095583", "00111")
 
         // Then
         val error = assertIs<Result.Failure>(result).error
         assertEquals(ApplicationError.InvalidBarcode(ComicBookBarcodeError.INVALID_CHECK_DIGIT), error)
-        assertTrue(mockComicBookCollectionRepository.scanned.isEmpty())
+        assertTrue(fakeComicBookCollectionRepository.scanned.isEmpty())
     }
 
     @Test
     fun testValidScanIsQueued() = runTest {
         // Given
-        val mockComicBookCollectionRepository = MockComicBookCollectionRepository()
+        val fakeComicBookCollectionRepository = FakeComicBookCollectionRepository()
 
         // When
-        QueueComicBookScanUseCase(mockComicBookCollectionRepository)(upc, "00111")
+        QueueComicBookScanUseCase(fakeComicBookCollectionRepository)(upc, "00111")
 
         // Then
-        assertEquals(listOf(coverA), mockComicBookCollectionRepository.scanned.map { it.fullBarcode })
+        assertEquals(listOf(coverA), fakeComicBookCollectionRepository.scanned.map { it.fullBarcode })
     }
 
     @Test
     fun testCoverAResolvesWithoutVariantName() = runTest {
-        val resolved = ResolveBarcodeUseCase(MockComicBookBarcodeRepository(mapOf(coverA to issue)))(barcode(coverA))
+        val resolved = ResolveBarcodeUseCase(FakeComicBookBarcodeRepository(mapOf(coverA to issue)))(barcode(coverA))
 
         val scan = assertIs<Result.Success<*>>(resolved).value
         assertEquals(issue, (scan as ResolvedBarcodeScan).comicBook)
@@ -71,7 +71,7 @@ class QueueComicBookScanUseCaseTest {
     @Test
     fun testUnlistedVariantFallsBackToCoverAAndNamesTheVariant() = runTest {
         // Given: the catalog only indexes the Cover A code
-        val lookup = MockComicBookBarcodeRepository(mapOf(coverA to issue))
+        val lookup = FakeComicBookBarcodeRepository(mapOf(coverA to issue))
 
         // When
         val result = ResolveBarcodeUseCase(lookup)(barcode(coverB))
@@ -85,7 +85,7 @@ class QueueComicBookScanUseCaseTest {
     @Test
     fun testUnknownCoverAOnlyAlsoTriesMetronsMistypedForm() = runTest {
         // Given
-        val lookup = MockComicBookBarcodeRepository(emptyMap())
+        val lookup = FakeComicBookBarcodeRepository(emptyMap())
 
         // When
         val result = ResolveBarcodeUseCase(lookup)(barcode(coverA))

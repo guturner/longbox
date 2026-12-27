@@ -1,7 +1,7 @@
 package com.guturner.longbox.domain.collecting.usecases
 
-import com.guturner.longbox.domain.MockComicBookCollectionRepository
-import com.guturner.longbox.domain.MockUserStoryArcRepository
+import com.guturner.longbox.domain.FakeComicBookCollectionRepository
+import com.guturner.longbox.domain.FakeUserStoryArcRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
@@ -18,8 +18,8 @@ import kotlin.test.assertTrue
 class ToggleUserStoryArcUseCaseTest {
 
     private val arc = UserStoryArcRef(UserStoryArcId("arc"), "Knightfall")
-    private val arcs = MockUserStoryArcRepository()
-    private val collection = MockComicBookCollectionRepository()
+    private val arcs = FakeUserStoryArcRepository()
+    private val collection = FakeComicBookCollectionRepository()
     private val toggle = ToggleUserStoryArcUseCase(arcs, collection)
 
     private fun entry(
@@ -128,5 +128,17 @@ class ToggleUserStoryArcUseCaseTest {
         // Then
         assertEquals(Result.Failure(ApplicationError.InvalidInput("Arcs can be attached once the comic has synced.")), result)
         assertTrue(arcs.attached.isEmpty())
+    }
+
+    @Test
+    fun testAComicGoneMeanwhileIsLeftForTheServerToSkip() = runTest {
+        // Given: picked, then removed on another device before the arc was
+        collection.entries.value = listOf(entry("here"))
+
+        // When
+        toggle(arc.id, ids("here", "gone"))
+
+        // Then
+        assertEquals(listOf(arc.id to ids("here", "gone")), arcs.attached)
     }
 }
