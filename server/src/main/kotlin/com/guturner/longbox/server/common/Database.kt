@@ -37,6 +37,9 @@ class Database(private val dataSource: DataSource) {
     }
 
     companion object {
+        /** How long a request waits for a connection. Less than the 20 s the apps wait for an answer, so they get the error. */
+        private const val CONNECTION_TIMEOUT_MILLIS = 10_000L
+
         fun connect(config: DatabaseConfig): Database {
             val dataSource = HikariDataSource(
                 HikariConfig().apply {
@@ -44,6 +47,7 @@ class Database(private val dataSource: DataSource) {
                     username = config.username
                     password = config.password
                     maximumPoolSize = 5
+                    connectionTimeout = CONNECTION_TIMEOUT_MILLIS
                     isAutoCommit = false
                 },
             )
