@@ -3,7 +3,7 @@
 #
 # Secrets required (GitHub Repo Settings → Secrets → Actions):
 #   ANDROID_KEYSTORE_BASE64  — base64-encoded JKS: base64 -w0 longbox-release.jks
-#   ANDROID_STORE_PASSWORD   — keystore password
+#   ANDROID_KEYSTORE_PASSWORD — keystore password
 #   ANDROID_KEY_ALIAS        — key alias (e.g. longbox)
 #   ANDROID_KEY_PASSWORD     — key password
 #
@@ -11,6 +11,12 @@
 #   keytool -genkey -v -keystore longbox-release.jks \
 #     -alias longbox -keyalg RSA -keysize 2048 -validity 10000 \
 #     -dname "CN=Longbox, OU=Personal, O=guturner, L=Unknown, S=Unknown, C=US"
+#
+# Variables that turn on Windows signing (same page, Variables tab). Until AZURE_SIGNING_ACCOUNT is set, the MSI is built
+# unsigned, with a warning. docs/SIGNING.md has the setup:
+#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID — who signs in to Azure (ids, not secrets)
+#   AZURE_SIGNING_ENDPOINT — e.g. https://eus.codesigning.azure.net/
+#   AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE — the Artifact Signing account and certificate profile
 #
 # GITHUB_TOKEN is auto-provided — no extra secret needed for GHCR push or release creation.
 name: Release
@@ -127,6 +133,14 @@ jobs:
           ANDROID_VERSION_CODE: ${{ steps.vc.outputs.code }}
           ANDROID_VERSION_NAME: ${{ needs.prepare.outputs.version }}
         run: ./gradlew :androidApp:assembleRelease
+      # Google's developer verification asks for this fingerprint, and it must never change: Android refuses an update
+      # signed with another key.
+      - name: Verify the APK's signature
+        run: |
+          APK=$(find androidApp/build/outputs/apk/release -name "*.apk" | head -1)
+          APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee certs.txt
+          { echo '### APK signing certificate'; echo '```'; grep 'SHA-256' certs.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload APK to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -136,12 +150,14 @@ jobs:
           echo "Uploading $APK"
           gh release upload "v${{ needs.prepare.outputs.version }}" "$APK" --clobber
 
-  # ── 4. Build MSI on Windows → upload to GitHub Release ───────────────────
+  # ── 4. Build MSI on Windows, signed once Azure is set up → upload to GitHub Release ──
   desktop:
     needs: prepare
     runs-on: windows-latest
+    environment: release # what Azure trusts: a federated credential can name an environment, but not "any v* tag"
     permissions:
       contents: write
+      id-token: write # to sign in to Azure without a stored password
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -153,11 +169,76 @@ jobs:
         shell: bash
         # Convert Windows backslashes to forward slashes for local.properties
         run: printf 'sdk.dir=%s\n' "${ANDROID_SDK_ROOT//\\//}" >> local.properties
-      - name: Package MSI
+      - name: Build the app
         shell: bash
         env:
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
-        run: ./gradlew :desktopApp:packageMsi
+        run: ./gradlew :desktopApp:createDistributable
+
+      # Sign what's inside before it's packed, then the MSI itself. Java's own files already carry their maker's signature.
+      - name: Warn that the MSI won't be signed
+        if: vars.AZURE_SIGNING_ACCOUNT == ''
+        shell: bash
+        run: echo "::warning::AZURE_SIGNING_ACCOUNT isn't set, so the MSI is unsigned and Windows will warn about it. See docs/SIGNING.md."
+      - name: Sign in to Azure
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Find what needs signing in the app
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        id: unsigned
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem desktopApp/build/compose/binaries/main/app/Longbox -Recurse -Include *.exe, *.dll |
+            Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid' }
+          $files | ForEach-Object { $_.IsReadOnly = $false } # jpackage leaves Longbox.exe read-only
+          "files<<EOF`n$($files.FullName -join "`n")`nEOF" >> $env:GITHUB_OUTPUT
+      - name: Sign the app
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          files: ${{ steps.unsigned.outputs.files }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Longbox
+          description-url: https://github.com/guturner/longbox
+
+      # -x: Gradle would see the signed files as changed and build them again, unsigned.
+      - name: Package the installer
+        shell: bash
+        env:
+          DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
+        run: ./gradlew :desktopApp:packageInstaller -x :desktopApp:createDistributable
+      - name: Sign the installer
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          files-folder: ${{ github.workspace }}\desktopApp\build\installer
+          files-folder-filter: msi
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Longbox
+          description-url: https://github.com/guturner/longbox
+      - name: Verify the signatures
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        shell: pwsh
+        run: |
+          foreach ($file in 'desktopApp/build/compose/binaries/main/app/Longbox/Longbox.exe', (Get-Item desktopApp/build/installer/*.msi).FullName) {
+            $signature = Get-AuthenticodeSignature $file
+            "$file : $($signature.Status), $($signature.SignerCertificate.Subject)"
+            if ($signature.Status -ne 'Valid') { throw "$file isn't validly signed: $($signature.StatusMessage)" }
+          }
       - name: Upload MSI to release
         shell: bash
         env:
@@ -165,7 +246,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release upload "v${{ needs.prepare.outputs.version }}" \
-            desktopApp/build/compose/binaries/main/msi/*.msi \
+            desktopApp/build/installer/*.msi \
             --clobber
 
   # ── 5. All assets uploaded → publish the release ─────────────────────────

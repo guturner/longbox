@@ -48,7 +48,7 @@ The `:architecture` module runs [ArchUnit](https://www.archunit.org/) over the c
 
 **Why Kotlin Multiplatform plus Compose Multiplatform for all three clients:** Android, desktop (JVM) and server-side JVM are *Stable* targets, and Compose UI is Stable on Android and desktop. Web on Kotlin/Wasm is *Beta* ([kotlinlang.org, stability of supported platforms](https://kotlinlang.org/docs/multiplatform/supported-platforms.html)). Beta is acceptable for a personal web client. If it bites, Kotlin/JS (Stable) is the fallback.
 
-**Windows packaging:** Compose Desktop builds an MSI through `jpackage` (`./gradlew :desktopApp:packageMsi`), with a private JRE and a per-user install.
+**Windows packaging:** `./gradlew :desktopApp:packageInstaller` (on Windows) builds an MSI through `jpackage`, with a private JRE and a per-user install. Its pages, wording and art are in `desktopApp/installer/`; `scripts/gen-installer-art.sh` redraws the art from the logo. An upgrade keeps the folder and shortcuts picked the first time. [SIGNING.md](SIGNING.md) covers signing.
 
 **DI:** explicit constructor injection, as in `codex`. `AppGraph` (clients) and `Application.module` (server) are readable, single-file object graphs, and no DI framework leaks into the inner rings.
 

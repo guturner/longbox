@@ -55,7 +55,7 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | `server` | Ktor server, Postgres, and the Metron, ComicVine and eBay clients |
 | `architecture` · `e2e` | Tests only: the Clean Architecture rules, and the apps against the whole server |
 | `deploy/local` · `deploy/synology` | Docker Compose files and `integrations.yml` |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) · [Signing](docs/SIGNING.md) |
 | `scripts/` | Release, deploy and dev helpers (see [Scripts](#scripts)) |
  
 ## 🧰 Prerequisites
@@ -192,6 +192,7 @@ Test conventions: test classes and files end in `Test`, test functions start wit
 | `scripts/metron-drift.py [--issue <id>]` | Python | Checks that Metron still answers the way Longbox and its tests expect ([docs](docs/DATA-SOURCES.md#checking-for-drift)). Needs your Metron account, as above. |
 | `scripts/lock-all-dependencies.init.gradle.kts` | Gradle init script | Writes the lockfiles the vulnerability scan reads (see [CONTRIBUTING.md](CONTRIBUTING.md#%EF%B8%8F-vulnerable-dependencies)). |
 | `scripts/gen-icons.ps1 [-Source <path>]` | PowerShell | Generates Android launcher icons from a 512×512 source PNG, resizing to mdpi (48px), hdpi (72px), xhdpi (96px), xxhdpi (144px) and xxxhdpi (192px) using bicubic interpolation. Writes directly to `androidApp/src/main/res/mipmap-*/ic_launcher.png`. |
+| `scripts/gen-installer-art.sh` | Bash | Redraws the Windows installer's two bitmaps (`desktopApp/installer/*.bmp`) from the logo. Needs ImageMagick. |
  
 ## 🤝 Contributing
  
