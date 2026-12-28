@@ -15,15 +15,15 @@ import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.PullListTracking
-import com.guturner.longbox.presentation.FakeComicBookAliasRepository
 import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
 import com.guturner.longbox.presentation.FakeComicBookCollectionLinkRepository
-import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
 import com.guturner.longbox.presentation.FakePullListRepository
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.collecting.states.ComicBookAliasEditorState
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
+import com.guturner.longbox.testing.FakeComicBookAliasRepository
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -362,6 +362,7 @@ class ComicBookDetailViewModelTest {
         // Given: a copy linked to this comic by hand (FIX-93)
         val links = FakeComicBookCollectionLinkRepository()
         val copy = Fixtures.comicBookCollectionEntry(ComicBookCollectionEntryId("e1"), comicBook = dcComicBook).copy(isLinkedByHand = true)
+        links.links[copy.id] = dcComicBook.id
         val vm = ComicBookDetailViewModel(
             comicBookId = dcComicBook.id,
             lookupComicBookInCatalogUseCase = LookupComicBookInCatalogUseCase(catalogRepository),
@@ -373,7 +374,7 @@ class ComicBookDetailViewModelTest {
         vm.unlink(copy)
 
         // Then
-        assertEquals(listOf(copy.id), links.unlinked)
+        assertTrue(links.links.isEmpty())
         assertEquals(null, vm.message.value)
     }
 
@@ -469,7 +470,7 @@ class ComicBookDetailViewModelTest {
         vm.saveAlias()
 
         // Then
-        assertEquals(listOf(dcComicBook.id to ComicBookAlias("Detective", "0.5")), aliasRepository.saved)
+        assertEquals(mapOf(dcComicBook.id to ComicBookAlias("Detective", "0.5")), aliasRepository.aliases)
         assertNull(vm.aliasEditor.value)
     }
 
@@ -491,7 +492,7 @@ class ComicBookDetailViewModelTest {
         vm.saveAlias()
         gate.complete(Unit)
         testScheduler.runCurrent()
-        assertEquals(1, aliasRepository.saved.size)
+        assertEquals(1, aliasRepository.saveCount)
         assertNull(vm.aliasEditor.value)
     }
 
@@ -519,6 +520,7 @@ class ComicBookDetailViewModelTest {
     fun testClearingTakesTheAliasOff() = runTest {
         // Given
         comicBookCollectionRepository.entries.value = listOf(Fixtures.comicBookCollectionEntry(E1, dcComicBook).copy(alias = ComicBookAlias("Detective")))
+        aliasRepository.aliases[dcComicBook.id] = ComicBookAlias("Detective")
         val vm = aliasingViewModel()
         subscribeToAlias(vm)
         vm.editAlias()
@@ -527,7 +529,7 @@ class ComicBookDetailViewModelTest {
         vm.clearAlias()
 
         // Then
-        assertEquals(listOf(dcComicBook.id to ComicBookAlias.NONE), aliasRepository.saved)
+        assertTrue(aliasRepository.aliases.isEmpty())
         assertNull(vm.aliasEditor.value)
     }
 
@@ -569,7 +571,7 @@ class ComicBookDetailViewModelTest {
         vm.setAliasTitle("Detective")
 
         // Then
-        assertTrue(aliasRepository.saved.isEmpty())
+        assertTrue(aliasRepository.aliases.isEmpty())
         assertNull(vm.aliasEditor.value)
     }
 }

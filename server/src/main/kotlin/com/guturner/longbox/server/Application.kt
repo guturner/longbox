@@ -69,7 +69,8 @@ import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
 import java.io.File
-import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.time.Duration.Companion.hours
 
@@ -90,11 +91,12 @@ fun Application.module(
     log.info("Starting with {}", config.metron) // toString() masks secrets
 
     val db = Database.connect(config.database)
+    val clock = outside.clock
     // Which provider does each job, from integrations.yml (FEAT-45).
     val integrations = Integrations.build(config, db, outside)
     val catalog = integrations.catalog
     val authStore = JdbcAuthStore(db)
-    val tokens = TokenService(authStore, outside.googleIdentity(config.auth), config.auth)
+    val tokens = TokenService(authStore, outside.googleIdentity(config.auth), config.auth, now = clock)
     val collectionStore = JdbcCollectionStore(db)
     val containerStore = JdbcContainerStore(db)
     val eventBus = AppEventBus()
@@ -103,11 +105,12 @@ fun Application.module(
     // Unnamed containers take their name from the titles inside, kept up to date as comics come and go (FEAT-37).
     val arcAliases: suspend (UUID) -> StoryArcAliases = { userId -> StoryArcAliases.of(userStoryArcStore.list(userId)) }
     val autoNamer = ContainerAutoNamer(containerStore, arcAliases, collectionStore::list)
-    val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus, containerContents = autoNamer)
+    val worker = ScanComicBookConsumer(collectionStore, ResolveBarcodeUseCase(catalog), eventBus, now = clock, containerContents = autoNamer)
     val collection = ComicBookCollectionService(
         collectionStore,
         worker,
         eventBus,
+        now = clock,
         containerAssigner = containerStore,
         // Unnamed boxes rename themselves, and dividers left past the end move up, as comics leave (FEAT-37, FEAT-47).
         containerContents = ContainerContentsListeners(listOf(autoNamer, DividerFitter(containerStore))),
@@ -115,10 +118,10 @@ fun Application.module(
         userStoryArcs = storyArcService,
         catalog = catalog,
     )
-    val containerService = ContainerService(containerStore, eventBus, eventBus, listEntries = collectionStore::list, arcAliases = arcAliases)
-    val pullListService = PullListService(JdbcPullListStore(db))
+    val containerService = ContainerService(containerStore, eventBus, eventBus, now = clock, listEntries = collectionStore::list, arcAliases = arcAliases)
+    val pullListService = PullListService(JdbcPullListStore(db), today = { LocalDate.ofInstant(clock(), ZoneId.systemDefault()) })
 
-    val diagnostics = ServerDiagnosticsService(db::diagnose, integrations.diagnose)
+    val diagnostics = ServerDiagnosticsService(db::diagnose, integrations.diagnose, nowMillis = { clock().toEpochMilli() })
 
     val imageClient = outside.imageHttp()
 
@@ -134,7 +137,7 @@ fun Application.module(
     }
     background.launch {
         while (true) {
-            runCatching { authStore.deleteExpired(Instant.now()) }
+            runCatching { authStore.deleteExpired(clock()) }
             kotlinx.coroutines.delay(6.hours)
         }
     }

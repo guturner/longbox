@@ -50,6 +50,7 @@ include(":shared:contract") // API DTOs + mappers shared by server and clients
 include(":shared:data") // adapters: Ktor client, DTOs, mappers, repository impls
 include(":shared:presentation") // ViewModels + UI state (no Compose)
 include(":shared:ui") // Compose Multiplatform screens shared by all clients
+include(":shared:testing") // test code only: the fakes and contract the client modules' tests share
 
 // Frameworks & drivers (outermost ring)
 include(":androidApp")

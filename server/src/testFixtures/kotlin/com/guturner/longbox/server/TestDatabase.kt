@@ -83,6 +83,19 @@ object TestDatabase {
         return config to { shared.execute("drop database $name with (force)") }
     }
 
+    /**
+     * A second database that's the test's to break, open for it to break, and what closes it again. Costs a full
+     * migration, so it's only for tests about the database refusing something.
+     */
+    fun breakable(): Triple<DatabaseConfig, Database, () -> Unit> {
+        val (config, drop) = disposable()
+        val database = Database.connect(config)
+        return Triple(config, database) {
+            database.close()
+            drop()
+        }
+    }
+
     private val database: Database? by lazy { databaseConfig?.let(Database::connect) }
 
     /** The test database's settings, for tests that boot the whole server against it. Empties it first, like [clean]. */
@@ -109,6 +122,11 @@ object TestDatabase {
 private val payloadJson = Json { ignoreUnknownKeys = true }
 
 suspend fun Database.givenUser(email: String): UUID = JdbcAuthStore(this).upsertUser(googleSub = "google-$email", email = email, displayName = null).id
+
+/** The id of the account that signed in as [email]. */
+suspend fun Database.userId(email: String): UUID = transaction {
+    checkNotNull(prepare("select id from app_user where email = ?", email).querySingle { it.getObject("id", UUID::class.java) }) { "$email hasn't signed in" }
+}
 
 /** Puts an issue in the catalog cache, as a Metron lookup would. */
 suspend fun Database.givenCatalogIssue(

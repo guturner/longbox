@@ -7,11 +7,9 @@ import com.guturner.longbox.contract.session.dtos.GoogleSignInRequest
 import com.guturner.longbox.contract.session.dtos.MeResponse
 import com.guturner.longbox.contract.session.dtos.RefreshRequest
 import com.guturner.longbox.contract.session.dtos.TokenResponse
-import com.guturner.longbox.server.TestSessions
-import com.guturner.longbox.server.TestSessions.Companion.OWNER_GOOGLE_TOKEN
-import com.guturner.longbox.server.TestSessions.Companion.STRANGER_GOOGLE_TOKEN
-import com.guturner.longbox.server.jsonClient
-import com.guturner.longbox.server.longboxApi
+import com.guturner.longbox.server.StandIns.Companion.OWNER_GOOGLE_TOKEN
+import com.guturner.longbox.server.StandIns.Companion.STRANGER_GOOGLE_TOKEN
+import com.guturner.longbox.server.longboxServer
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
@@ -25,8 +23,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
-import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -34,10 +31,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AuthRoutesTest {
-
-    private val sessions = TestSessions()
-
-    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { authRoutes(sessions.tokens) }
 
     private suspend fun HttpClient.signIn(
         idToken: String = OWNER_GOOGLE_TOKEN,
@@ -53,9 +46,8 @@ class AuthRoutesTest {
     private fun String.cookieValue(): String = substringAfter('=').substringBefore(';')
 
     @Test
-    fun testNativeSignInReturnsTokensInTheBody() = testApplication {
+    fun testNativeSignInReturnsTokensInTheBody() = longboxServer {
         // Given
-        api()
         val client = jsonClient()
 
         // When
@@ -71,10 +63,7 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testWebSignInSetsHardenedCookiesInsteadOfReturningTokens() = testApplication {
-        // Given
-        api()
-
+    fun testWebSignInSetsHardenedCookiesInsteadOfReturningTokens() = longboxServer {
         // When
         val response = jsonClient().signIn(client = "web")
 
@@ -93,10 +82,7 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testUnverifiableGoogleTokenIsUnauthorized() = testApplication {
-        // Given
-        api()
-
+    fun testUnverifiableGoogleTokenIsUnauthorized() = longboxServer {
         // When
         val response = jsonClient().signIn(idToken = "forged")
 
@@ -106,10 +92,7 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testAccountNotOnAllowListIsForbidden() = testApplication {
-        // Given
-        api()
-
+    fun testAccountNotOnAllowListIsForbidden() = longboxServer {
         // When
         val response = jsonClient().signIn(idToken = STRANGER_GOOGLE_TOKEN)
 
@@ -119,22 +102,18 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testOversizedIdTokenIsRejectedBeforeVerifying() = testApplication {
-        // Given
-        api()
-
+    fun testOversizedIdTokenIsRejectedBeforeVerifying() = longboxServer {
         // When
         val response = jsonClient().signIn(idToken = "x".repeat(4_097))
 
         // Then: never handed to Google's verifier
         assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertTrue(sessions.google.verified.isEmpty())
+        assertTrue(outside.google.verified.isEmpty())
     }
 
     @Test
-    fun testSignInIsRateLimited() = testApplication {
+    fun testSignInIsRateLimited() = longboxServer {
         // Given
-        api()
         val client = jsonClient()
 
         // When: password-spraying pace
@@ -146,9 +125,8 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testNativeRefreshReturnsNewTokens() = testApplication {
+    fun testNativeRefreshReturnsNewTokens() = longboxServer {
         // Given
-        api()
         val client = jsonClient()
         val original = client.signIn().body<TokenResponse>()
 
@@ -165,9 +143,8 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testReusedRefreshTokenIsUnauthorized() = testApplication {
+    fun testReusedRefreshTokenIsUnauthorized() = longboxServer {
         // Given: the refresh token was already used once
-        api()
         val client = jsonClient()
         val original = client.signIn().body<TokenResponse>()
         val refresh: suspend () -> HttpResponse = {
@@ -179,7 +156,7 @@ class AuthRoutesTest {
         refresh()
 
         // When: it's presented again after the grace period
-        sessions.now = sessions.now.plusSeconds(31)
+        outside.now = Instant.now().plusSeconds(31)
         val replay = refresh()
 
         // Then
@@ -188,9 +165,8 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testWebRefreshUsesAndRotatesCookies() = testApplication {
+    fun testWebRefreshUsesAndRotatesCookies() = longboxServer {
         // Given
-        api()
         val client = jsonClient()
         val oldRefresh = assertNotNull(client.signIn(client = "web").setCookieHeader(REFRESH_COOKIE)).cookieValue()
 
@@ -207,9 +183,8 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testWebRequestsThatHitAnExpiredSessionTogetherAllRefresh() = testApplication {
+    fun testWebRequestsThatHitAnExpiredSessionTogetherAllRefresh() = longboxServer {
         // Given: several requests got a 401 at once and each refreshes with the same cookie (FIX-66)
-        api()
         val client = jsonClient()
         val refresh = assertNotNull(client.signIn(client = "web").setCookieHeader(REFRESH_COOKIE)).cookieValue()
         val refreshWithTheSameCookie: suspend () -> HttpResponse = {
@@ -231,9 +206,8 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testWebRefreshWithoutCsrfHeaderIsForbidden() = testApplication {
+    fun testWebRefreshWithoutCsrfHeaderIsForbidden() = longboxServer {
         // Given
-        api()
         val client = jsonClient()
         val refresh = assertNotNull(client.signIn(client = "web").setCookieHeader(REFRESH_COOKIE)).cookieValue()
 
@@ -245,9 +219,8 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testLogoutRevokesTokensAndClearsCookies() = testApplication {
+    fun testLogoutRevokesTokensAndClearsCookies() = longboxServer {
         // Given
-        api()
         val client = jsonClient()
         val tokens = client.signIn().body<TokenResponse>()
 
@@ -262,10 +235,7 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testLogoutWithoutCredentialsStillSucceeds() = testApplication {
-        // Given
-        api()
-
+    fun testLogoutWithoutCredentialsStillSucceeds() = longboxServer {
         // When: e.g. a second tap on "Sign out"
         val response = jsonClient().post("$API_V1/auth/logout")
 
@@ -274,10 +244,7 @@ class AuthRoutesTest {
     }
 
     @Test
-    fun testMeRequiresSignIn() = testApplication {
-        // Given
-        api()
-
+    fun testMeRequiresSignIn() = longboxServer {
         // When
         val response = jsonClient().get("$API_V1/auth/me")
 

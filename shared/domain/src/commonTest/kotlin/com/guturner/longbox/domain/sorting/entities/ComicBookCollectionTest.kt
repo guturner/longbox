@@ -1,6 +1,5 @@
 package com.guturner.longbox.domain.sorting.entities
 
-import com.guturner.longbox.domain.FakeComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures.absoluteBatmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.absolutePowerStoryArc
 import com.guturner.longbox.domain.Fixtures.batmanComicBookSeries
@@ -18,6 +17,7 @@ import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.sorting.constants.ComicBookCollectionSort
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest

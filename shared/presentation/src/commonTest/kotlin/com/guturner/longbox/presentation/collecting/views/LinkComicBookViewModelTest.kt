@@ -233,7 +233,7 @@ class LinkComicBookViewModelTest {
         vm.link(issue)
 
         // Then
-        assertEquals(listOf(entry.id to issue.id), links.linked)
+        assertEquals(mapOf(entry.id to issue.id), links.links)
         assertTrue(vm.state.value.isLinked)
         assertFalse(vm.state.value.isLinking)
     }
@@ -253,7 +253,7 @@ class LinkComicBookViewModelTest {
 
         // Then
         assertTrue(linking)
-        assertEquals(1, links.linked.size)
+        assertEquals(1, links.linkCount)
     }
 
     @Test

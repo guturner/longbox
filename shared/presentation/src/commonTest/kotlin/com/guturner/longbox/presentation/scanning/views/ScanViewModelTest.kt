@@ -7,12 +7,12 @@ import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseC
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
-import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
-import com.guturner.longbox.presentation.FakeContainerRepository
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakeContainerRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -80,7 +80,7 @@ class ScanViewModelTest {
         assertFalse(viewModel.onDetected("759606095582", "00111"))
 
         // Then: only one successful scan
-        assertEquals(1, repo.queuedBarcodes.size)
+        assertEquals(1, repo.scans.size)
         assertEquals(1, viewModel.state.value.sessionCount)
     }
 
@@ -91,7 +91,7 @@ class ScanViewModelTest {
         val feedback = viewModel.state.value.recent.first()
         assertTrue(feedback.message.isError)
         assertTrue(viewModel.onDetected("759606095583", "00111"))
-        assertTrue(repo.queuedBarcodes.isEmpty())
+        assertTrue(repo.scans.isEmpty())
     }
 
     @Test
@@ -121,7 +121,7 @@ class ScanViewModelTest {
         assertEquals(0, viewModel.state.value.sessionCount)
         repo.queueError = null
         assertTrue(viewModel.onDetected("759606095582", "00111"))
-        assertEquals(listOf("75960609558200111"), repo.queuedBarcodes)
+        assertEquals(listOf("75960609558200111"), repo.scans.map { it.scannedBarcode })
     }
 
     @Test
@@ -213,7 +213,7 @@ class ScanViewModelTest {
         // Then: still unsorted, not quietly switched back to the oldest stack
         assertNull(viewModel.state.value.selectedContainerId)
         viewModel.onDetected("759606095582", "00111")
-        assertEquals(listOf<ContainerId?>(null), repo.queuedTargetContainerIds)
+        assertEquals(listOf<ContainerId?>(null), repo.scans.map { it.containerId })
     }
 
     @Test
@@ -237,7 +237,7 @@ class ScanViewModelTest {
         viewModel.onDetected("759606095582", "00111")
 
         // Then
-        assertEquals(listOf<ContainerId?>(ContainerId("stack")), repo.queuedTargetContainerIds)
+        assertEquals(listOf<ContainerId?>(ContainerId("stack")), repo.scans.map { it.containerId })
     }
 
     @Test
@@ -250,7 +250,7 @@ class ScanViewModelTest {
         viewModel.onDetected("759606095582", "00111")
 
         // Then
-        assertEquals(listOf<ContainerId?>(null), repo.queuedTargetContainerIds)
+        assertEquals(listOf<ContainerId?>(null), repo.scans.map { it.containerId })
     }
 
     @Test
@@ -263,7 +263,7 @@ class ScanViewModelTest {
 
         // Then: nothing queued yet — the user is asked
         assertTrue(accepted)
-        assertTrue(repo.queuedBarcodes.isEmpty())
+        assertTrue(repo.scans.isEmpty())
         val pending = assertNotNull(viewModel.state.value.duplicatePending)
         assertEquals("Series 1 (2024) #1", pending.displayTitle)
         assertEquals(2, pending.copyCount)
@@ -293,7 +293,7 @@ class ScanViewModelTest {
 
         // Then
         assertNull(viewModel.state.value.duplicatePending)
-        assertEquals(listOf("75960609558200111"), repo.queuedBarcodes)
+        assertEquals(listOf("75960609558200111"), repo.scans.map { it.scannedBarcode })
         assertEquals(1, viewModel.state.value.sessionCount)
         assertEquals(UiMessage("Added another copy — saved on this device until you're home", isError = false), viewModel.state.value.recent.single().message)
     }
@@ -319,7 +319,7 @@ class ScanViewModelTest {
         viewModel.confirmAddCopy()
 
         // Then
-        assertTrue(repo.queuedBarcodes.isEmpty())
+        assertTrue(repo.scans.isEmpty())
     }
 
     @Test
@@ -333,7 +333,7 @@ class ScanViewModelTest {
 
         // Then
         assertNull(viewModel.state.value.duplicatePending)
-        assertTrue(repo.queuedBarcodes.isEmpty())
+        assertTrue(repo.scans.isEmpty())
     }
 
     @Test
@@ -382,7 +382,7 @@ class ScanViewModelTest {
         assertEquals(ContainerId("box"), repo.containerOf(OWNED))
         assertNull(viewModel.state.value.duplicatePending)
         assertEquals(1, viewModel.state.value.sessionCount)
-        assertTrue(repo.queuedBarcodes.isEmpty())
+        assertTrue(repo.scans.isEmpty())
     }
 
     @Test
@@ -550,13 +550,13 @@ class ScanViewModelTest {
         viewModel.setMode(ScanMode.CHECK)
         viewModel.onDetected("759606095582", "00211")
         assertEquals("Not in your library", viewModel.state.value.ownership?.title)
-        assertTrue(repo.queuedBarcodes.isEmpty()) // checking never adds
+        assertTrue(repo.scans.isEmpty()) // checking never adds
 
         // When: decide to buy it
         viewModel.addCheckedComic()
 
         // Then: queued on the device, and a re-check now says it's owned
-        assertEquals(listOf("75960609558200211"), repo.queuedBarcodes)
+        assertEquals(listOf("75960609558200211"), repo.scans.map { it.scannedBarcode })
         assertTrue(viewModel.state.value.recent.first().message.text.contains("saved on this device"))
         assertEquals("Added to your library", viewModel.state.value.ownership?.title)
         now += 10_000
@@ -570,7 +570,7 @@ class ScanViewModelTest {
         viewModel.addCheckedComic()
 
         // Then
-        assertTrue(repo.queuedBarcodes.isEmpty())
+        assertTrue(repo.scans.isEmpty())
     }
 
     @Test
@@ -582,7 +582,7 @@ class ScanViewModelTest {
         viewModel.onDetected("759606095582", "00111")
 
         // Then: nothing queued, and the user is told to pick another container
-        assertTrue(repo.queuedBarcodes.isEmpty())
+        assertTrue(repo.scans.isEmpty())
         assertEquals(0, viewModel.state.value.sessionCount)
         val message = viewModel.state.value.recent.first().message
         assertTrue(message.isError)
@@ -599,7 +599,7 @@ class ScanViewModelTest {
         viewModel.onDetected("759606095582", "00211")
 
         // Then: the first fills the box; the second is refused
-        assertEquals(listOf("75960609558200111"), repo.queuedBarcodes)
+        assertEquals(listOf("75960609558200111"), repo.scans.map { it.scannedBarcode })
         assertEquals(1, viewModel.state.value.sessionCount)
         assertTrue(viewModel.state.value.recent.first().message.text.contains("is full"))
     }
@@ -649,7 +649,7 @@ class ScanViewModelTest {
         viewModel.addCheckedComic()
 
         // Then: the card says why, and keeps the comic so it can go somewhere else
-        assertTrue(repo.queuedBarcodes.isEmpty())
+        assertTrue(repo.scans.isEmpty())
         val card = assertNotNull(viewModel.state.value.ownership)
         assertEquals("Not added", card.title)
         assertEquals("Short Box 1 is full (150 comics). Pick another container.", card.detail)

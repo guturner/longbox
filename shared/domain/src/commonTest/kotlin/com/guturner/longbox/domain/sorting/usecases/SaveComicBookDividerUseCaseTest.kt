@@ -1,7 +1,5 @@
 package com.guturner.longbox.domain.sorting.usecases
 
-import com.guturner.longbox.domain.FakeComicBookCollectionRepository
-import com.guturner.longbox.domain.FakeContainerRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
@@ -14,6 +12,8 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
 import com.guturner.longbox.domain.sorting.entities.Container
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakeContainerRepository
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,8 +25,10 @@ class SaveComicBookDividerUseCaseTest {
 
     private val boxId = ContainerId("box")
     private val collection = FakeComicBookCollectionRepository()
-    private val containers = FakeContainerRepository(listOf(Container(boxId, "Event Box", ContainerKind.SHORT_BOX, 0, createdAtEpochMillis = 0)))
+    private val containers = FakeContainerRepository(collection, listOf(Container(boxId, "Event Box", ContainerKind.SHORT_BOX, 0, createdAtEpochMillis = 0)))
     private val save = SaveComicBookDividerUseCase(containers, CheckContainerRoomUseCase(collection, containers))
+
+    private val dividers get() = containers.containers.value.single().dividers
 
     private fun comicsInBox(count: Int) = (0 until count).map {
         val id = ComicBookCollectionEntryId("e$it")
@@ -37,19 +39,22 @@ class SaveComicBookDividerUseCaseTest {
 
     @Test
     fun testAddsADividerTrimmedWhereAsked() = runTest {
+        // Given
+        collection.entries.value = comicsInBox(8)
+
         // When
         val result = save(boxId, ComicBookDividerDraft("  1.1 Owls ", ComicBookDividerColor.PINK), position = 4)
 
         // Then
         assertIs<Result.Success<Container>>(result)
-        assertEquals(listOf(Triple(boxId, ComicBookDividerDraft("1.1 Owls", ComicBookDividerColor.PINK), 4)), containers.addedDividers)
+        assertEquals(listOf(Triple("1.1 Owls", ComicBookDividerColor.PINK, 4)), dividers.map { Triple(it.title, it.color, it.position) })
     }
 
     @Test
     fun testATitleTooLongIsRefused() = runTest {
         // Then
         assertEquals(invalid("Divider titles are up to 12 characters."), save(boxId, ComicBookDividerDraft("1.1 - Court of Owls")))
-        assertTrue(containers.addedDividers.isEmpty())
+        assertTrue(dividers.isEmpty())
     }
 
     @Test
@@ -61,7 +66,7 @@ class SaveComicBookDividerUseCaseTest {
 
         // When / Then
         assertEquals(invalid("Event Box is full, so there's no room for a divider."), save(boxId, ComicBookDividerDraft()))
-        assertTrue(containers.addedDividers.isEmpty())
+        assertEquals(listOf(divider), dividers)
     }
 
     @Test
@@ -79,7 +84,7 @@ class SaveComicBookDividerUseCaseTest {
         save(boxId, ComicBookDividerDraft(), position = -1)
 
         // Then
-        assertEquals(0, containers.addedDividers.single().third)
+        assertEquals(0, dividers.single().position)
     }
 
     @Test
@@ -93,7 +98,7 @@ class SaveComicBookDividerUseCaseTest {
         val result = save(boxId, ComicBookDividerDraft(" NEW ", ComicBookDividerColor.GREEN), dividerId = divider.id)
 
         // Then
-        assertEquals(ComicBookDividerDraft("NEW", ComicBookDividerColor.GREEN), containers.updatedDividers.single().third)
-        assertEquals("NEW", assertIs<Result.Success<Container>>(result).value.dividers.single().title)
+        assertIs<Result.Success<Container>>(result)
+        assertEquals(listOf(divider.copy(title = "NEW", color = ComicBookDividerColor.GREEN)), dividers)
     }
 }

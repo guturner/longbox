@@ -7,13 +7,10 @@ import com.guturner.longbox.contract.tagging.dtos.SaveUserStoryArcRequest
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcDto
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcListResponse
 import com.guturner.longbox.contract.tagging.dtos.UserStoryArcSortDto
-import com.guturner.longbox.server.FakeUserStoryArcStore
-import com.guturner.longbox.server.TestSessions
-import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
+import com.guturner.longbox.server.StandIns.Companion.FRIEND_GOOGLE_TOKEN
 import com.guturner.longbox.server.jsonBody
-import com.guturner.longbox.server.jsonClient
-import com.guturner.longbox.server.longboxApi
-import com.guturner.longbox.server.tagging.services.UserStoryArcService
+import com.guturner.longbox.server.library
+import com.guturner.longbox.server.longboxServer
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.delete
@@ -21,8 +18,6 @@ import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,25 +27,13 @@ import kotlin.test.assertTrue
 /** FEAT-33: the arcs list is the account's, the same on every device. */
 class UserStoryArcRoutesTest {
 
-    private val sessions = TestSessions()
-    private val store = FakeUserStoryArcStore()
-    private val service = UserStoryArcService(store)
-
     private val knightfall = SaveUserStoryArcRequest("Knightfall", "Bane breaks the Bat.", color = "RED", catalogId = 42)
-
-    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { userStoryArcRoutes(service) }
-
-    private suspend fun ApplicationTestBuilder.signedIn(googleToken: String = TestSessions.OWNER_GOOGLE_TOKEN): HttpClient =
-        jsonClient(sessions.signIn(googleToken).tokens.accessToken)
 
     private suspend fun HttpClient.create(request: SaveUserStoryArcRequest = knightfall): UserStoryArcDto =
         post("$API_V1/story-arcs") { jsonBody(request) }.body()
 
     @Test
-    fun testTheArcsListRequiresSignIn() = testApplication {
-        // Given
-        api()
-
+    fun testTheArcsListRequiresSignIn() = longboxServer {
         // When
         val read = jsonClient().get("$API_V1/story-arcs")
         val write = jsonClient().post("$API_V1/story-arcs") { jsonBody(knightfall) }
@@ -63,9 +46,8 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testAnArcSavedOnOneDeviceShowsOnAnother() = testApplication {
+    fun testAnArcSavedOnOneDeviceShowsOnAnother() = longboxServer {
         // Given
-        api()
         val phone = signedIn()
         val desktop = signedIn()
 
@@ -81,9 +63,8 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testEachAccountHasItsOwnList() = testApplication {
+    fun testEachAccountHasItsOwnList() = longboxServer {
         // Given
-        api()
         signedIn().create()
 
         // When
@@ -94,10 +75,7 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testAnInvalidArcIsRefusedWithAReason() = testApplication {
-        // Given
-        api()
-
+    fun testAnInvalidArcIsRefusedWithAReason() = longboxServer {
         // When
         val response = signedIn().post("$API_V1/story-arcs") { jsonBody(SaveUserStoryArcRequest(" ")) }
 
@@ -107,9 +85,8 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testUpdateAndDelete() = testApplication {
+    fun testUpdateAndDelete() = longboxServer {
         // Given
-        api()
         val client = signedIn()
         val arc = client.create()
 
@@ -125,17 +102,15 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testAttachAndDetach() = testApplication {
+    fun testAttachAndDetach() = longboxServer {
         // Given
-        api()
-        val session = sessions.signIn()
-        val client = jsonClient(session.tokens.accessToken)
-        val entry = store.collection.givenEntry(session.user.id)
-        suspend fun arcsOnTheComic() = store.collection.list(session.user.id).single().userStoryArcs.map { it.id.value }
+        val client = signedIn()
+        val entry = givenComic()
+        suspend fun arcsOnTheComic() = client.library().single().userStoryArcs.map { it.id }
         val arc = client.create()
 
         // When
-        val attached = client.post("$API_V1/story-arcs/${arc.id}/entries") { jsonBody(AttachUserStoryArcRequest(listOf(entry.toString()))) }
+        val attached = client.post("$API_V1/story-arcs/${arc.id}/entries") { jsonBody(AttachUserStoryArcRequest(listOf(entry))) }
         val afterAttach = arcsOnTheComic()
         val detached = client.delete("$API_V1/story-arcs/${arc.id}/entries/$entry")
 
@@ -147,9 +122,8 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testASortChosenOnOneDeviceComesWithTheListOnAnother() = testApplication {
+    fun testASortChosenOnOneDeviceComesWithTheListOnAnother() = longboxServer {
         // Given
-        api()
         val phone = signedIn()
         val desktop = signedIn()
         val byNameDescending = UserStoryArcSortDto("NAME", ascending = false)
@@ -167,9 +141,8 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testASortByAnUnknownFieldIsRefused() = testApplication {
+    fun testASortByAnUnknownFieldIsRefused() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When
@@ -182,12 +155,11 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testTheListFailsWhenTheSortCantBeRead() = testApplication {
+    fun testTheListFailsWhenTheSortCantBeRead() = longboxServer(breakable = true) {
         // Given
-        api()
         val client = signedIn()
         client.create()
-        store.sortFailure = IllegalStateException("database down")
+        loseTable("story_arc_sort")
 
         // When
         val response = client.get("$API_V1/story-arcs")
@@ -197,9 +169,8 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testArcAndComicIdsThatArentIdsAreRefused() = testApplication {
+    fun testArcAndComicIdsThatArentIdsAreRefused() = longboxServer {
         // Given: the routes parse ids, so the service never sees one that can't exist
-        api()
         val client = signedIn()
         val arc = client.create()
 
@@ -220,9 +191,8 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testAnArcInAColourTheAppDoesntKnowIsABadRequest() = testApplication {
+    fun testAnArcInAColourTheAppDoesntKnowIsABadRequest() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When
@@ -234,11 +204,10 @@ class UserStoryArcRoutesTest {
     }
 
     @Test
-    fun testTheListFailsWhenTheArcsCantBeRead() = testApplication {
-        // Given: an error with no message of its own, as some drivers throw
-        api()
+    fun testTheListFailsWhenTheArcsCantBeRead() = longboxServer(breakable = true) {
+        // Given
         val client = signedIn()
-        store.failure = IllegalStateException()
+        loseTable("user_story_arc")
 
         // When / Then: an error, not an empty list, which the apps would take for no arcs
         assertEquals(HttpStatusCode.BadGateway, client.get("$API_V1/story-arcs").status)

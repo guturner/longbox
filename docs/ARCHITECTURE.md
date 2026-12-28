@@ -4,6 +4,8 @@
 
 Source-code dependencies point inward only: the Dependency Rule ([UWaterloo CS 346, *Clean Architecture*](https://student.cs.uwaterloo.ca/~cs346/site/slides/clean-architecture.pdf), after R. C. Martin). Inner rings declare interfaces ("ports"), and outer rings implement them (dependency inversion). Wiring happens in one composition root per process.
 
+How the tests sit on these rings is in [TESTING.md](TESTING.md).
+
 ```
                  ┌─────────────────────────── frameworks & drivers ───────────────────────────┐
                  │ androidApp   desktopApp   webApp           server (Ktor, Postgres, Metron)   │
@@ -15,9 +17,9 @@ Source-code dependencies point inward only: the Dependency Rule ([UWaterloo CS 3
                  │          │                             cache, token ports, pull list)        │
                  │          │            :shared:contract (HTTP DTOs + mappers)                 │
                  │          └─────────────► :shared:domain ◄──────────────────────┘              │
-                 │      entities · use cases · ports (CollectionRepository, ComicCatalog,       │
-                 │      BarcodeLookup, SyncController, SessionRepository, PullListRepository,  │
-                 │      Clock)                                                                  │
+                 │      entities · use cases · ports (ComicBookCollectionRepository,            │
+                 │      ComicBookCatalogRepository, ComicBookBarcodeRepository,                 │
+                 │      ContainerRepository, SyncRepository, SessionRepository, …)              │
                  └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -29,6 +31,7 @@ Source-code dependencies point inward only: the Dependency Rule ([UWaterloo CS 3
 | `:shared:presentation` | Interface adapters | domain | ViewModels expose `StateFlow` UI state. They read repositories, and make every change through a use case. Never imports `:shared:data`. |
 | `:shared:ui` | Frameworks | presentation, data | Compose Multiplatform screens; `AppGraph` is the only client code that touches `:shared:data`, and it builds every ViewModel, so screens never see a repository or a use case. |
 | `:server` | Frameworks | contract | Ktor; `Application.module` is the server's composition root. Routes map the contract's DTOs to domain types and parse ids; services take domain types and declare the stores they need in `ports`, which `persistence` implements. The database keeps its own JSON formats (`CatalogRecords`, `PullListEntryRecord`), never the API's. |
+| `:shared:testing` | none (test code) | domain | The fakes and contracts the client modules' tests share. Nothing shipped depends on it. |
 
 ### Enforced by tests
 
@@ -41,7 +44,7 @@ The `:architecture` module runs [ArchUnit](https://www.archunit.org/) over the c
 - **Presentation:** no Compose or networking; ViewModels are named `*ViewModel` and live in `views` packages; they change data only through use cases.
 - **Data / UI:** data repositories implement the domain's interfaces, in `repositories` packages; `AppGraph` is the only UI code that touches `:shared:data`, Ktor, or the domain's repositories and use cases.
 - **Server:** `rest` goes through `services`, never `ports`, `persistence` or `clients`; services know nothing of the contract or of `persistence`; `ports` know nothing of their implementations; `persistence` and `clients` keep their own formats, never the contract's; the Metron, ComicVine and eBay clients are only reached through the domain's interfaces, wired in `Application.module`.
-- **Tests:** no mocking libraries or `Mock*` classes; every `Fake*Store` runs the same `*StoreContract` as its `Jdbc*Store`. See [How Longbox is tested](../CONTRIBUTING.md#how-longbox-is-tested).
+- **Tests:** no mocking libraries or `Mock*` classes; every `Fake*Store` runs the same `*StoreContract` as its `Jdbc*Store`, and every fake `ContainerRepository` the same contract as the real one; route tests run the whole server. See [How Longbox is tested](../CONTRIBUTING.md#how-longbox-is-tested).
 
 **Why Kotlin Multiplatform plus Compose Multiplatform for all three clients:** Android, desktop (JVM) and server-side JVM are *Stable* targets, and Compose UI is Stable on Android and desktop. Web on Kotlin/Wasm is *Beta* ([kotlinlang.org, stability of supported platforms](https://kotlinlang.org/docs/multiplatform/supported-platforms.html)). Beta is acceptable for a personal web client. If it bites, Kotlin/JS (Stable) is the fallback.
 
@@ -72,7 +75,7 @@ Metron allows 20 requests/minute (burst) and 5,000/day (sustained). These are th
 
 The NAS is only reachable at home (or over a VPN). Each client follows Android's **lazy writes** strategy: write to local storage first, then notify the network at the earliest opportunity. The guide calls this *the correct choice when the data is critical to the app*, and treats the local data source as the canonical source of truth for reads ([developer.android.com, offline-first](https://developer.android.com/topic/architecture/data-layer/offline-first); a vendor source, there's no .org equivalent).
 
-- **Read path:** `observeEntries()` = cached server library ⊕ queued local adds ⊖ queued removals.
+- **Read path:** `observeComicBookCollectionEntries()` = cached server library ⊕ queued local adds ⊖ queued removals.
 - **Write path:** the outbox is persisted *before* the UI is updated, using atomic file replace (`AtomicFile` on Android, `ATOMIC_MOVE` on Windows), so a crash never loses a scan.
 - **Reconnect:** probe every 30 s while away and on every `onResume`. When `/healthz` (which also pings Postgres) returns 200, replay in order, then fetch the library and replace the cache.
 - **Idempotency:** each queued scan has a device-generated UUID (`clientMutationId`). The server keeps it, on the entry the scan created or in `collection_rescan` if it added a copy or retried a lookup, so a replay after a dropped connection can never add a duplicate or count a copy twice. Deletes are idempotent (404 on replay counts as done).
@@ -113,7 +116,7 @@ ContainerRepository.updateContainerSlotMap(map: List<String?>)       ← shown a
 
 The server stores each container's slot as its 1-based `sort_order` (slot index + 1); a gap between sort orders is an empty slot, and `(user_id, sort_order)` stays unique. `ShelfLayout` (domain) holds the rules both sides share: `assign` works out the slots when a layout is saved — ids that no longer exist count as empty, and containers the layout leaves out (created on another device since it was read) keep their slot if free, otherwise take the first free one — and `grid` expands sort orders back into a slot map. A new container takes the first empty slot.
 
-`ContainersViewModel` joins the slot map against the live container list: unknown ids are filtered out, and containers not yet in the map are appended. `moveContainerToSlot` swaps source and target slots. Dropping below all rows appends a new slot at `slotMap.size`.
+`ContainerViewModel` joins the slot map against the live container list: unknown ids are filtered out, and containers not yet in the map are appended. `moveContainerToSlot` swaps source and target slots. Dropping below all rows appends a new slot at `slotMap.size`.
 
 A move made while the server is unreachable is kept on the device (key `shelf-layout-pending-v1`), stays on screen, and is saved on the next refresh; saves go out one at a time so an older layout never lands after a newer one. Other devices pick up a move when they next refresh their containers.
 
@@ -194,8 +197,6 @@ import io.ktor.http.takeFrom
 // inside get(...) { ... }
 url.takeFrom("https://example.com/api/...")
 ```
-
-Fixed in `ApiRepositories.kt` and `OfflineFirstComicBookCollectionRepository.kt`.
 
 ### `compileCommonMainKotlinMetadata` failure
 

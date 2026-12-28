@@ -12,12 +12,17 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * A stand-in for metron.cloud, for tests that run the whole server. It knows the issues in [issues], by id, by barcode,
  * by series and by release week; answers searches for their series, publishers and arcs; and keeps every request it
  * was sent. Anything else is an empty page, or a 404 for a single thing.
+ *
+ * It's written by hand from Metron's published serializers, so nothing here notices Metron changing;
+ * `scripts/metron-drift.py` compares its answers with the real thing's.
  */
 class FakeMetron {
     /** An issue Metron knows, in Metron's own JSON. */
@@ -32,12 +37,16 @@ class FakeMetron {
         val summary: String = "",
         val arcs: List<Arc> = emptyList(),
         val characters: List<String> = emptyList(),
+        /** Its ComicVine id, when Metron knows one. */
+        val cvId: Long? = null,
     )
 
     data class Arc(
         val id: Long,
         val name: String,
         val description: String = "",
+        /** Its ComicVine id, when Metron knows one. */
+        val cvId: Long? = null,
     )
 
     val issues = CopyOnWriteArrayList<Issue>()
@@ -47,14 +56,34 @@ class FakeMetron {
     @Volatile
     var failWith: HttpStatusCode? = null
 
-    fun httpClient(): HttpClient = HttpClient(MockEngine { request -> answer(request) }) {
+    /** Sent as Retry-After along with [failWith], as with a 429. */
+    @Volatile
+    var retryAfterSeconds: Long? = null
+
+    /** Unreachable: requests are sent, and get no answer. */
+    @Volatile
+    var isOffline = false
+
+    /** Slow to answer: requests arrive and wait until this completes, so a scan stays pending meanwhile. */
+    @Volatile
+    var hold: CompletableDeferred<Unit>? = null
+
+    fun httpClient(): HttpClient = HttpClient(
+        MockEngine { request ->
+            requests += request
+            hold?.await()
+            if (isOffline) throw IOException("No route to host")
+            answer(request)
+        },
+    ) {
         expectSuccess = false
         install(ContentNegotiation) { json(MetronClient.json) }
     }
 
     private fun MockRequestHandleScope.answer(request: HttpRequestData): HttpResponseData {
-        requests += request
-        failWith?.let { return respond("", it) }
+        failWith?.let { status ->
+            return respond("", status, retryAfterSeconds?.let { headersOf(HttpHeaders.RetryAfter, it.toString()) } ?: headersOf())
+        }
         val path = request.url.encodedPath.removePrefix("/api/")
         val query = request.url.parameters
         fun id(prefix: String) = path.removePrefix(prefix).trimEnd('/').toLongOrNull()
@@ -80,15 +109,23 @@ class FakeMetron {
             path == "arc/" -> page(arcs().filter { it.name.contains(query["name"].orEmpty(), ignoreCase = true) }) { """{"id":${it.id},"name":"${it.name}"}""" }
 
             path.startsWith("arc/") -> arcs().firstOrNull { it.id == id("arc/") }
-                ?.let { json("""{"id":${it.id},"name":"${it.name}","desc":"${it.description}"}""") } ?: notFound()
+                ?.let { json("""{"id":${it.id},"name":"${it.name}","desc":"${it.description}","cv_id":${it.cvId}}""") } ?: notFound()
 
             path == "series/" -> page(
-                issues.distinctBy { it.seriesId }.filter { it.series.contains(query["name"].orEmpty(), ignoreCase = true) },
-            ) { """{"id":${it.seriesId},"series":"${it.series} (2024)","year_began":2024,"publisher":{"id":2,"name":"${it.publisher}"}}""" }
+                issues.distinctBy { it.seriesId }.filter { issue ->
+                    issue.series.contains(query["name"].orEmpty(), ignoreCase = true) &&
+                        query["publisher_id"]?.let { it.toLong() == publisherId(issue.publisher) } ?: true
+                },
+            ) { issue ->
+                """
+                {"id":${issue.seriesId},"series":"${issue.series} (2024)","year_began":2024,"issue_count":${issues.count { it.seriesId == issue.seriesId }},
+                 "publisher":{"id":${publisherId(issue.publisher)},"name":"${issue.publisher}"}}
+                """.trimIndent()
+            }
 
             path == "publisher/" -> page(
                 issues.map { it.publisher }.distinct().filter { it.contains(query["name"].orEmpty(), ignoreCase = true) },
-            ) { """{"id":${it.hashCode().toLong() and 0xFFFF},"name":"$it"}""" }
+            ) { """{"id":${publisherId(it)},"name":"$it"}""" }
 
             else -> page(emptyList<Issue>(), ::listItem)
         }
@@ -110,7 +147,7 @@ class FakeMetron {
 
     private fun detail(issue: Issue) =
         """
-        {"id":${issue.id},"publisher":{"id":2,"name":"${issue.publisher}"},
+        {"id":${issue.id},"cv_id":${issue.cvId},"publisher":{"id":${publisherId(issue.publisher)},"name":"${issue.publisher}"},
          "series":{"id":${issue.seriesId},"name":"${issue.series}","sort_name":"${issue.series}","volume":1,"year_began":2024},
          "number":"${issue.number}","name":["The Zoo, Part One"],"store_date":"${issue.storeDate}","upc":"${issue.upc}",
          "desc":"${issue.summary}",
@@ -122,5 +159,8 @@ class FakeMetron {
     companion object {
         /** Scott Snyder, who wrote every issue here. */
         const val WRITER_ID = 10L
+
+        /** The id Metron gives the publisher called [name]. */
+        fun publisherId(name: String): Long = name.hashCode().toLong() and 0xFFFF
     }
 }

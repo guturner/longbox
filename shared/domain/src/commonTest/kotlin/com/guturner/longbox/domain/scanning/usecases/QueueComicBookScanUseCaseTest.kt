@@ -1,7 +1,6 @@
 package com.guturner.longbox.domain.scanning.usecases
 
 import com.guturner.longbox.domain.FakeComicBookBarcodeRepository
-import com.guturner.longbox.domain.FakeComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures.absoluteBatmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.comicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
@@ -11,6 +10,7 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.entities.ResolvedBarcodeScan
 import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,7 +44,7 @@ class QueueComicBookScanUseCaseTest {
         // Then
         val error = assertIs<Result.Failure>(result).error
         assertEquals(ApplicationError.InvalidBarcode(ComicBookBarcodeError.INVALID_CHECK_DIGIT), error)
-        assertTrue(fakeComicBookCollectionRepository.scanned.isEmpty())
+        assertTrue(fakeComicBookCollectionRepository.entries.value.isEmpty())
     }
 
     @Test
@@ -56,7 +56,7 @@ class QueueComicBookScanUseCaseTest {
         QueueComicBookScanUseCase(fakeComicBookCollectionRepository)(upc, "00111")
 
         // Then
-        assertEquals(listOf(coverA), fakeComicBookCollectionRepository.scanned.map { it.fullBarcode })
+        assertEquals(listOf(coverA), fakeComicBookCollectionRepository.entries.value.map { it.scannedBarcode })
     }
 
     @Test

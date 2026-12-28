@@ -43,7 +43,8 @@ jobs:
       - run: ./gradlew :architecture:test
 
   # Every test of every module, then each module's coverage checked and reported to Codecov. Kover's reports depend
-  # on every test task, the Compose UI tests and the end-to-end suite (:e2e) included, so they all run here: the UI
+  # on every measured module's test task, the Compose UI tests and the end-to-end suite (:e2e) included, so they all
+  # run here, and :shared:testing, which is only test code and so isn't measured, is named as well. The UI
   # tests under a virtual display (the runner has none), and the server's tests against a Postgres in Docker
   # (Testcontainers). Android's tests run on the JVM with Robolectric.
   coverage:
@@ -54,7 +55,7 @@ jobs:
       - uses: ./.github/actions/setup-build
 
       - name: Run every test and generate coverage reports
-        run: xvfb-run --auto-servernum ./gradlew :koverXmlReport :koverHtmlReport
+        run: xvfb-run --auto-servernum ./gradlew :koverXmlReport :koverHtmlReport :shared:testing:jvmTest
 
       - name: Check each module's coverage
         run: ./gradlew verifyModuleCoverage

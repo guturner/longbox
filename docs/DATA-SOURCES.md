@@ -36,6 +36,17 @@ Each known publisher (checked or not) costs one Metron request per week viewed (
 
 Metron tracks each relaunch as a separate series and uses that series' issue numbers. League of Comic Geeks and some other databases display **legacy numbers** that count continuously from the first issue of the original run (e.g., Action Comics #1105 in Metron = #1200 on LOCG, counting from 1938). Both point to the same comic. This is a display difference, not a data error, and it doesn't affect the app.
 
+### Checking for drift
+
+Longbox's tests run on `FakeMetron`, so they'd go on passing if Metron changed. `server/src/test/resources/metron-shapes.json` lists every field Longbox reads from Metron and its type. The tests hold the DTOs and `FakeMetron` to that file, and this script holds Metron to it, with your own account:
+
+```bash
+METRON_USERNAME=... METRON_PASSWORD=... python3 scripts/metron-drift.py              # an issue from this month
+METRON_USERNAME=... METRON_PASSWORD=... python3 scripts/metron-drift.py --issue 1234  # or one you pick
+```
+
+It makes about ten read-only requests, spaced to stay under the limit, and stops at the first refusal of your credentials. It also checks that the filters Longbox searches with still filter. **CHANGED** means Longbox or `FakeMetron` needs updating; **not seen** means that issue had nothing to check a field with, so try one with variants, arcs and credits.
+
 ### Data lag for future releases
 
 Metron is community-maintained. For weeks two or more weeks out, the entry count is typically lower than on retail-feed databases. Data fills in as the community submits issues. The app will show fewer titles for a future week than League of Comic Geeks does for the same week — this is expected.
@@ -79,7 +90,7 @@ The 1976–1986 covers print the UPC without its check digit, but the bars still
 - That's why the Android scanner uses **ZXing**: it returns the add-on as `UPC_EAN_EXTENSION` metadata. Google ML Kit's barcode format list includes UPC-A and EAN-13 but not add-on codes.
 - Older newsstand books, such as 1970s–80s Marvel, print a **2-digit periodical add-on** (EAN-2) instead: the issue within its year, which on a monthly is the cover month (Conan the Barbarian #131, Feb 1982: `071486024989 02`). Pick **12 + 2** in the scanner's *Barcode format* dropdown (default **12 + 5**) and the scan keeps it, as a 14-digit code (FIX-101).
   - Where Metron has a UPC for one, it's usually the digits as the cover prints them: these covers leave off the UPC's check digit, so Conan the Barbarian #101 (Aug 1979) is stored as `0714860249808` (`0 71486 02498` + `08`). The scan is looked up with all 14 digits, then in that 13-digit form.
-  - The add-on restarts at 01 every year, and Metron reuses the code on each year's issue of that month: `0714860249808` is on Conan the Barbarian #65, #77, #89 and #101 (August 1976–1979), and Batman's July code `0709893043007` on #277 to #325 (checked 2026-12-20 with `scripts/metron-upc-probe.py`). When Metron lists a code on one issue, the scan files there; on several, it's left unmatched rather than filed as the first.
+  - The add-on restarts at 01 every year, and Metron reuses the code on each year's issue of that month: `0714860249808` is on Conan the Barbarian #65, #77, #89 and #101 (August 1976–1979), and Batman's July code `0709893043007` on #277 to #325 (checked 2026-12-20). When Metron lists a code on one issue, the scan files there; on several, it's left unmatched rather than filed as the first.
   - Linking one of those by hand starts with every issue Metron lists under the code, by cover and cover date, to tap the one in hand (`GET /api/v1/catalog/issues?barcode=`); the series search is still there below. Many of these books have no UPC on Metron at all (none of Conan #113–#260 or Amazing Spider-Man #200–#365, for instance), so the search is often the way.
   - Each newsstand copy is its own: scanning the same code again adds a new entry instead of a second copy, since it may be another year's issue, and a link files only the copy it's made from, never later scans of the code. The ownership check says *You may own this* rather than *You own this*.
 - Books with no add-on at all parse as series-only, and the ownership check reports them as "not owned" unless the exact code was scanned before. Either format scans them, once the scanner has looked for an add-on long enough.

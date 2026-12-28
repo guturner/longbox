@@ -1,9 +1,9 @@
 package com.guturner.longbox.domain.collecting.usecases
 
-import com.guturner.longbox.domain.FakeComicBookCollectionRepository
-import com.guturner.longbox.domain.FakeUserStoryArcRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakeUserStoryArcRepository
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,20 +21,20 @@ class RefreshComicBookCollectionUseCaseTest {
 
         // Then
         assertEquals(Result.Success(Unit), result)
-        assertEquals(1, arcs.refreshes)
+        assertEquals(1, arcs.refreshCount)
     }
 
     @Test
     fun testAFailedRefreshLeavesTheArcsListAlone() = runTest {
         // Given
-        collection.refreshResult = Result.Failure(ApplicationError.Offline)
+        collection.refreshError = ApplicationError.Offline
 
         // When
         val result = RefreshComicBookCollectionUseCase(collection, arcs)()
 
         // Then
         assertEquals(Result.Failure(ApplicationError.Offline), result)
-        assertEquals(0, arcs.refreshes)
+        assertEquals(0, arcs.refreshCount)
     }
 
     @Test

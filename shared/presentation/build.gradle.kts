@@ -23,6 +23,7 @@ kotlin {
             api(libs.lifecycle.viewmodel)
         }
         commonTest.dependencies {
+            implementation(project(":shared:testing"))
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }
