@@ -48,7 +48,7 @@ data class Exchange(
     val path: String,
     val body: JsonElement? = null,
     val keeps: Map<String, String> = emptyMap(),
-    /** Sent once every scan before it has been looked up. */
+    /** Sent once every scan before it has been looked up. Any queued after that stay pending. */
     val afterLookups: Boolean = false,
     val status: Int = 0,
     val answer: JsonElement? = null,
@@ -132,7 +132,7 @@ object CurrentApps {
         Exchange("PUT", "$ARCS/sort", body(UserStoryArcSortDto("NAME", ascending = false))),
         Exchange("POST", "$ARCS/{arc}/entries", body(AttachUserStoryArcRequest(listOf("{comic}")))),
         Exchange("GET", ARCS),
-        Exchange("GET", COLLECTION, afterLookups = true),
+        Exchange("GET", COLLECTION),
         Exchange("DELETE", "$ARCS/{arc}/entries/{comic}"),
         Exchange("DELETE", "$ARCS/{arc}"),
     )

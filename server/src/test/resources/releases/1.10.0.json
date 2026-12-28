@@ -1033,7 +1033,6 @@
   {
     "method": "GET",
     "path": "/api/v1/collection",
-    "afterLookups": true,
     "status": 200,
     "answer": {
       "entries": [
@@ -1105,7 +1104,7 @@
         {
           "id": "{unmatched}",
           "scannedCode": "07148602498900111",
-          "status": "LOOKUP_FAILED",
+          "status": "PENDING",
           "addedAtEpochMillis": 1798426357905
         }
       ]

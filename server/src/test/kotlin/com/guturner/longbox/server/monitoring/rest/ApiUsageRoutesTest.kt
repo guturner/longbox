@@ -11,6 +11,7 @@ import com.guturner.longbox.server.longboxServer
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -18,6 +19,7 @@ class ApiUsageRoutesTest {
 
     /** With Longbox's own settings for Metron, once one comic has been looked up there. */
     private fun longbox(test: suspend ServerUnderTest.() -> Unit) = longboxServer({ it.copy(integrations = IntegrationsConfig()) }) {
+        outside.now = Instant.now() // stopped, so the minute it's counted in doesn't pass
         metron.issues += FakeMetron.Issue(140_000, ABSOLUTE_BATMAN_1, "Absolute Batman", "1")
         signedIn().get("$API_V1/comics/140000")
         test()

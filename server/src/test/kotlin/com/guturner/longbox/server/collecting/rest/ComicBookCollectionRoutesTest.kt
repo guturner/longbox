@@ -77,7 +77,8 @@ class ComicBookCollectionRoutesTest {
 
     @Test
     fun testScanIsAcceptedAsPending() = longboxServer {
-        // Given
+        // Given: Metron is slower than the answer
+        metron.hold = CompletableDeferred()
         val client = signedIn()
 
         // When

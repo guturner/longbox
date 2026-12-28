@@ -26,6 +26,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assume
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -126,6 +127,9 @@ class OldAppsTest {
                 if (exchange.afterLookups) {
                     lookups.complete(Unit)
                     jsonClient(kept["access"]).libraryOnceLookedUp()
+                    // Time stops here: a scan queued again stays pending, as it's due later than now, and the API
+                    // Monitor's last minute can't pass before it's read.
+                    outside.now = Instant.now()
                 }
                 answered += send(exchange, kept)
             }

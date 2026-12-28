@@ -20,6 +20,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import java.util.Base64
 import java.util.UUID
@@ -84,7 +85,9 @@ class ServerEndToEndTest {
 
     @Test
     fun testAScanIsLookedUpInMetronAndLandsInTheLibrary() = longbox {
-        // Given
+        // Given: Metron answers only once the scan has been
+        val lookup = CompletableDeferred<Unit>()
+        metron.hold = lookup
         val app = signedIn()
 
         // When: a scan is sent, as the apps send one
@@ -93,6 +96,7 @@ class ServerEndToEndTest {
         // Then: accepted at once, and looked up in the background through the real Metron client and cache
         assertEquals(HttpStatusCode.Accepted, queued.status)
         assertEquals("PENDING", queued.body<ComicBookCollectionEntryDto>().state)
+        lookup.complete(Unit)
         val entry = app.libraryOnceLookedUp().single()
         assertEquals("IN_STACK", entry.state)
         assertEquals(140_000L, entry.comicBook?.id)
