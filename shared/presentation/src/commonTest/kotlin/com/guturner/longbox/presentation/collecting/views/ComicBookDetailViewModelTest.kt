@@ -17,13 +17,13 @@ import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.PullListTracking
 import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
 import com.guturner.longbox.presentation.FakeComicBookCollectionLinkRepository
-import com.guturner.longbox.presentation.FakePullListRepository
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.collecting.states.ComicBookAliasEditorState
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.testing.FakeComicBookAliasRepository
 import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakePullListRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi

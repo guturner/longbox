@@ -4,6 +4,8 @@ import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.entities.StoredTokens
 import com.guturner.longbox.data.common.stores.InMemoryKeyValueStore
 import com.guturner.longbox.data.common.stores.TokenStore
+import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
+import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
@@ -42,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -132,7 +135,18 @@ class Longbox(
         val app: AppClient,
         val network: Network,
         val tokens: MemoryTokenStore,
-    )
+    ) {
+        /**
+         * Takes the device out of the server's reach. The app syncs by itself as it opens and after each change, and a
+         * sync that has already found the server would go on to send what's scanned next, once it's home. So those
+         * finish first: syncs take turns, and the second one asked for here comes after any the app had started.
+         */
+        suspend fun leaveHome() {
+            app.syncRepository.syncNow()
+            assertIs<Result.Success<Unit>>(app.syncRepository.syncNow())
+            network.isHome = false
+        }
+    }
 
     /**
      * A device's way to the server: every request goes through to the real server while [isHome], and fails as it
@@ -296,6 +310,14 @@ class Longbox(
             }
         }
     }
+}
+
+/** This device's collection once its changes are with the server and every scan has been looked up. */
+suspend fun AppClient.settledCollection(): List<ComicBookCollectionEntry> = eventually {
+    collectionRepository.refreshComicBookCollection()
+    collectionRepository.observeComicBookCollectionEntries().first()
+        .takeIf { entries -> entries.none { it.state == ComicBookCollectionEntryLifecycleState.PENDING || it.isQueuedOnDevice } }
+        ?.takeIf { syncRepository.state.value.pendingChanges == 0 }
 }
 
 /** Polls [block] on real time, which the background work runs on, until it returns non-null. */

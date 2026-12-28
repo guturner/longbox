@@ -16,6 +16,7 @@ import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogU
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
 import com.guturner.longbox.domain.marketplace.repositories.PreferredSellerRepository
 import com.guturner.longbox.domain.pulling.repositories.PullListRepository
+import com.guturner.longbox.domain.scanning.repositories.ComicBookScanRepository
 import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseCase
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.session.repositories.SessionRepository
@@ -44,6 +45,7 @@ class AppClient(
     private val comicBookCatalogRepository = LongboxApiComicBookCatalogRepository(api, offlineFirst)
 
     val collectionRepository: ComicBookCollectionRepository = offlineFirst
+    val scanRepository: ComicBookScanRepository = offlineFirst
     val syncRepository: SyncRepository = offlineFirst
     val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis = nowMillis)
     val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport, localStore)

@@ -35,17 +35,16 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
 import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
-import com.guturner.longbox.ui.FakeArcs
+import com.guturner.longbox.testing.FakePullListRepository
+import com.guturner.longbox.testing.FakeUserStoryArcRepository
 import com.guturner.longbox.ui.FakeCatalog
 import com.guturner.longbox.ui.FakeLibrary
 import com.guturner.longbox.ui.FakePlatform
-import com.guturner.longbox.ui.FakePullList
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.NOWHERE
 import com.guturner.longbox.ui.await
 import com.guturner.longbox.ui.awaitText
 import com.guturner.longbox.ui.click
-import com.guturner.longbox.ui.collecting.ComicBookDetailScreen
 import com.guturner.longbox.ui.containerNamed
 import com.guturner.longbox.ui.copyOf
 import com.guturner.longbox.ui.issue
@@ -72,8 +71,8 @@ class ComicBookDetailScreenTest {
     private val copy = copyOf(batman, id = "copy", container = box)
     private val library = FakeLibrary(listOf(copy), listOf(box, fullBox, stack))
     private val catalog = FakeCatalog(issues = listOf(batman))
-    private val arcs = FakeArcs(listOf(UserStoryArc(UserStoryArcId("owls"), "Court of Owls")))
-    private val pullList = FakePullList()
+    private val arcs = FakeUserStoryArcRepository(initial = listOf(UserStoryArc(UserStoryArcId("owls"), "Court of Owls")))
+    private val pullList = FakePullListRepository()
     private var linkFailure: ApplicationError? = null
     private val links = object : ComicBookCollectionLinkRepository {
         override suspend fun linkComicBookCollectionEntry(

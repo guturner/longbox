@@ -30,14 +30,10 @@ import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
-import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreatorCredit
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.labeling.entities.ContainerLabel
-import com.guturner.longbox.domain.pulling.entities.PullListEntry
-import com.guturner.longbox.domain.pulling.entities.matches
-import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
 import com.guturner.longbox.domain.scanning.repositories.ComicBookScanRepository
 import com.guturner.longbox.domain.session.entities.SyncState
@@ -53,14 +49,12 @@ import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.domain.sorting.usecases.MoveComicBooksToContainerUseCase
 import com.guturner.longbox.domain.sorting.usecases.SaveComicBookDividerUseCase
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
-import com.guturner.longbox.domain.tagging.entities.UserStoryArc
-import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
-import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
-import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
 import com.guturner.longbox.domain.tasking.repositories.AsyncTaskRunnerRepository
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
+import com.guturner.longbox.testing.ComicBookCollectionRepositoryContract
 import com.guturner.longbox.testing.ContainerRepositoryContract
+import com.guturner.longbox.testing.withScan
 import com.guturner.longbox.ui.navigation.NavigationActions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,7 +71,8 @@ internal class FakePlatform(
 
 /**
  * The user's comics and the containers they're in, in memory, behaving as the synced ones do: a comic is in one
- * container at most, and a container counts what's in it. It's held to [ContainerRepositoryContract], as the real one is.
+ * container at most, and a container counts what's in it. It's held to [ContainerRepositoryContract] and
+ * [ComicBookCollectionRepositoryContract], as the real ones are.
  * Set [failure] to have every change refused with it.
  */
 internal class FakeLibrary(
@@ -157,8 +152,8 @@ internal class FakeLibrary(
             ownedCoverName = null,
             addedAtEpochMillis = 0,
         )
-        comics.update { it + entry }
-        targetContainerId?.let { file(entry.id, it) } ?: entry
+        comics.update { it.withScan(entry, barcode) }
+        if (targetContainerId != null && comics.value.any { it.id == entry.id }) file(entry.id, targetContainerId) else entry
     }
 
     override suspend fun <T, R> runEach(
@@ -450,80 +445,4 @@ internal class FakeCatalogSearch(private val arcs: List<StoryArcRef> = emptyList
     ): Result<List<ComicBook>> = found(emptyList())
 
     override suspend fun searchIssuesByBarcode(barcode: String): Result<List<ComicBook>> = found(emptyList())
-}
-
-/** The user's list of arcs, and which copies each is on. */
-internal class FakeArcs(arcs: List<UserStoryArc> = emptyList()) : UserStoryArcRepository {
-    val arcs = MutableStateFlow(arcs)
-    val attached = MutableStateFlow(emptyMap<UserStoryArcId, Set<ComicBookCollectionEntryId>>())
-    private val sort = MutableStateFlow(UserStoryArcSort.DEFAULT)
-    var failure: ApplicationError? = null
-
-    private fun <T> unlessFailing(change: () -> T): Result<T> = failure?.let { Result.Failure(it) } ?: Result.Success(change())
-
-    private fun UserStoryArcDraft.saved(id: UserStoryArcId) = UserStoryArc(id, name, description, imageUrl, color, catalogId, alias)
-
-    override fun observeArcs(): Flow<List<UserStoryArc>> = arcs
-
-    override suspend fun refreshArcs(): Result<Unit> = Result.Success(Unit)
-
-    override suspend fun createArc(draft: UserStoryArcDraft): Result<UserStoryArc> = unlessFailing {
-        draft.saved(UserStoryArcId("arc-${arcs.value.size}")).also { made -> arcs.update { it + made } }
-    }
-
-    override suspend fun updateArc(
-        id: UserStoryArcId,
-        draft: UserStoryArcDraft,
-    ): Result<UserStoryArc> = unlessFailing {
-        draft.saved(id).also { saved -> arcs.update { all -> all.map { if (it.id == id) saved else it } } }
-    }
-
-    override suspend fun deleteArc(id: UserStoryArcId): Result<Unit> = unlessFailing { arcs.update { all -> all.filterNot { it.id == id } } }
-
-    override suspend fun attachArc(
-        id: UserStoryArcId,
-        entryIds: List<ComicBookCollectionEntryId>,
-    ): Result<Unit> = unlessFailing { attached.update { it + (id to it[id].orEmpty() + entryIds) } }
-
-    override suspend fun detachArc(
-        id: UserStoryArcId,
-        entryId: ComicBookCollectionEntryId,
-    ): Result<Unit> = unlessFailing { attached.update { it + (id to it[id].orEmpty() - entryId) } }
-
-    override fun observeSort(): Flow<UserStoryArcSort> = sort
-
-    override suspend fun saveSort(sort: UserStoryArcSort): Result<Unit> = unlessFailing { this.sort.value = sort }
-}
-
-/** The user's pull list in memory, with what they've picked up or skipped this week. */
-internal class FakePullList(entries: List<PullListEntry> = emptyList()) : PullListRepository {
-    val entries = MutableStateFlow(entries)
-    val pickedUp = MutableStateFlow(emptySet<ComicBookId>())
-    val skipped = MutableStateFlow(emptySet<ComicBookId>())
-
-    private fun MutableStateFlow<Set<ComicBookId>>.toggle(id: ComicBookId) = update { if (id in it) it - id else it + id }
-
-    override fun observePullList(): Flow<List<PullListEntry>> = entries
-
-    override suspend fun addToPullList(entry: PullListEntry) = entries.update { it + entry }
-
-    override suspend fun removeFromPullList(entry: PullListEntry) = entries.update { it - entry }
-
-    override suspend fun refreshPullList(): Result<Unit> = Result.Success(Unit)
-
-    override suspend fun isComicBookOnPullList(comicBook: ComicBook): Boolean = entries.value.any { it.matches(comicBook) }
-
-    override fun observeThisWeekPickUps(weekStart: CalendarDate): Flow<Set<ComicBookId>> = pickedUp
-
-    override suspend fun togglePickedUp(
-        weekStart: CalendarDate,
-        comicBookId: ComicBookId,
-    ) = pickedUp.toggle(comicBookId)
-
-    override fun observeThisWeekSkips(weekStart: CalendarDate): Flow<Set<ComicBookId>> = skipped
-
-    override suspend fun toggleSkipped(
-        weekStart: CalendarDate,
-        comicBookId: ComicBookId,
-    ) = skipped.toggle(comicBookId)
 }

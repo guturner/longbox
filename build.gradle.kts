@@ -1,3 +1,6 @@
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.jvm) apply false
@@ -75,6 +78,38 @@ val coverageExcludedClasses = listOf(
     "com.guturner.longbox.server.FakeEbay*",
     "com.guturner.longbox.server.TestDatabase*",
 )
+
+/** Which Postgres the tests would run on: one named by LONGBOX_TEST_DATABASE_URL, one in Docker, or none. */
+abstract class TestDatabaseSource : ValueSource<String, ValueSourceParameters.None> {
+    @get:Inject
+    abstract val execOperations: ExecOperations
+
+    override fun obtain(): String {
+        if (System.getenv("LONGBOX_TEST_DATABASE_URL") != null) return "external"
+        val hasDocker = runCatching {
+            execOperations.exec {
+                commandLine("docker", "version", "--format", "{{.Server.Version}}")
+                standardOutput = java.io.ByteArrayOutputStream()
+                errorOutput = java.io.ByteArrayOutputStream()
+                isIgnoreExitValue = true
+            }.exitValue == 0
+        }.getOrDefault(false)
+        return if (hasDocker) "docker" else "none"
+    }
+}
+
+// Without a database, the tests that need one are skipped. Gradle has to know, or it would go on calling that run up to
+// date once there is one, and never run them.
+val testDatabase = providers.of(TestDatabaseSource::class) {}
+val requiresTestDatabase = providers.environmentVariable("LONGBOX_REQUIRE_TEST_DATABASE").orElse("false")
+listOf(":server", ":e2e").forEach { path ->
+    project(path) {
+        tasks.withType<Test>().configureEach {
+            inputs.property("testDatabase", testDatabase)
+            inputs.property("requiresTestDatabase", requiresTestDatabase)
+        }
+    }
+}
 
 /** Line coverage Longbox, and each of its modules, must keep. */
 val minimumLineCoverage = 95

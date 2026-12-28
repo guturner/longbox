@@ -42,7 +42,7 @@ class RoamingTest {
     fun testComicsScannedInAShopAreAddedOnceHomeAgain() = Longbox.run {
         // Given: in a shop, away from home
         val phone = roamingDevice()
-        phone.network.isHome = false
+        phone.leaveHome()
 
         // When: two copies of a comic are scanned
         phone.app.scanAbsoluteBatman()
@@ -70,7 +70,7 @@ class RoamingTest {
         phone.app.syncedLibrary()
 
         // When: another copy is scanned away from home
-        phone.network.isHome = false
+        phone.leaveHome()
         phone.app.scanAbsoluteBatman()
 
         // Then: one entry, with one more copy, until it's home
@@ -88,7 +88,7 @@ class RoamingTest {
         phone.app.syncedLibrary()
 
         // When: another copy is scanned into the box away from home
-        phone.network.isHome = false
+        phone.leaveHome()
         phone.app.scanAbsoluteBatman(targetBox = box)
 
         // Then
@@ -99,7 +99,7 @@ class RoamingTest {
     fun testAScanTakenBackBeforeItWasSentIsNeverSent() = Longbox.run {
         // Given: a scan waiting on the phone
         val phone = roamingDevice()
-        phone.network.isHome = false
+        phone.leaveHome()
         val queued = phone.app.scanAbsoluteBatman()
 
         // When: it's removed before the phone gets home
@@ -120,7 +120,7 @@ class RoamingTest {
         val entry = phone.app.syncedLibrary().single()
 
         // When: it's removed while away
-        phone.network.isHome = false
+        phone.leaveHome()
         assertIs<Result.Success<Unit>>(phone.app.removeComicBookFromCollection(entry.id))
 
         // Then: gone on the phone straight away, and from the account once home
@@ -139,7 +139,7 @@ class RoamingTest {
         val entry = phone.app.syncedLibrary().single()
 
         // When: the phone removes it away from home, and the desktop removes it at home meanwhile
-        phone.network.isHome = false
+        phone.leaveHome()
         phone.app.removeComicBookFromCollection(entry.id)
         desktop.collectionRepository.refreshComicBookCollection()
         assertIs<Result.Success<Unit>>(desktop.removeComicBookFromCollection(entry.id))
@@ -156,7 +156,7 @@ class RoamingTest {
         val phone = roamingDevice()
         val desktop = device()
         val box = assertIs<Result.Success<Container>>(phone.app.containerRepository.createContainer("Long Box 1", ContainerKind.LONG_BOX)).value
-        phone.network.isHome = false
+        phone.leaveHome()
         phone.app.scanAbsoluteBatman(targetBox = box)
         desktop.containerRepository.refreshContainers()
         assertIs<Result.Success<Unit>>(desktop.containerRepository.deleteContainer(box.id))
@@ -179,7 +179,7 @@ class RoamingTest {
         assertIs<Result.Success<*>>(phone.app.lookupComicBookCreatorInCatalog(ComicBookCreatorId(FakeMetron.WRITER_ID)))
 
         // When: they're opened again in a shop
-        phone.network.isHome = false
+        phone.leaveHome()
         val comic = phone.app.lookupComicBookInCatalog(ComicBookId(ABSOLUTE_BATMAN_ID))
         val writer = phone.app.lookupComicBookCreatorInCatalog(ComicBookCreatorId(FakeMetron.WRITER_ID))
 
@@ -192,7 +192,7 @@ class RoamingTest {
     fun testAComicNeverOpenedCannotBeOpenedAwayFromHome() = Longbox.run {
         // Given
         val phone = roamingDevice()
-        phone.network.isHome = false
+        phone.leaveHome()
 
         // When
         val comic = phone.app.lookupComicBookInCatalog(ComicBookId(ABSOLUTE_BATMAN_ID))

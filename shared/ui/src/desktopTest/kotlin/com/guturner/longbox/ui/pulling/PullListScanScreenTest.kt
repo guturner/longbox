@@ -32,18 +32,15 @@ import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
+import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
-import com.guturner.longbox.domain.pulling.entities.matches
-import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
 import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
+import com.guturner.longbox.testing.FakePullListRepository
 import com.guturner.longbox.ui.ScannerContent
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -55,6 +52,7 @@ import kotlin.test.assertNull
 class PullListScanScreenTest {
 
     private val today = CalendarDate(2024, 10, 2)
+    private val week = ComicBookReleaseWeek.containing(today).start
 
     /** As Metron's weekly releases list it: no UPC. */
     private val batman = ComicBook(
@@ -134,8 +132,7 @@ class PullListScanScreenTest {
         onNodeWithText("Already scanned").assertIsDisplayed()
 
         // Then: checked off on the pull list once, not toggled back
-        assertEquals(setOf(batman.id), pullList.pickUps.value)
-        assertEquals(1, pullList.toggles)
+        assertEquals(setOf(batman.id), pullList.pickedUp(week))
 
         // When: Done, then the camera's own close
         onNodeWithText("Done").performClick()
@@ -148,7 +145,7 @@ class PullListScanScreenTest {
 
         // Then: the session ends and the check-off stays
         assertNull(viewModel.scanState.value)
-        assertEquals(setOf(batman.id), pullList.pickUps.value)
+        assertEquals(setOf(batman.id), pullList.pickedUp(week))
     }
 
     @Test
@@ -173,7 +170,7 @@ class PullListScanScreenTest {
         // Then: checked off without scanning again
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithTextExists("1 of 1 scanned") }
         onNodeWithText("Checked off Batman (2016) #150!").assertIsDisplayed()
-        assertEquals(setOf(batman.id), pullList.pickUps.value)
+        assertEquals(setOf(batman.id), pullList.pickedUp(week))
     }
 
     @Test
@@ -220,32 +217,6 @@ class PullListScanScreenTest {
     }
 
     private fun ComposeUiTest.onAllNodesWithTextExists(text: String): Boolean = onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
-
-    private class FakePullListRepository(entries: List<PullListEntry>) : PullListRepository {
-        private val entries = MutableStateFlow(entries)
-        val pickUps = MutableStateFlow(emptySet<ComicBookId>())
-        private val skips = MutableStateFlow(emptySet<ComicBookId>())
-        var toggles = 0
-
-        override fun observePullList(): Flow<List<PullListEntry>> = entries
-        override suspend fun addToPullList(entry: PullListEntry) = entries.update { it + entry }
-        override suspend fun removeFromPullList(entry: PullListEntry) = entries.update { it - entry }
-        override suspend fun refreshPullList(): Result<Unit> = Result.Success(Unit)
-        override suspend fun isComicBookOnPullList(comicBook: ComicBook): Boolean = entries.value.any { it.matches(comicBook) }
-        override fun observeThisWeekPickUps(weekStart: CalendarDate): Flow<Set<ComicBookId>> = pickUps
-        override suspend fun togglePickedUp(
-            weekStart: CalendarDate,
-            comicBookId: ComicBookId,
-        ) {
-            toggles++
-            pickUps.update { if (comicBookId in it) it - comicBookId else it + comicBookId }
-        }
-        override fun observeThisWeekSkips(weekStart: CalendarDate): Flow<Set<ComicBookId>> = skips
-        override suspend fun toggleSkipped(
-            weekStart: CalendarDate,
-            comicBookId: ComicBookId,
-        ) = skips.update { if (comicBookId in it) it - comicBookId else it + comicBookId }
-    }
 
     private class FakeCatalog(
         private val releases: List<ComicBook>,

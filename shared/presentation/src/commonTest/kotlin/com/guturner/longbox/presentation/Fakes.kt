@@ -19,18 +19,13 @@ import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
 import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
-import com.guturner.longbox.domain.pulling.entities.PullListEntry
-import com.guturner.longbox.domain.pulling.entities.matches
-import com.guturner.longbox.domain.pulling.repositories.PullListRepository
 import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.session.repositories.SessionRepository
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
 import com.guturner.longbox.domain.tasking.repositories.AsyncTaskRunnerRepository
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 
 /*
  * Shared fakes for the presentation layer: repositories that work, in memory. Assert on what a ViewModel shows, or on
@@ -221,46 +216,6 @@ class FakeSessionRepository : SessionRepository {
     override suspend fun signOut() {
         signedInWith = null
         isSignedIn.value = false
-    }
-}
-
-/**
- * In-memory pull list that behaves like the local key-value store: entries, pick-ups and skips
- * are observable, and pick-ups and skips are kept per week.
- */
-class FakePullListRepository : PullListRepository {
-    val entries = MutableStateFlow(emptyList<PullListEntry>())
-    var refreshes = 0
-    private val pickUpsByWeekStart = mutableMapOf<CalendarDate, MutableStateFlow<Set<ComicBookId>>>()
-    private val skipsByWeekStart = mutableMapOf<CalendarDate, MutableStateFlow<Set<ComicBookId>>>()
-
-    /** The comics picked up in the week starting [weekStart]. */
-    fun pickedUp(weekStart: CalendarDate): Set<ComicBookId> = pickUps(weekStart).value
-
-    private fun pickUps(weekStart: CalendarDate) = pickUpsByWeekStart.getOrPut(weekStart) { MutableStateFlow(emptySet()) }
-    private fun skips(weekStart: CalendarDate) = skipsByWeekStart.getOrPut(weekStart) { MutableStateFlow(emptySet()) }
-
-    override fun observePullList(): Flow<List<PullListEntry>> = entries
-    override suspend fun addToPullList(entry: PullListEntry) = entries.update { if (entry in it) it else it + entry }
-    override suspend fun removeFromPullList(entry: PullListEntry) = entries.update { it - entry }
-    override suspend fun refreshPullList(): Result<Unit> {
-        refreshes++
-        return Result.Success(Unit)
-    }
-    override suspend fun isComicBookOnPullList(comicBook: ComicBook): Boolean = entries.value.any { it.matches(comicBook) }
-    override fun observeThisWeekPickUps(weekStart: CalendarDate): Flow<Set<ComicBookId>> = pickUps(weekStart)
-    override suspend fun togglePickedUp(
-        weekStart: CalendarDate,
-        comicBookId: ComicBookId,
-    ) {
-        pickUps(weekStart).update { if (comicBookId in it) it - comicBookId else it + comicBookId }
-    }
-    override fun observeThisWeekSkips(weekStart: CalendarDate): Flow<Set<ComicBookId>> = skips(weekStart)
-    override suspend fun toggleSkipped(
-        weekStart: CalendarDate,
-        comicBookId: ComicBookId,
-    ) {
-        skips(weekStart).update { if (comicBookId in it) it - comicBookId else it + comicBookId }
     }
 }
 

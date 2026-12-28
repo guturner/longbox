@@ -1,7 +1,11 @@
 package com.guturner.longbox.e2e.journeys
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.performTouchInput
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.e2e.Longbox
@@ -49,6 +53,9 @@ class FiltersAndSettingsJourneyTest {
         }
     }
 
+    /** Whether the radio button beside [label] is the one filled in. */
+    private fun ComposeUiTest.isChosen(label: String) = onAllNodes(isSelected() and hasParent(hasText(label))).fetchSemanticsNodes().isNotEmpty()
+
     @Test
     fun testTheThemeAndCoverSizeAreChosenInSettings() = Longbox.serve {
         seed()
@@ -61,13 +68,17 @@ class FiltersAndSettingsJourneyTest {
             // When: the theme is set to dark, then the covers made large
             click("Theme")
             click("Dark")
-            click("Light")
             click("Cover Size")
             click("Large")
             click("Close")
-
-            // Then
             waitForNoText("Cover Size")
+
+            // Then: they're what's chosen when Settings is opened again
+            clickDescribed("Settings")
+            click("Theme")
+            waitUntil(timeoutMillis = 30_000) { isChosen("Dark") && !isChosen("System") }
+            click("Cover Size")
+            waitUntil(timeoutMillis = 30_000) { isChosen("Large") && !isChosen("Medium") }
         }
     }
 

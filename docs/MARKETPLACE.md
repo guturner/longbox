@@ -90,3 +90,19 @@ Repeating requests with bad credentials can get the server's IP blocked (it happ
 - Browse API: 5,000 calls a day by default. The server stops at `EBAY_REQUESTS_PER_DAY` (4,500).
 - A price check costs one call, or two when a condition is chosen (one to learn which Grade values sellers used,
   one narrowed to the grade's band). A repeat of the same check within an hour costs nothing.
+
+## Checking for drift
+
+Longbox's tests run on `FakeEbay`, so they'd go on passing if eBay changed. `server/src/test/resources/ebay-shapes.json`
+lists every field Longbox reads from eBay and its type. The tests hold the DTOs and `FakeEbay` to that file, and this
+script holds eBay to it, with your own keys:
+
+```bash
+EBAY_CLIENT_ID=... EBAY_CLIENT_SECRET=... python3 scripts/ebay-drift.py                       # searches for "batman"
+EBAY_CLIENT_ID=... EBAY_CLIENT_SECRET=... python3 scripts/ebay-drift.py --search "spawn 300"  # or what you like
+```
+
+It makes five read-only requests, three of them searches, and stops at the first refusal of your keys. It also checks
+that the grade and seller filters still filter. eBay leaves out what a listing hasn't got, so a field counts as gone
+only when none of the listings found has it. **CHANGED** means Longbox or `FakeEbay` needs updating; **not seen** means
+there was nothing to check it with. It keeps none of what eBay sends, and prints only field names and types.

@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -229,6 +231,25 @@ class ComicBookCollectionScreenTest {
 
         // Then
         assertEquals(listOf(batman.comicBook!!.id), opened)
+    }
+
+    @Test
+    fun testInsideABoxALongPressPicksTheComicAndATapPutsItBack() = runComposeUiTest {
+        // Given: the box's first comic showing
+        val plain = box.copy(dividers = emptyList())
+        library.containers.value = listOf(plain)
+        showLibrary(inside = plain)
+        awaitText("1 of 2")
+
+        // When / Then
+        onRoot().performTouchInput { longClick(center) }
+        awaitText("1 selected")
+        assertEquals(listOf(batman.id), viewModel.state.value.selectedEntries)
+
+        // When / Then
+        onRoot().performTouchInput { click(center) }
+        await { !viewModel.state.value.isInSelectionMode }
+        assertEquals(emptyList(), opened)
     }
 
     @Test

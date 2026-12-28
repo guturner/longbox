@@ -20,7 +20,7 @@ import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
 import com.guturner.longbox.presentation.tagging.views.StoryArcBuilderViewModel
-import com.guturner.longbox.ui.FakeArcs
+import com.guturner.longbox.testing.FakeUserStoryArcRepository
 import com.guturner.longbox.ui.FakeCatalog
 import com.guturner.longbox.ui.FakeCatalogSearch
 import com.guturner.longbox.ui.FakeLibrary
@@ -38,7 +38,7 @@ class StoryArcBuilderDialogTest {
     private val cityOfOwls = StoryArcRef(StoryArcId(2), "City of Owls")
     private val catalog = FakeCatalog(arcs = listOf(StoryArc(owls.id, owls.name, "Gotham's oldest secret.", null)))
     private val search = FakeCatalogSearch(listOf(owls, cityOfOwls))
-    private val arcs = FakeArcs(listOf(UserStoryArc(UserStoryArcId("have"), cityOfOwls.name, catalogId = cityOfOwls.id)))
+    private val arcs = FakeUserStoryArcRepository(initial = listOf(UserStoryArc(UserStoryArcId("have"), cityOfOwls.name, catalogId = cityOfOwls.id)))
     private val viewModel by lazy {
         StoryArcBuilderViewModel(search, LookupStoryArcInCatalogUseCase(catalog), SaveUserStoryArcUseCase(arcs), arcs, FakeLibrary(), searchDebounceMillis = 0)
     }
@@ -129,7 +129,7 @@ class StoryArcBuilderDialogTest {
 
         // When: put right, but the server can't be reached
         viewModel.updateImageUrl("")
-        arcs.failure = ApplicationError.Offline
+        arcs.error = ApplicationError.Offline
         click("Add")
 
         // Then: still open with everything typed
