@@ -14,6 +14,7 @@ import com.guturner.longbox.domain.monitoring.entities.ApiLimit
 import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.AuthConfig
 import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.common.GoogleClientConfig
 import com.guturner.longbox.server.common.IntegrationsConfig
 import com.guturner.longbox.server.common.MetronConfig
 import com.guturner.longbox.server.common.ProviderSettings
@@ -130,6 +131,7 @@ class StandIns {
     val metron = FakeMetron()
     val comicVine = FakeComicVine()
     val ebay = FakeEbay()
+    val googleSignIn = FakeGoogleSignIn()
     val covers = FakeCoverHost()
 
     /** Knows the server's owner, a second allowed account, and one that's genuine but not on the server's allow-list. */
@@ -148,6 +150,7 @@ class StandIns {
 
     internal fun asOutsideServices() = OutsideServices(
         googleIdentity = { google },
+        googleHttp = googleSignIn::httpClient,
         metronHttp = metron::httpClient,
         comicVineHttp = comicVine::httpClient,
         ebayHttp = ebay::httpClient,
@@ -203,7 +206,11 @@ fun longboxServer(
             ebay = null,
             comicVine = null,
             integrations = IntegrationsConfig(UNHURRIED),
-            auth = AuthConfig(googleClientIds = listOf("android-client"), allowedEmails = listOf(StandIns.OWNER_EMAIL, StandIns.FRIEND_EMAIL)),
+            auth = AuthConfig(
+                googleClientIds = listOf("android-client"),
+                allowedEmails = listOf(StandIns.OWNER_EMAIL, StandIns.FRIEND_EMAIL),
+                googleClient = GoogleClientConfig("web-client", "web-secret"),
+            ),
             allowedWebOrigins = emptyList(),
             behindProxy = true,
         ),

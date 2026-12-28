@@ -83,7 +83,7 @@ class PullListEditingJourneyTest {
     @Test
     fun testOnAPhoneTheListIsOneColumnUnderATwoLineTitleAndLeadsToScanning() = Longbox.serve {
         seedPullingDc()
-        app(TestPlatform(googleToken(Longbox.OWNER), scanner = FakeCamera(), isCompactLayout = true)) {
+        app(platformOf(Longbox.OWNER, scanner = FakeCamera(), isCompactLayout = true)) {
             // Given
             signIn()
             clickDescribed("Menu")

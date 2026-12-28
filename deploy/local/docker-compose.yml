@@ -30,10 +30,11 @@ services:
       DATABASE_USER: longbox
       DATABASE_PASSWORD_FILE: /run/secrets/db_password
       METRON_PASSWORD_FILE: /run/secrets/metron_password
+      GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google_client_secret # signing in (docs/SIGN-IN.md); GOOGLE_CLIENT_ID is in .env
       EBAY_CLIENT_SECRET_FILE: /run/secrets/ebay_client_secret   # Price Check (FEAT-42); EBAY_CLIENT_ID is in .env
       COMICVINE_API_KEY_FILE: /run/secrets/comicvine_api_key      # summaries and story arcs (FEAT-45)
       INTEGRATIONS_FILE: /app/integrations.yml                    # which integration does each job (FEAT-45)
-    secrets: [db_password, metron_password, ebay_client_secret, comicvine_api_key]
+    secrets: [db_password, metron_password, google_client_secret, ebay_client_secret, comicvine_api_key]
     volumes:
       - ./integrations.yml:/app/integrations.yml:ro
     ports:
@@ -72,6 +73,8 @@ secrets:
     file: ./secrets/db_password
   metron_password:
     file: ./secrets/metron_password
+  google_client_secret:
+    file: ./secrets/google_client_secret
   ebay_client_secret:
     file: ./secrets/ebay_client_secret
   comicvine_api_key:

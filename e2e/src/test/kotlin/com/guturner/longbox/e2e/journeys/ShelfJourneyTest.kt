@@ -66,7 +66,7 @@ class ShelfJourneyTest {
     @Test
     fun testABoxIsLabelledWithALogoAndText() = Longbox.serve {
         val account = seed(scans = emptyMap(), boxed = emptyMap())
-        val platform = TestPlatform(googleToken(Longbox.OWNER))
+        val platform = platformOf(Longbox.OWNER)
         app(platform) {
             // Given
             signIn()
@@ -123,7 +123,7 @@ class ShelfJourneyTest {
     @Test
     fun testTheMenuLeadsEverywhere() = Longbox.serve {
         seed(scans = emptyMap(), boxes = emptyMap(), boxed = emptyMap())
-        val platform = TestPlatform(googleToken(Longbox.OWNER))
+        val platform = platformOf(Longbox.OWNER)
         app(platform) {
             signIn()
             for ((item, arrivesAt) in listOf(

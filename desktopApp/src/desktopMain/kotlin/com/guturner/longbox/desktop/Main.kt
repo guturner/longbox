@@ -7,8 +7,6 @@ import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,16 +19,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.domain.collecting.entities.Clock
 import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.debugging.entities.ClientEnvironment
 import com.guturner.longbox.ui.AppGraph
 import com.guturner.longbox.ui.FileSaver
-import com.guturner.longbox.ui.LongboxApp
+import com.guturner.longbox.ui.LongboxDeviceApp
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.QrLabelOutput
 import com.guturner.longbox.ui.ScannerContent
@@ -39,7 +33,6 @@ import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import java.awt.Desktop
 import java.net.URI
 import java.time.LocalDate
@@ -50,20 +43,21 @@ fun main() {
     // %APPDATA%\Longbox — roaming AppData, never touched by jpackage's per-user MSI uninstall.
     // (jpackage installs to %LOCALAPPDATA%\Longbox and wipes it; %APPDATA% is safe.)
     val appDir = appDataDir()
-    val initialConfig = DesktopConfig.load(appDir)
+    val device = AppGraph.OnDevice(
+        engine = OkHttp.create(),
+        tokens = WindowsCredentialTokenStore(),
+        localStore = FileKeyValueStore(appDir),
+        appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        clock = Clock { LocalDate.now().let { CalendarDate(it.year, it.monthValue, it.dayOfMonth) } },
+        nowMillis = System::currentTimeMillis,
+        presetServer = { serverFromProperties(appDir) },
+    )
+    val signIn = LoopbackSignIn()
 
     application {
-        // serverUrl drives AppGraph creation; changing it reconnects immediately.
-        var serverUrl by remember { mutableStateOf(initialConfig.serverUrl) }
-        // Auto-open settings on first run (URL is still the default placeholder).
-        var showSettings by remember { mutableStateOf(initialConfig.serverUrl == DEFAULT_SERVER_URL) }
-
         val platform = remember {
             object : PlatformServices {
-                override suspend fun requestGoogleIdToken(): String? {
-                    val cfg = DesktopConfig.load(appDir)
-                    return GoogleLoopbackSignIn(cfg.googleClientId, cfg.googleClientSecret).requestIdToken()
-                }
+                override suspend fun openSignIn(pageFor: suspend (returnTo: String) -> String?): String? = signIn.open(pageFor)
                 override val scanner: ScannerContent? = null
                 override val supportsQrCode: Boolean = true
                 override fun generateQrCode(
@@ -80,26 +74,7 @@ fun main() {
                     appVersion = APP_VERSION,
                     system = "${System.getProperty("os.name")} ${System.getProperty("os.version")}, Java ${System.getProperty("java.version")}",
                 )
-                override val onOpenSettings: () -> Unit = { showSettings = true }
             }
-        }
-
-        // Cancel the previous AppGraph's scope when the URL changes so its background
-        // coroutines don't outlive the graph instance.
-        val prevScope = remember { arrayOf<CoroutineScope?>(null) }
-        val graph = remember(serverUrl) {
-            prevScope[0]?.cancel()
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-            prevScope[0] = scope
-            AppGraph(
-                engine = OkHttp.create(),
-                baseUrl = serverUrl,
-                transport = SessionTransport.Bearer(WindowsCredentialTokenStore()),
-                localStore = FileKeyValueStore(appDir),
-                appScope = scope,
-                clock = Clock { LocalDate.now().let { CalendarDate(it.year, it.monthValue, it.dayOfMonth) } },
-                nowMillis = System::currentTimeMillis,
-            )
         }
 
         val windowState = rememberWindowState(width = 1280.dp, height = 860.dp)
@@ -124,17 +99,7 @@ fun main() {
                 }
             }
             Box(Modifier.fillMaxSize()) {
-                // Provide a fresh ViewModelStore each time graph changes (e.g. after URL save),
-                // so all viewModel { } calls in LongboxApp are recreated with the new graph.
-                val vmStore = remember(graph) { ViewModelStore() }
-                DisposableEffect(vmStore) { onDispose { vmStore.clear() } }
-                CompositionLocalProvider(
-                    LocalViewModelStoreOwner provides object : ViewModelStoreOwner {
-                        override val viewModelStore get() = vmStore
-                    },
-                ) {
-                    LongboxApp(graph, windowPlatform)
-                }
+                LongboxDeviceApp(device, windowPlatform)
 
                 var updateRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
                 LaunchedEffect(Unit) {
@@ -153,19 +118,6 @@ fun main() {
                             }) { Text("Download") }
                         },
                         dismissButton = { TextButton(onClick = { updateRelease = null }) { Text("Later") } },
-                    )
-                }
-
-                if (showSettings) {
-                    SettingsDialog(
-                        current = DesktopConfig.load(appDir),
-                        onSave = { updated ->
-                            updated.save(appDir)
-                            serverUrl = updated.serverUrl
-                            showSettings = false
-                        },
-                        // Don't allow dismissing on first run until a real URL is configured.
-                        onDismiss = { if (serverUrl != DEFAULT_SERVER_URL) showSettings = false },
                     )
                 }
             }

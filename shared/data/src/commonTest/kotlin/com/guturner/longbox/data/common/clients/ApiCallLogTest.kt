@@ -3,7 +3,7 @@ package com.guturner.longbox.data.common.clients
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.common.REQUEST_ID_HEADER
-import com.guturner.longbox.contract.session.dtos.GoogleSignInRequest
+import com.guturner.longbox.contract.session.dtos.SignInCodeRequest
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.entities.StoredTokens
 import com.guturner.longbox.data.common.stores.TokenStore
@@ -177,7 +177,7 @@ class ApiCallLogTest {
         // Given: a sign-in, an expired token refreshed on the way, and an answer about the account
         server = { request ->
             when {
-                request.url.encodedPath.endsWith("/auth/refresh") || request.url.encodedPath.endsWith("/auth/google") ->
+                request.url.encodedPath.endsWith("/auth/refresh") || request.url.encodedPath.endsWith("/auth/sign-in") ->
                     respond("""{"accessToken":"new-s3cret","accessTokenExpiresInSeconds":900,"refreshToken":"newer-s3cret"}""", HttpStatusCode.OK, json)
 
                 request.headers[HttpHeaders.Authorization] == "Bearer new-s3cret" ->
@@ -189,7 +189,7 @@ class ApiCallLogTest {
 
         // When
         val entries = logged {
-            client.signIn(GoogleSignInRequest("google-s3cret", "native"))
+            client.signIn(SignInCodeRequest("code-s3cret", "verifier-s3cret", "native"))
             assertIs<Result.Success<*>>(client.send { url.takeFrom("$API_V1/collection?token=s3cret") })
         }
 

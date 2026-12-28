@@ -20,6 +20,8 @@ data class AppConfig(
     val allowedWebOrigins: List<String>,
     /** Behind Cloud Run / Fly.io TLS terminates at the proxy; trust X-Forwarded-* only then. */
     val behindProxy: Boolean,
+    /** The server's address, for signing in. Null takes it from each request, which works unless a proxy changes the Host header. */
+    val publicUrl: String? = null,
 ) {
     companion object {
         fun fromEnvironment(env: Map<String, String> = System.getenv()): AppConfig {
@@ -30,6 +32,10 @@ data class AppConfig(
                 ?: error("Missing required environment variable $name (or ${name}_FILE)")
 
             fun list(name: String) = env[name].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+            val googleClient = secretOrEnv("GOOGLE_CLIENT_ID")?.takeIf { it.isNotBlank() }?.let { id ->
+                secretOrEnv("GOOGLE_CLIENT_SECRET")?.takeIf { it.isNotBlank() }?.let { secret -> GoogleClientConfig(id, secret) }
+            }
 
             return AppConfig(
                 port = env["PORT"]?.toIntOrNull() ?: 8080,
@@ -67,12 +73,15 @@ data class AppConfig(
                 },
                 integrations = IntegrationsConfig.fromEnvironment(env),
                 auth = AuthConfig(
-                    googleClientIds = list("GOOGLE_CLIENT_IDS").ifEmpty { error("GOOGLE_CLIENT_IDS is empty") },
+                    googleClientIds = (listOfNotNull(googleClient?.clientId) + list("GOOGLE_CLIENT_IDS")).distinct()
+                        .ifEmpty { error("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET aren't both set, so nobody could sign in") },
                     allowedEmails = list("ALLOWED_GOOGLE_EMAILS").map { it.lowercase() }
                         .ifEmpty { error("ALLOWED_GOOGLE_EMAILS is empty; refusing to start an open server") },
+                    googleClient = googleClient,
                 ),
                 allowedWebOrigins = list("WEB_ORIGINS"),
                 behindProxy = env["BEHIND_PROXY"]?.toBooleanStrictOrNull() ?: true,
+                publicUrl = env["PUBLIC_URL"]?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() },
             )
         }
     }
@@ -129,8 +138,16 @@ data class ComicVineConfig(
 /** Who Longbox says it is to outside APIs, which ask clients to identify themselves. */
 const val DEFAULT_USER_AGENT = "Longbox/0.1 (github.com/guturner)"
 
+/** The server's own OAuth client, of type "Web application", from its owner's Google Cloud project (FIX-103). */
+data class GoogleClientConfig(
+    val clientId: String,
+    val clientSecret: String,
+) {
+    override fun toString() = "GoogleClientConfig(clientId=$clientId, clientSecret=***)"
+}
+
 data class AuthConfig(
-    /** Every OAuth client id (Android, desktop, web) whose ID tokens we accept as `aud`. */
+    /** Every OAuth client id whose ID tokens we accept as `aud`: the server's own, and those of apps from before FIX-103. */
     val googleClientIds: List<String>,
     /** Single-user deployment: only these verified Google accounts may sign in. */
     val allowedEmails: List<String>,
@@ -142,4 +159,6 @@ data class AuthConfig(
      * little room.
      */
     val refreshReuseGraceSeconds: Long = 30,
+    /** Null until GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set: nobody new can sign in, but those who are stay so. */
+    val googleClient: GoogleClientConfig? = null,
 )

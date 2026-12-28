@@ -55,22 +55,17 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | `server` | Ktor server, Postgres, and the Metron, ComicVine and eBay clients |
 | `architecture` · `e2e` | Tests only: the Clean Architecture rules, and the apps against the whole server |
 | `deploy/local` · `deploy/synology` | Docker Compose files and `integrations.yml` |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) · [Signing](docs/SIGNING.md) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Signing in](docs/SIGN-IN.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) · [Signing](docs/SIGNING.md) |
 | `scripts/` | Release, deploy and dev helpers (see [Scripts](#scripts)) |
  
 ## 🧰 Prerequisites
  
 1. **Metron account**: free at [metron.cloud](https://metron.cloud). The server signs in with your username and password.
-2. **Google OAuth clients**: create three in [Google Cloud Console](https://console.cloud.google.com) (Android, Desktop, Web). All three ids go in `GOOGLE_CLIENT_IDS`, and your email goes in `ALLOWED_GOOGLE_EMAILS`.
+2. **A Google OAuth client**: create one of type *Web application* in [Google Cloud Console](https://console.cloud.google.com). It covers every app. [docs/SIGN-IN.md](docs/SIGN-IN.md) has the steps. Your email goes in `ALLOWED_GOOGLE_EMAILS`.
 3. **eBay developer account** (optional, for Price Check and Find on eBay preferred sellers): sign up at [developer.ebay.com](https://developer.ebay.com).
    > ⏳ **Approval takes about 1 business day**, so sign up early. After that, create a production keyset and claim the account-deletion exemption. [docs/MARKETPLACE.md](docs/MARKETPLACE.md#getting-ebay-keys) has the steps.
 4. **ComicVine API key** (optional, for issue summaries and story arcs): free at [comicvine.gamespot.com/api](https://comicvine.gamespot.com/api/) for non-commercial use. The key shows as soon as you sign in. [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md#comicvine) explains its limits.
 5. **Android SDK**: Android Studio writes `sdk.dir=…` to `local.properties` for you. Command-line builds need it too.
-6. **Gradle properties** in `~/.gradle/gradle.properties`:
-   ```properties
-   longbox.serverUrl=http://10.0.2.2:8080          # your server; 10.0.2.2 is the emulator's name for your PC
-   longbox.googleWebClientId=<web-client-id>.apps.googleusercontent.com
-   ```
  
 ## 🚀 Running Longbox
  
@@ -81,6 +76,7 @@ Longbox is a **physical comic book** collection management suite. It is designed
 mkdir -p deploy/local/secrets && cd deploy/local/secrets
 printf '%s' 'any-db-password'   > db_password
 printf '%s' 'your-metron-pass'  > metron_password
+printf '%s' 'GOCSPX-…'          > google_client_secret
 printf '%s' 'your-ebay-cert-id' > ebay_client_secret   # leave it empty to turn Price Check off
 printf '%s' 'your-comicvine-key' > comicvine_api_key   # leave it empty to use Metron only
 cd -
@@ -99,9 +95,8 @@ The server is now at **http://localhost:8080**.
 | App | How |
 |---|---|
 | 🌐 Web | Open http://localhost:8080 |
-| 🖥️ Desktop | `./gradlew :desktopApp:run`, then set `serverUrl`, `googleDesktopClientId` and `googleDesktopClientSecret` with the ⚙️ settings |
-| 📱 Android emulator | Run from Android Studio with `longbox.serverUrl=http://10.0.2.2:8080` |
-| 📱 Android phone | Set `longbox.serverUrl=http://<your-PC-LAN-IP>:8080` and rebuild |
+| 🖥️ Desktop | `./gradlew :desktopApp:run`, then type `localhost:8080` as the server |
+| 📱 Android phone or emulator | Run a debug build, then `adb reverse tcp:8080 tcp:8080` and type `localhost:8080` as the server |
  
 > 💡 For faster server changes, run `./gradlew :server:run` (or from IntelliJ) against your own Postgres. It reads only environment variables (see [`server/.env.example`](server/.env.example)). To serve the web app from it too, build it with `./gradlew :webApp:wasmJsBrowserDistribution` and set `WEB_DIST_DIR` to the full path of `webApp/build/dist/wasmJs/productionExecutable`. Add `COMICVINE_API_KEY_FILE` and `INTEGRATIONS_FILE=deploy/local/integrations.yml` for ComicVine.
 >
@@ -115,6 +110,7 @@ docker-compose.yml          ← deploy/synology/docker-compose.yml
 .env                        ← deploy/synology/.env.example, filled in
 secrets/db_password         ← random, 32+ characters
 secrets/metron_password
+secrets/google_client_secret
 secrets/ebay_client_secret  ← may be empty
 secrets/comicvine_api_key   ← may be empty
 integrations.yml            ← deploy/synology/integrations.yml
@@ -127,7 +123,7 @@ Then run `chmod 600 secrets/*`.
  
 **3. Add HTTPS.** In **Control Panel → Login Portal → Advanced → Reverse Proxy**, forward `https://longbox.<your-domain>` to `http://localhost:8080`, and add a certificate for that hostname.
  
-**4. Point the apps at it.** Set `longbox.serverUrl=https://longbox.<your-domain>` and rebuild. For the web app, just open that URL.
+**4. Get the apps.** Download them from the [latest release](https://github.com/guturner/longbox/releases/latest), and type `longbox.<your-domain>` when they ask for your server. For the web app, just open that address.
  
 **5. Reach it from anywhere with [Tailscale](https://tailscale.com)** (optional, free for personal use). Tailscale puts your NAS and phone on a private WireGuard network, so Longbox syncs away from home without opening any router ports.
  
@@ -136,7 +132,7 @@ Then run `chmod 600 secrets/*`.
 3. Install the Tailscale app on your phone and laptop, and sign in with the same account.
 4. In the [admin console](https://login.tailscale.com/admin/dns), turn on **MagicDNS** and **HTTPS Certificates**. Your NAS is now reachable at `https://<nas-name>.<tailnet>.ts.net`.
 5. Add a second reverse-proxy rule for that `ts.net` hostname to `http://localhost:8080`, using a certificate from `tailscale cert` (see [docs/SYNOLOGY.md](docs/SYNOLOGY.md)).
-6. Point `longbox.serverUrl` at the `ts.net` address and rebuild.
+6. Add the `ts.net` address to your Google client's redirect URIs ([docs/SIGN-IN.md](docs/SIGN-IN.md)), and give it to the apps under ⚙️ → **Server** → **Change server**. Your library stays as it is.
  
 > 📘 Tailscale's [Synology guide](https://tailscale.com/kb/1131/synology) has screenshots and manual installs. Longbox only needs inbound connections to the NAS, so you can skip its "outbound connections" step. Away from Tailscale, the apps fall back to their offline cache and outbox.
  

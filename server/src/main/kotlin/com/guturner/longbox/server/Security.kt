@@ -8,6 +8,7 @@ import com.guturner.longbox.server.common.UserPrincipal
 import com.guturner.longbox.server.session.rest.ACCESS_COOKIE
 import com.guturner.longbox.server.session.rest.AUTH_RATE_LIMIT
 import com.guturner.longbox.server.session.rest.REFRESH_COOKIE
+import com.guturner.longbox.server.session.rest.SIGN_IN_RATE_LIMIT
 import com.guturner.longbox.server.session.services.TokenService
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -42,6 +43,10 @@ fun Application.configureSecurity(tokens: TokenService) {
     install(RateLimit) {
         register(AUTH_RATE_LIMIT) {
             rateLimiter(limit = 10, refillPeriod = 1.minutes)
+            requestKey { call -> call.request.origin.remoteAddress }
+        }
+        register(SIGN_IN_RATE_LIMIT) {
+            rateLimiter(limit = 40, refillPeriod = 1.minutes)
             requestKey { call -> call.request.origin.remoteAddress }
         }
         register(API_RATE_LIMIT) {
@@ -80,14 +85,13 @@ fun Application.configureSecurity(tokens: TokenService) {
 
 /**
  * For the Compose/Wasm web client served from this origin. 'wasm-unsafe-eval' is required to
- * instantiate WebAssembly; the accounts.google.com entries are what Google Identity Services needs.
+ * instantiate WebAssembly. Nothing here is Google's: signing in is a page of its own (FIX-103).
  */
 private val CONTENT_SECURITY_POLICY = listOf(
     "default-src 'self'",
-    "script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client",
-    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
-    "frame-src https://accounts.google.com/gsi/",
-    "connect-src 'self' https://accounts.google.com/gsi/",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "connect-src 'self'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "object-src 'none'",

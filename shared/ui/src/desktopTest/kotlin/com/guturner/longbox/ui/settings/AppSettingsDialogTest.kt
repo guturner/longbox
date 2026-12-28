@@ -39,6 +39,7 @@ import com.guturner.longbox.ui.await
 import com.guturner.longbox.ui.awaitText
 import com.guturner.longbox.ui.click
 import com.guturner.longbox.ui.components.CoverSize
+import com.guturner.longbox.ui.session.ServerChoice
 import com.guturner.longbox.ui.settings.AppSettingsDialog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
@@ -244,5 +245,39 @@ class AppSettingsDialogTest {
 
         // Then
         awaitText("Couldn't save the debug dump")
+    }
+
+    @Test
+    fun testTheServerSectionSaysWhichOneAndLeadsToChangingIt() = runComposeUiTest {
+        // Given
+        var changing = false
+        setContent {
+            AppSettingsDialog(
+                coverSize = CoverSize.MEDIUM,
+                themeMode = ThemeMode.SYSTEM,
+                onCoverSizeChange = {},
+                onThemeModeChange = {},
+                onDismiss = {},
+                server = ServerChoice("https://nas.example.ts.net") { changing = true },
+            )
+        }
+
+        // When
+        onNodeWithText("Server").performClick()
+        waitForIdle()
+
+        // Then
+        onNodeWithText("https://nas.example.ts.net").assertIsDisplayed()
+        onNodeWithText("Change server").performClick()
+        assertTrue(changing)
+    }
+
+    @Test
+    fun testTheWebAppHasNoServerToChange() = runComposeUiTest {
+        // When
+        setContent(dialog())
+
+        // Then
+        onNodeWithText("Server").assertDoesNotExist()
     }
 }

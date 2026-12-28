@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -109,26 +110,44 @@ class SessionViewModelTest {
         val vm = viewModel()
 
         // When
-        vm.onGoogleIdToken("google-id-token")
+        vm.onSignInReturned("longbox://signed-in?code=c")
 
         // Then
-        assertEquals("google-id-token", sessionRepository.signedInWith)
+        assertEquals("longbox://signed-in?code=c", sessionRepository.signedInWith)
         assertEquals(SessionPhase.SIGNED_IN, vm.phase.value)
         assertNull(vm.message.value)
     }
 
     @Test
-    fun testCancelledSignInShowsMessageWithoutCallingServer() {
+    fun testWithNoPageToSignInOnItSaysWhy() = runTest {
         // Given
+        sessionRepository.signInPageError = ApplicationError.InvalidInput("This server isn't set up.")
         val vm = viewModel()
 
-        // When: the user backed out of Google's account picker
-        vm.onGoogleIdToken(null)
+        // When / Then
+        assertNull(vm.signInPage("web"))
+        assertEquals(UiMessage("This server isn't set up."), vm.message.value)
+
+        // When / Then: once it is, the message goes
+        sessionRepository.signInPageError = null
+        assertEquals("https://longbox.test/sign-in?return_to=web", vm.signInPage("web"))
+        assertNull(vm.message.value)
+    }
+
+    @Test
+    fun testTheAnswerThatStartedTheAppWaitsForTheRestoreItWouldLoseTo() {
+        // Given: the web app, opened by the browser coming back, and still finding out it has no session
+        val gate = CompletableDeferred<Unit>()
+        sessionRepository.restoreGate = gate
+        val vm = viewModel()
+
+        // When
+        vm.onSignInReturned("?code=c&state=s")
+        gate.complete(Unit)
+        mainDispatcher.scheduler.runCurrent()
 
         // Then
-        assertEquals(UiMessage("Sign-in was cancelled."), vm.message.value)
-        assertNull(sessionRepository.signedInWith)
-        assertEquals(SessionPhase.SIGNED_OUT, vm.phase.value)
+        assertEquals(SessionPhase.SIGNED_IN, vm.phase.value)
     }
 
     @Test
@@ -138,7 +157,7 @@ class SessionViewModelTest {
         val vm = viewModel()
 
         // When
-        vm.onGoogleIdToken("google-id-token")
+        vm.onSignInReturned("longbox://signed-in?code=c")
 
         // Then: not the generic "session expired" text Unauthorized means elsewhere
         assertEquals(UiMessage("That Google account isn't allowed on this server."), vm.message.value)
@@ -152,7 +171,7 @@ class SessionViewModelTest {
         val vm = viewModel()
 
         // When
-        vm.onGoogleIdToken("google-id-token")
+        vm.onSignInReturned("longbox://signed-in?code=c")
 
         // Then
         assertEquals(ApplicationError.Offline.toUiMessage(), vm.message.value)
@@ -164,11 +183,11 @@ class SessionViewModelTest {
         // Given: the first attempt failed while offline
         sessionRepository.signInError = ApplicationError.Offline
         val vm = viewModel()
-        vm.onGoogleIdToken("google-id-token")
+        vm.onSignInReturned("longbox://signed-in?code=c")
 
         // When: back on the home network, try again
         sessionRepository.signInError = null
-        vm.onGoogleIdToken("google-id-token")
+        vm.onSignInReturned("longbox://signed-in?code=c")
 
         // Then
         assertNull(vm.message.value, "A stale error must not linger on the signed-in screen")

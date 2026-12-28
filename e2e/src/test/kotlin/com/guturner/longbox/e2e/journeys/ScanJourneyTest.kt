@@ -16,7 +16,7 @@ class ScanJourneyTest {
         phone.collectionRepository.observeComicBookCollectionEntries().first()
     }
 
-    private fun Longbox.phone(camera: FakeCamera) = TestPlatform(googleToken(Longbox.OWNER), scanner = camera, isCompactLayout = true)
+    private fun Longbox.phone(camera: FakeCamera) = platformOf(Longbox.OWNER, scanner = camera, isCompactLayout = true)
 
     @Test
     fun testComicsAreScannedIntoABoxAndASecondCopyIsAskedAbout() = Longbox.serve {

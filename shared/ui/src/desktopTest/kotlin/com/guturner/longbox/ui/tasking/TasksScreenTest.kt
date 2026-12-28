@@ -85,7 +85,7 @@ class TasksScreenTest {
     }
 
     private val platform = object : PlatformServices {
-        override suspend fun requestGoogleIdToken(): String? = null
+        override suspend fun openSignIn(pageFor: suspend (returnTo: String) -> String?): String? = null
 
         override val scanner: ScannerContent? = null
     }

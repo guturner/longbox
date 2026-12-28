@@ -77,6 +77,7 @@ import com.guturner.longbox.ui.pulling.ReleasesScreen
 import com.guturner.longbox.ui.scanning.BarcodeFormatPicker
 import com.guturner.longbox.ui.scanning.ManualEntryDialog
 import com.guturner.longbox.ui.scanning.ScanScreen
+import com.guturner.longbox.ui.session.ServerChoice
 import com.guturner.longbox.ui.session.SignInScreen
 import com.guturner.longbox.ui.settings.AppSettingsDialog
 import com.guturner.longbox.ui.settings.DebugTools
@@ -143,6 +144,13 @@ fun LongboxApp(
     platform: PlatformServices,
     pendingContainerId: String? = null,
     onContainerNavConsumed: () -> Unit = {},
+    /** Where the browser came back to after a sign-in, when that's what opened the app (FIX-103). */
+    signInReturnedTo: String? = null,
+    onSignInReturnConsumed: () -> Unit = {},
+    /** The server [graph] talks to, on devices that can change it. */
+    server: ServerChoice? = null,
+    /** Shown over whatever screen is open. */
+    dialog: @Composable () -> Unit = {},
 ) {
     val display: DisplaySettingsViewModel = viewModel { graph.newDisplaySettingsViewModel() }
     val displaySettings by display.state.collectAsStateWithLifecycle()
@@ -158,10 +166,16 @@ fun LongboxApp(
         LongboxTheme(isDark = isDark) {
             WindowFrame(platform.windowControls) {
                 val session = viewModel { graph.newSessionViewModel() }
+                LaunchedEffect(signInReturnedTo) {
+                    if (signInReturnedTo != null) {
+                        session.onSignInReturned(signInReturnedTo)
+                        onSignInReturnConsumed()
+                    }
+                }
                 when (session.phase.collectAsStateWithLifecycle().value) {
                     SessionPhase.RESTORING -> CenteredMessage("Opening your longbox…")
 
-                    SessionPhase.SIGNED_OUT -> SignInScreen(session)
+                    SessionPhase.SIGNED_OUT -> SignInScreen(session, server)
 
                     SessionPhase.SIGNED_IN -> SignedInApp(
                         graph,
@@ -171,8 +185,10 @@ fun LongboxApp(
                         onThemeModeChange = { display.setThemeMode(it.name) },
                         pendingContainerId = pendingContainerId,
                         onContainerNavConsumed = onContainerNavConsumed,
+                        server = server,
                     )
                 }
+                dialog()
             }
         }
     }
@@ -188,6 +204,7 @@ private fun SignedInApp(
     onThemeModeChange: (ThemeMode) -> Unit,
     pendingContainerId: String? = null,
     onContainerNavConsumed: () -> Unit = {},
+    server: ServerChoice? = null,
 ) {
     val nav = rememberNavController()
     val navigator = remember(nav) { LongboxNavigator(nav) }
@@ -477,6 +494,12 @@ private fun SignedInApp(
                 onOpenLogs = {
                     showSettings = false
                     navigator.open(LogsRoute)
+                },
+            ),
+            server = server?.copy(
+                onChange = {
+                    showSettings = false
+                    server.onChange()
                 },
             ),
         )

@@ -10,5 +10,5 @@
   <String Id="InstallDirDlgDescription">Choose where Longbox goes.</String>
 
   <String Id="ExitDialogTitle">{\LongboxTitle}Longbox is ready</String>
-  <String Id="ExitDialogDescription">{\LongboxBody}The first time it opens, Longbox asks for your server's address and your Google sign-in details.</String>
+  <String Id="ExitDialogDescription">{\LongboxBody}The first time it opens, Longbox asks for the address of your server.</String>
 </WixLocalization>

@@ -8,9 +8,10 @@ You asked that no best practice be assumed. Each control below names the standar
 |---|---|---|
 | Sign in with Google (OIDC) and never store passwords. The server verifies the ID token's **signature, `aud`, `iss`, `exp`** and also requires `email_verified`. | `GoogleIdentity.kt` | Google, *Authenticate with a backend server* **[vendor]**: verify the token's integrity on the server rather than trusting user ids sent by the client. |
 | Allow-list of Google accounts; the server refuses to start with an empty list. | `AppConfig.kt` | OWASP API Security Top 10 2023, API2 *Broken Authentication* / API5 *Broken Function Level Authorization* ([owasp.org](https://owasp.org/projects/api-security-project)) |
-| Desktop sign-in uses the **system browser**, a **loopback IP redirect** (`127.0.0.1`, ephemeral port) and **PKCE S256**. No embedded web view. | `GoogleLoopbackSignIn.kt` | RFC 8252 §8.12 (*native apps MUST NOT use embedded user-agents*), §7.3 (loopback, IP literal preferred), §6 (public clients MUST use PKCE) ([rfc-editor.org/rfc/rfc8252](https://www.rfc-editor.org/rfc/rfc8252)); RFC 9700 §2.1.1 ([rfc-editor.org/rfc/rfc9700](https://www.rfc-editor.org/rfc/rfc9700)) |
-| The Google "desktop client secret" ships in the app and is **not treated as confidential**. | `DesktopConfig` | RFC 8252 §8.5 |
-| Android uses Credential Manager / Sign in with Google. | `MainActivity.kt` | Android Credential Manager docs **[vendor]** |
+| Every app signs in through its server, in the **browser** the user already has (never an embedded web view), as an OAuth client of the server: **authorization code with PKCE S256** and a client secret that stays on the server ([how](SIGN-IN.md)). | `BrowserSignInService.kt`, `GoogleOAuthClient.kt` | RFC 8252 §8.12 (*native apps MUST NOT use embedded user-agents*) ([rfc-editor.org/rfc/rfc8252](https://www.rfc-editor.org/rfc/rfc8252)); RFC 9700 §2.1.1 ([rfc-editor.org/rfc/rfc9700](https://www.rfc-editor.org/rfc/rfc9700)) |
+| The browser goes back to the app through a **loopback IP redirect** (desktop) or the app's own link (Android), with a one-time code bound to the app's own PKCE challenge, so whoever intercepts it can't use it. | `BrowserSignInService.kt`, `LoopbackSignIn.kt` | RFC 8252 §7.1, §7.3, §8.1 |
+| The browser is sent back **only to the apps' own addresses**, and only the browser that started a sign-in can finish it (`state` in a `SameSite=Lax`, `HttpOnly` cookie). | `SignInReturn.kt`, `BrowserSignInRoutes.kt` | RFC 9700 §4.11 (open redirectors); RFC 6749 §10.12 (CSRF) |
+| A device moved to a **different server** first forgets the last one's tokens, library and unsynced changes. Servers have an id of their own, so a new address for the same one isn't mistaken for another. | `ConnectToServerUseCase.kt` | RFC 6750 §5.2 (don't send bearer tokens to the wrong server) |
 
 ## Sessions and tokens
 
@@ -19,7 +20,7 @@ You asked that no best practice be assumed. Each control below names the standar
 | Server-issued **opaque** tokens of 256 random bits from `SecureRandom`. | `TokenService.kt` | OWASP Session Management Cheat Sheet: at least 64 bits of entropy from a CSPRNG ([cheatsheetseries.owasp.org](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)) |
 | Only **SHA-256 hashes** of tokens are stored, so a DB leak ≠ session leak. | `V1__init.sql` | same cheat sheet (protect session IDs at rest) |
 | 15-minute access tokens plus **rotating, single-use refresh tokens with replay detection**. Reusing a refresh token revokes the whole token family. | `TokenService.refresh` | RFC 9700 §2.2.2 / §4.14: *refresh tokens for public clients MUST be sender-constrained or use refresh token rotation* |
-| New token family on every sign-in (no session fixation). | `signInWithGoogle` | OWASP Session Mgmt: renew the session ID after a privilege level change (authentication) |
+| New token family on every sign-in (no session fixation). | `TokenService.startSession` | OWASP Session Mgmt: renew the session ID after a privilege level change (authentication) |
 | Web: tokens live only in **`Secure; HttpOnly; SameSite=Strict`** cookies with narrow `Path`s; JS never sees them. | `AuthRoutes.kt` | OWASP Session Mgmt (Secure and HttpOnly *mandatory*; SameSite=Strict preferred) |
 | CSRF: cookie-authenticated unsafe requests must carry `X-Longbox-Client`; CORS is closed by default. | `Security.kt` | OWASP CSRF Prevention Cheat Sheet, *custom request headers* defence ([cheatsheetseries.owasp.org](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)) |
 | Android: tokens encrypted with **AES-256-GCM using a non-exportable Android Keystore key**; stored in `noBackupFilesDir`; `allowBackup=false`. | `Storage.kt` | OWASP MASVS-STORAGE / MASVS-CRYPTO ([mas.owasp.org](https://mas.owasp.org/)); Android *Hardcoded cryptographic secrets* **[vendor]** |
@@ -30,7 +31,7 @@ You asked that no best practice be assumed. Each control below names the standar
 | Risk | Control |
 |---|---|
 | API1 Broken Object Level Authorization | Every collection query filters on the **authenticated** `user_id`; deleting another user's entry returns 404 (`JdbcCollectionStore`). |
-| API4 Unrestricted Resource Consumption | Ktor rate limits (10/min on auth endpoints per IP, 600/min API per user), 2,000 scans/day cap, length limits on sign-in tokens, names and searches, and the release range limited to 14 days. |
+| API4 Unrestricted Resource Consumption | Ktor rate limits (10/min on auth endpoints and 40/min on browser sign-in per IP, 600/min API per user), 2,000 scans/day cap, length limits on sign-in tokens, names and searches, and the release range limited to 14 days. |
 | API7 SSRF | The image proxy fetches only `https` on port 443 from an allow-listed host, **does not follow redirects**, accepts only `image/*` and caps size at 8 MB. |
 | API8 Security Misconfiguration | HSTS, `nosniff`, `X-Frame-Options: DENY`, restrictive CSP (`'wasm-unsafe-eval'` only because WebAssembly needs it), and generic error bodies (no stack traces). |
 | API10 Unsafe Consumption of APIs | Metron pagination links are followed only if they stay on `https://metron.cloud`; responses are parsed into typed DTOs with unknown fields ignored. |

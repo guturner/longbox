@@ -4,6 +4,7 @@ import com.guturner.longbox.server.collecting.clients.comicvine.ComicVineClient
 import com.guturner.longbox.server.collecting.clients.metron.MetronClient
 import com.guturner.longbox.server.common.AuthConfig
 import com.guturner.longbox.server.marketplace.clients.ebay.EbayBrowseClient
+import com.guturner.longbox.server.session.clients.google.GoogleOAuthClient
 import com.guturner.longbox.server.session.entities.GoogleApiIdentityVerifier
 import com.guturner.longbox.server.session.entities.GoogleIdentityVerifier
 import io.ktor.client.HttpClient
@@ -18,6 +19,7 @@ import java.time.Instant
  */
 class OutsideServices(
     val googleIdentity: (AuthConfig) -> GoogleIdentityVerifier = { GoogleApiIdentityVerifier(it.googleClientIds) },
+    val googleHttp: () -> HttpClient = GoogleOAuthClient::defaultHttpClient,
     val metronHttp: () -> HttpClient = MetronClient::defaultHttpClient,
     val comicVineHttp: () -> HttpClient = ComicVineClient::defaultHttpClient,
     val ebayHttp: () -> HttpClient = EbayBrowseClient::defaultHttpClient,
