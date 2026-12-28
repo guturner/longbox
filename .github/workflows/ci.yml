@@ -108,9 +108,10 @@ jobs:
       - name: Install, upgrade, uninstall
         shell: pwsh
         run: |
-          function Invoke-Msi([string[]] $Options) {
+          $notInstalled = 1605 # msiexec's ERROR_UNKNOWN_PRODUCT
+          function Invoke-Msi([string[]] $Options, [int] $Expected = 0) {
             $result = Start-Process msiexec -ArgumentList ($Options + '/qn', '/l*v', 'msi.log') -Wait -PassThru
-            if ($result.ExitCode -ne 0) { Get-Content msi.log -Tail 60; throw "msiexec $Options exited with $($result.ExitCode)" }
+            if ($result.ExitCode -ne $Expected) { Get-Content msi.log -Tail 60; throw "msiexec $Options exited with $($result.ExitCode), not $Expected" }
           }
           $folder = 'C:\Comics\Longbox'
           $exe = "$folder\Longbox.exe"
@@ -122,8 +123,8 @@ jobs:
           Invoke-Msi '/i', 'msi\Longbox-0.0.2.msi'
           if (!(Test-Path $exe)) { throw "The upgrade didn't keep the folder" }
           if (Test-Path $shortcut) { throw 'The upgrade added the desktop shortcut that was turned down' }
-          $installed = @(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Longbox')
-          if ($installed.Count -ne 1 -or $installed[0].DisplayVersion -ne '0.0.2') { throw "Expected only 0.0.2, found: $($installed.DisplayVersion)" }
+          # Asks Windows Installer itself: a per-user MSI's entry under Uninstall can be in HKLM or in HKCU.
+          Invoke-Msi '/x', 'msi\Longbox-0.0.1.msi' -Expected $notInstalled # the upgrade replaced it
 
           Invoke-Msi '/x', 'msi\Longbox-0.0.2.msi'
           if (Test-Path $exe) { throw 'The uninstall left Longbox.exe behind' }
