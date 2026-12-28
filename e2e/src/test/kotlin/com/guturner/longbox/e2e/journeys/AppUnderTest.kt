@@ -155,10 +155,11 @@ private fun show(
     journey: ComposeUiTest.() -> Unit,
     content: @Composable () -> Unit,
 ) {
-    // On the desktop, Main is Swing's thread, and the screens, view models and Navigation all run on it. Compose's
-    // test runner drives the screens from its own thread, so Main runs there too, where it's called from. Not a test
-    // dispatcher: Compose's test clock would drive its virtual time, and the apps' HTTP timeouts would fire at once.
-    Dispatchers.setMain(Dispatchers.Unconfined)
+    // On the desktop, Main is Swing's thread, and the screens, view models and Navigation all run on it; here it's
+    // JourneyMainDispatcher. Not a test dispatcher: Compose's test clock would drive its virtual time, and the apps'
+    // HTTP timeouts would fire at once.
+    JourneyMainDispatcher.start()
+    Dispatchers.setMain(JourneyMainDispatcher)
     try {
         // A tall desktop window, so a whole comic page fits without scrolling (as on a portrait monitor).
         runDesktopComposeUiTest(width = 1280, height = 2400) {
@@ -198,6 +199,16 @@ private fun show(
     }
 }
 
+/** Waits until [condition] holds, running the app's work for Main meanwhile. */
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.waitUntilTrue(
+    timeoutMillis: Long,
+    condition: () -> Boolean,
+) = waitUntil(timeoutMillis = timeoutMillis) {
+    JourneyMainDispatcher.runPending()
+    condition()
+}
+
 /** Waits for the server and the app's background work, which the test clock doesn't track, to show [text]. */
 @OptIn(ExperimentalTestApi::class)
 fun ComposeUiTest.waitForText(
@@ -205,7 +216,7 @@ fun ComposeUiTest.waitForText(
     substring: Boolean = false,
     timeoutMillis: Long = 30_000,
 ): SemanticsNodeInteraction {
-    waitUntil(timeoutMillis = timeoutMillis) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
+    waitUntilTrue(timeoutMillis) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
     return onAllNodes(hasText(text, substring = substring))[0]
 }
 
@@ -215,7 +226,7 @@ fun ComposeUiTest.waitForDescription(
     substring: Boolean = false,
     timeoutMillis: Long = 30_000,
 ): SemanticsNodeInteraction {
-    waitUntil(timeoutMillis = timeoutMillis) { onAllNodes(hasContentDescription(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
+    waitUntilTrue(timeoutMillis) { onAllNodes(hasContentDescription(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
     return onAllNodes(hasContentDescription(text, substring = substring))[0]
 }
 
@@ -259,14 +270,14 @@ fun ComposeUiTest.waitForNoText(
     text: String,
     substring: Boolean = false,
     timeoutMillis: Long = 30_000,
-) = waitUntil(timeoutMillis = timeoutMillis) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isEmpty() }
+) = waitUntilTrue(timeoutMillis) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isEmpty() }
 
 /** Waits until nothing is described as [description]. */
 @OptIn(ExperimentalTestApi::class)
 fun ComposeUiTest.waitForNoDescription(
     description: String,
     timeoutMillis: Long = 30_000,
-) = waitUntil(timeoutMillis = timeoutMillis) { onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isEmpty() }
+) = waitUntilTrue(timeoutMillis) { onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isEmpty() }
 
 /** Signs in on the sign-in screen, and waits for the shelf. */
 @OptIn(ExperimentalTestApi::class)
@@ -276,7 +287,12 @@ fun ComposeUiTest.signIn() {
 }
 
 /** [com.guturner.longbox.e2e.eventually], from a journey's thread. */
-fun <T : Any> eventuallyNow(block: suspend () -> T?): T = runBlocking { com.guturner.longbox.e2e.eventually(block = block) }
+fun <T : Any> eventuallyNow(block: suspend () -> T?): T = runBlocking {
+    com.guturner.longbox.e2e.eventually {
+        JourneyMainDispatcher.runPending()
+        block()
+    }
+}
 
 /** Types [text] into the field of the dialog on top: the last text field showing, past the shelf's own search. */
 @OptIn(ExperimentalTestApi::class)
