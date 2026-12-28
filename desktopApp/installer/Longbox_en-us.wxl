@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Longbox's own words on WiX's standard installer pages. A string left out here keeps WiX's. -->
+<WixLocalization Culture="en-us" xmlns="http://schemas.microsoft.com/wix/2006/localization">
+  <String Id="LongboxOpenNow">Open Longbox now</String>
+
+  <String Id="WelcomeDlgTitle">{\LongboxTitle}Welcome to Longbox</String>
+  <String Id="WelcomeDlgDescription">{\LongboxBody}Your comic book collection, on a server you own. This installs Longbox for your Windows account only, so it doesn't need an administrator. If you already have Longbox, it's upgraded, and your settings are kept.</String>
+
+  <!-- WiX's own is long enough to run under the logo. -->
+  <String Id="InstallDirDlgDescription">Choose where Longbox goes.</String>
+
+  <String Id="ExitDialogTitle">{\LongboxTitle}Longbox is ready</String>
+  <String Id="ExitDialogDescription">{\LongboxBody}The first time it opens, Longbox asks for your server's address and your Google sign-in details.</String>
+</WixLocalization>
