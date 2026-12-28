@@ -23,7 +23,8 @@ import java.util.UUID
 /**
  * One real Postgres for the whole test JVM, migrated by Flyway exactly as production is. Tests call
  * [clean] before each case to get an empty, migrated database. With no Docker running the tests
- * are skipped, not failed, so `gradlew test` still works on a laptop without Docker.
+ * are skipped, not failed, so `gradlew test` still works on a laptop without Docker. Where skipping them would hide
+ * something, as in CI, set LONGBOX_REQUIRE_TEST_DATABASE=true and they fail instead.
  *
  * Set LONGBOX_TEST_DATABASE_URL (plus _USER and _PASSWORD) to use a Postgres that's already running instead,
  * such as one on the NAS, or where Docker can't pull images. Each test JVM makes its own database there, named after
@@ -107,6 +108,9 @@ object TestDatabase {
     /** Empties every table (keeping Flyway's history) and returns the database. */
     fun clean(): Database {
         val db = database
+        check(db != null || System.getenv("LONGBOX_REQUIRE_TEST_DATABASE") != "true") {
+            "LONGBOX_REQUIRE_TEST_DATABASE is set, but there's no Postgres to test on: Docker isn't running and LONGBOX_TEST_DATABASE_URL isn't set."
+        }
         Assume.assumeTrue("Docker isn't available, so the Postgres tests are skipped.", db != null)
         runBlocking {
             db!!.transaction {

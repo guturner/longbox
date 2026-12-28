@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.labeling.constants.ContainerLabelLogo
@@ -43,11 +45,11 @@ import com.guturner.longbox.ui.click
 import com.guturner.longbox.ui.containerNamed
 import com.guturner.longbox.ui.copyOf
 import com.guturner.longbox.ui.issue
-import com.guturner.longbox.ui.sorting.ContainersScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -219,6 +221,23 @@ class ContainersScreenTest {
 
         // Then
         assertEquals(listOf(ShelfZoom.DEFAULT.zoomedIn), zooms.take(1))
+    }
+
+    @Test
+    fun testTheArrowKeysPanTheShelves() = runComposeUiTest {
+        // Given: zoomed in to two across, with four containers on the shelf (FIX-73)
+        runBlocking { listOf("Third", "Fourth").forEach { library.createContainer(it, ContainerKind.SHORT_BOX) } }
+        showShelves(zoom = ShelfZoom.DETAILED)
+        fun left() = onNodeWithText("New Comics").getUnclippedBoundsInRoot().left
+        val start = left()
+
+        // When / Then
+        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        await { left() < start }
+
+        // When / Then
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        await { left() == start }
     }
 
     @Test

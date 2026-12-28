@@ -1,6 +1,6 @@
-// What the client modules' tests share: in-memory repositories, and the contract that keeps the container one behaving
-// like the real thing. Only ever a test dependency, and not measured by coverage. It's a module because Kotlin
-// Multiplatform has no test fixtures, and the contract has to run in modules that can't see each other's tests.
+// What the client modules' tests share: in-memory repositories, and the contracts that keep them behaving
+// like the real ones. Only ever a test dependency, and not measured by coverage. It's a module because Kotlin
+// Multiplatform has no test fixtures, and the contracts have to run in modules that can't see each other's tests.
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)

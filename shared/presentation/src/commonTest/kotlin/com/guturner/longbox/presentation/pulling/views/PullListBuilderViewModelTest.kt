@@ -10,13 +10,13 @@ import com.guturner.longbox.domain.crediting.entities.ComicBookPublisher
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
 import com.guturner.longbox.presentation.FakeComicBookCatalogSearchRepository
-import com.guturner.longbox.presentation.FakePullListRepository
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.pulling.states.PullListBuilderStep
 import com.guturner.longbox.presentation.pulling.states.PullListEntryKind
 import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakePullListRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.update
 /**
  * Behaves like the offline-first collection repository: [entries] is observable and can be swapped
  * mid-test, and scans are queued as pending entries — on the device by default, as while roaming.
+ * Kept by the rules [ComicBookCollectionRepositoryContract] holds both this and the real one to.
  */
 class FakeComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> = emptyList()) :
     ComicBookCollectionRepository,
@@ -45,8 +46,8 @@ class FakeComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> 
     var removeError: ApplicationError? = null
     val removalErrors = mutableMapOf<ComicBookCollectionEntryId, ApplicationError>()
 
-    /** The scans queued through this repository, oldest first, as the collection shows them. */
-    val scans: List<ComicBookCollectionEntry> get() = entries.value.filter { it.id.value.startsWith(SCAN_ID_PREFIX) }
+    /** The scans queued through this repository, oldest first. */
+    val scans = mutableListOf<ComicBookCollectionEntry>()
     private var scansQueued = 0
 
     /** True: queued in the device outbox (roaming). False: sent straight to the server (at home). */
@@ -82,11 +83,25 @@ class FakeComicBookCollectionRepository(initial: List<ComicBookCollectionEntry> 
             isQueuedOnDevice = queueOnDevice,
             containerId = targetContainerId,
         )
-        entries.value = entries.value + entry
+        scans += entry
+        entries.update { it.withScan(entry, barcode) }
         return Result.Success(entry)
     }
 
     private companion object {
         const val SCAN_ID_PREFIX = "local-"
     }
+}
+
+/**
+ * This collection once [scan] of [barcode] is added to it, for the fakes of it: another copy of a comic the server
+ * already has, rather than another entry. Not a periodical barcode, which doesn't say which issue it is (FIX-101).
+ */
+fun List<ComicBookCollectionEntry>.withScan(
+    scan: ComicBookCollectionEntry,
+    barcode: ComicBookBarcode,
+): List<ComicBookCollectionEntry> {
+    val owned = firstOrNull { it.scannedBarcode == scan.scannedBarcode && !it.isQueuedOnDevice }?.takeUnless { barcode.isPeriodical }
+        ?: return this + scan
+    return map { if (it.id == owned.id) it.copy(copyCount = it.copyCount + 1, containerId = it.containerId ?: scan.containerId) else it }
 }

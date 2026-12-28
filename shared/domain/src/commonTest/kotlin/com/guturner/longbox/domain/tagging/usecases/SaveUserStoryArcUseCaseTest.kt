@@ -74,9 +74,9 @@ class SaveUserStoryArcUseCaseTest {
         val renamed = save(mine.draft.copy(color = UserStoryArcColor.GREEN), id = mine.id)
         val recoloured = save(knightfall.draft.copy(color = UserStoryArcColor.RED), id = knightfall.id)
 
-        // Then: neither clashes with itself
+        // Then: neither clashes with itself, and they're by name
         assertIs<Result.Success<UserStoryArc>>(renamed)
         assertIs<Result.Success<UserStoryArc>>(recoloured)
-        assertEquals(listOf(knightfall.copy(color = UserStoryArcColor.RED), mine.copy(color = UserStoryArcColor.GREEN)), repository.arcs.value)
+        assertEquals(listOf(mine.copy(color = UserStoryArcColor.GREEN), knightfall.copy(color = UserStoryArcColor.RED)), repository.arcs.value)
     }
 }

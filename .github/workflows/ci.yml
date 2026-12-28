@@ -50,6 +50,8 @@ jobs:
   coverage:
     name: Tests and coverage (Kover, 95% per module)
     runs-on: ubuntu-latest
+    env:
+      LONGBOX_REQUIRE_TEST_DATABASE: "true" # with no Postgres, fail and say so, rather than skip half the server's tests
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-build
