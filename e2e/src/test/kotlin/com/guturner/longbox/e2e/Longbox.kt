@@ -111,7 +111,18 @@ class Longbox(
         val app: AppClient,
         val network: Network,
         val tokens: MemoryTokenStore,
-    )
+    ) {
+        /**
+         * Takes the device out of the server's reach. The app syncs by itself as it opens and after each change, and a
+         * sync that has already found the server would go on to send what's scanned next, once it's home. So those
+         * finish first: syncs take turns, and the second one asked for here comes after any the app had started.
+         */
+        suspend fun leaveHome() {
+            app.syncRepository.syncNow()
+            assertIs<Result.Success<Unit>>(app.syncRepository.syncNow())
+            network.isHome = false
+        }
+    }
 
     /**
      * A device's way to the server: every request goes through to the real server while [isHome], and fails as it
