@@ -19,7 +19,7 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
 import com.guturner.longbox.presentation.tagging.views.StoryArcBuilderViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
-import com.guturner.longbox.ui.FakeArcs
+import com.guturner.longbox.testing.FakeUserStoryArcRepository
 import com.guturner.longbox.ui.FakeCatalog
 import com.guturner.longbox.ui.FakeCatalogSearch
 import com.guturner.longbox.ui.FakeLibrary
@@ -29,7 +29,6 @@ import com.guturner.longbox.ui.NOWHERE
 import com.guturner.longbox.ui.await
 import com.guturner.longbox.ui.awaitText
 import com.guturner.longbox.ui.click
-import com.guturner.longbox.ui.tagging.StoryArcsScreen
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,7 +39,7 @@ class StoryArcsScreenTest {
 
     private val mine = UserStoryArc(UserStoryArcId("mine"), "Favourites")
     private val owls = UserStoryArc(UserStoryArcId("owls"), "Court of Owls", catalogId = StoryArcId(1))
-    private val arcs = FakeArcs(listOf(mine, owls))
+    private val arcs = FakeUserStoryArcRepository(initial = listOf(mine, owls))
     private val library = FakeLibrary()
 
     private fun ComposeUiTest.showArcs() {
@@ -50,7 +49,7 @@ class StoryArcsScreenTest {
         setContent {
             CompositionLocalProvider(LocalPlatform provides FakePlatform()) { StoryArcsScreen(viewModel, builder, NOWHERE, onOpenArc = {}) }
         }
-        awaitText("Favourites")
+        awaitText(if (arcs.arcs.value.isEmpty()) "No arcs yet." else "Favourites", substring = true)
     }
 
     private fun ComposeUiTest.remove(index: Int) {
@@ -77,10 +76,22 @@ class StoryArcsScreenTest {
     }
 
     @Test
+    fun testWithNoArcsTheListSaysHowToAddOne() = runComposeUiTest {
+        // Given
+        arcs.arcs.value = emptyList()
+
+        // When
+        showArcs()
+
+        // Then
+        awaitText("Tap + to add a story arc", substring = true).assertExists()
+    }
+
+    @Test
     fun testAnArcThatCantBeRemovedStaysAndTheReasonGoesAway() = runComposeUiTest {
         // Given
         showArcs()
-        arcs.failure = ApplicationError.Offline
+        arcs.error = ApplicationError.Offline
 
         // When
         remove(0)

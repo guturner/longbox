@@ -40,12 +40,21 @@ The weak point of this style is a fake that drifts from what it stands for. So:
 | Stand-in | Held to the real thing by |
 |---|---|
 | `Fake*Store` (server) | `*StoreContract`, run on both the fake and the `Jdbc*Store` |
-| `FakeContainerRepository`, and the screens' `FakeLibrary` | `ContainerRepositoryContract`, run on both and, in `e2e`, on the real repository against the real server |
+| The clients' fake containers, collection, story arcs and pull list (`shared/testing`, and the screens' `FakeLibrary`) | `ContainerRepositoryContract`, `ComicBookCollectionRepositoryContract`, `UserStoryArcRepositoryContract` and `PullListRepositoryContract`, run on each fake and, in `e2e`, on the real repository against the real server |
 | `FakeMetron` | `metron-shapes.json`: `MetronShapesTest` checks the fake and the DTOs against it, and [`scripts/metron-drift.py`](DATA-SOURCES.md#checking-for-drift) checks Metron itself |
+| `FakeEbay` | `ebay-shapes.json`: `EbayShapesTest` checks the fake and the DTOs against it, and [`scripts/ebay-drift.py`](MARKETPLACE.md#checking-for-drift) checks eBay itself. Shapes rather than captured answers, since eBay's license doesn't let its listings be kept |
 | `FakeComicVine` | answers captured from ComicVine |
 | Today's apps, standing in for older ones | `OldAppsTest`: what each release's apps sent, replayed against the server as it is now |
 
-**Not covered:** the other client fakes (collection, story arcs, pull list, sessions) have no contract, `FakeEbay` is written by hand with nothing checking it against eBay, and the web app is compiled but not tested as Wasm: the shared code's tests run on the JVM.
+**Not covered:** the smaller client fakes (sessions, aliases, catalog searches) have no contract, and the web app is compiled but not tested as Wasm: the shared code's tests run on the JVM.
+
+## Can it fail?
+
+A test that passes whatever the code does is worse than none, since it reads as cover. In December 2026 two journeys turned out to be like that: with the settings dialog's choices and the shelves' gestures disconnected, both still passed, as did nearly every screen test. Line coverage can't show this, because the lines did run.
+
+So break it and see: disconnect what the test is named for, and check that the test fails. It matters most for journeys, whose ending is easily something that was on screen all along, and for ownership checks, where a store may refuse to write a stranger's row, or only to show it. A test of the second kind has to look at the rows (`testAttachWritesNothingForSomeoneElsesComic`).
+
+Who owns what is tested twice over, deliberately. The store contracts, on Postgres, hold each query to it. `SecurityTest` sends every request that names something by its id as another account, and then as its owner, which shows it was the account that was refused. **Add new routes with an id in them there.**
 
 ## On the rings
 
@@ -60,4 +69,4 @@ From the inside out. Each ring's tests use the real code of the rings inside it.
 | Every ring at once | `e2e` | repositories, then whole journeys through the screens | apps, server, Postgres | outside services |
 | The arrows between them | `architecture` | ArchUnit | | |
 
-The Dependency Rule is what makes the rest possible: inner rings name what they need as ports, so there's always a seam where a stand-in belongs, and never a reason to put one anywhere else. No behavioural test can show that the rule is kept, so ArchUnit checks it, along with the testing rules themselves: no mocks, every fake store and container repository under contract, and route tests on the whole server.
+The Dependency Rule is what makes the rest possible: inner rings name what they need as ports, so there's always a seam where a stand-in belongs, and never a reason to put one anywhere else. No behavioural test can show that the rule is kept, so ArchUnit checks it, along with the testing rules themselves: no mocks, every fake store under contract, along with every fake of a client repository that has one, and route tests on the whole server.

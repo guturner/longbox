@@ -16,22 +16,22 @@ import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
+import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
 import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
+import com.guturner.longbox.testing.FakePullListRepository
 import com.guturner.longbox.ui.FakeCatalog
 import com.guturner.longbox.ui.FakeCatalogSearch
 import com.guturner.longbox.ui.FakeLibrary
 import com.guturner.longbox.ui.FakePlatform
-import com.guturner.longbox.ui.FakePullList
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.NOWHERE
 import com.guturner.longbox.ui.await
 import com.guturner.longbox.ui.awaitText
 import com.guturner.longbox.ui.click
 import com.guturner.longbox.ui.issue
-import com.guturner.longbox.ui.pulling.PullListScreen
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,10 +41,11 @@ import kotlin.test.assertEquals
 class PullListScreenTest {
 
     private val today = CalendarDate(2024, 10, 2)
+    private val week = ComicBookReleaseWeek.containing(today).start
     private val batman = issue("Batman", 150)
     private val catalog = FakeCatalog(issues = listOf(batman))
     private val dc = PullListEntry.ByPublisher("DC Comics")
-    private val pullList = FakePullList(listOf(dc))
+    private val pullList = FakePullListRepository(listOf(dc))
     private val opened = mutableListOf<String>()
     private val browser = object : UriHandler {
         override fun openUri(uri: String) {
@@ -84,13 +85,13 @@ class PullListScreenTest {
         // When / Then: skipped, then put back from the row
         click("Skip")
         awaitText("Skipped \"Batman (2024) #150\"")
-        assertEquals(setOf(batman.id), pullList.skipped.value)
+        assertEquals(setOf(batman.id), pullList.skipped(week))
         onAllNodesWithText("Undo")[0].performClick()
-        await { pullList.skipped.value.isEmpty() }
+        await { pullList.skipped(week).isEmpty() }
 
         // When / Then
         onNode(isToggleable()).performClick()
-        await { pullList.pickedUp.value == setOf(batman.id) }
+        await { pullList.pickedUp(week) == setOf(batman.id) }
         waitUntil { onAllNodesWithText("Skip").fetchSemanticsNodes().isEmpty() }
     }
 

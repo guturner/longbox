@@ -15,7 +15,6 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.collecting.entities.ComicBookIssueNumber
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeries
-import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.ToggleUserStoryArcUseCase
@@ -31,17 +30,15 @@ import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCase
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
-import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
-import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
-import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakeUserStoryArcRepository
 import com.guturner.longbox.ui.LocalPlatform
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.ScannerContent
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.navigation.NavigationActions
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.test.Test
@@ -81,8 +78,8 @@ class ComicBookCollectionSelectionTest {
     private val e3 = entry(3)
     private val courtOfOwls = UserStoryArc(UserStoryArcId("owls"), "Court of Owls")
 
-    private val collection = FakeCollection(listOf(e1, e2, e3))
-    private val arcs = FakeArcs(listOf(courtOfOwls))
+    private val collection = FakeComicBookCollectionRepository(listOf(e1, e2, e3))
+    private val arcs = FakeUserStoryArcRepository(collection, listOf(courtOfOwls))
     private val priceChecked = mutableListOf<ComicBookCollectionEntry>()
     private var arcsPageOpened = 0
     private var tasksOpened = 0
@@ -169,7 +166,7 @@ class ComicBookCollectionSelectionTest {
 
         // Then: saved to both, and they're no longer selected
         awaitNothingSelected()
-        assertEquals(listOf(courtOfOwls.id to listOf(e1.id, e2.id)), arcs.attached)
+        assertEquals(mapOf(courtOfOwls.id to setOf(e1.id, e2.id)), arcs.attached.value)
 
         // When: the next batch is picked
         select(e3)
@@ -190,8 +187,8 @@ class ComicBookCollectionSelectionTest {
 
         // Then: off to the arcs page (FIX-97); nothing made or attached here, and the sheet is put away for the trip
         assertEquals(1, arcsPageOpened)
-        assertEquals(emptyList(), arcs.created)
-        assertEquals(emptyList(), arcs.attached)
+        assertEquals(listOf(courtOfOwls), arcs.arcs.value)
+        assertEquals(emptyMap(), arcs.attached.value)
         onNodeWithText("+ New arc").assertDoesNotExist()
     }
 
@@ -200,7 +197,7 @@ class ComicBookCollectionSelectionTest {
         // Given: the server can't be reached
         showLibrary()
         select(e1, e2)
-        arcs.failure = ApplicationError.Offline
+        arcs.error = ApplicationError.Offline
 
         // When
         pick("Add To Story Arc")
@@ -239,65 +236,9 @@ class ComicBookCollectionSelectionTest {
         assertEquals(1, tasksOpened)
     }
 
-    private class FakeCollection(entries: List<ComicBookCollectionEntry>) : ComicBookCollectionRepository {
-        val entries = MutableStateFlow(entries)
-
-        override fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>> = entries
-
-        override suspend fun refreshComicBookCollection(): Result<Unit> = Result.Success(Unit)
-
-        override suspend fun removeComicBookCollectionEntry(id: ComicBookCollectionEntryId): Result<Unit> {
-            entries.update { list -> list.filterNot { it.id == id } }
-            return Result.Success(Unit)
-        }
-    }
-
     private class FakeSync : SyncRepository {
         override val state = MutableStateFlow(SyncState(isServerReachable = true, pendingChanges = 0, lastSyncedAtEpochMillis = 0))
 
         override suspend fun syncNow(): Result<Unit> = Result.Success(Unit)
-    }
-
-    private class FakeArcs(arcs: List<UserStoryArc>) : UserStoryArcRepository {
-        private val arcs = MutableStateFlow(arcs)
-        val attached = mutableListOf<Pair<UserStoryArcId, List<ComicBookCollectionEntryId>>>()
-        val created = mutableListOf<UserStoryArc>()
-        var failure: ApplicationError? = null
-
-        override fun observeArcs(): Flow<List<UserStoryArc>> = arcs
-
-        override suspend fun refreshArcs(): Result<Unit> = Result.Success(Unit)
-
-        override suspend fun createArc(draft: UserStoryArcDraft): Result<UserStoryArc> {
-            val arc = UserStoryArc(UserStoryArcId("new-${created.size}"), draft.name)
-            created += arc
-            arcs.update { it + arc }
-            return Result.Success(arc)
-        }
-
-        override suspend fun updateArc(
-            id: UserStoryArcId,
-            draft: UserStoryArcDraft,
-        ): Result<UserStoryArc> = error("Not used")
-
-        override suspend fun deleteArc(id: UserStoryArcId): Result<Unit> = error("Not used")
-
-        override suspend fun attachArc(
-            id: UserStoryArcId,
-            entryIds: List<ComicBookCollectionEntryId>,
-        ): Result<Unit> {
-            failure?.let { return Result.Failure(it) }
-            attached += id to entryIds
-            return Result.Success(Unit)
-        }
-
-        override suspend fun detachArc(
-            id: UserStoryArcId,
-            entryId: ComicBookCollectionEntryId,
-        ): Result<Unit> = error("Not used")
-
-        override fun observeSort(): Flow<UserStoryArcSort> = MutableStateFlow(UserStoryArcSort.DEFAULT)
-
-        override suspend fun saveSort(sort: UserStoryArcSort): Result<Unit> = error("Not used")
     }
 }

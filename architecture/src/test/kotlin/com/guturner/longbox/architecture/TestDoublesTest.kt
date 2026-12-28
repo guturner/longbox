@@ -51,17 +51,24 @@ class TestDoublesTest {
     }
 
     @Test
-    fun testEveryFakeContainerRepositoryIsHeldToTheRealOnesContract() {
-        // Given: the client's fakes of it, whatever they're called, and the test classes that run the contract
-        val fakes = sources.values.flatMap { text ->
-            Regex("""\bclass (Fake\w+)\b(?:\([^{]*?\))?\s*:[^{]*\bContainerRepository\b""").findAll(text).map { it.groupValues[1] }
-        }.toSet()
-        val underContract = sources.filterValues { Regex("""\bclass \w+Test : ContainerRepositoryContract\(""").containsMatchIn(it) }
+    fun testEveryFakeOfAClientRepositoryUnderContractIsHeldToIt() {
+        // Given: each client repository with a contract in :shared:testing
+        val repositories = sources.keys.map { it.name }.mapNotNull { Regex("""(\w+Repository)Contract\.kt""").matchEntire(it)?.groupValues?.get(1) }
+        assertTrue(repositories.containsAll(CLIENT_REPOSITORIES_UNDER_CONTRACT), "found only $repositories")
 
-        // Then
-        assertTrue("BoxesAgainstServerTest.kt" in underContract.keys.map { it.name }, "the real repository isn't under contract")
-        assertTrue(fakes.size > 1, "found only $fakes")
-        assertEquals(emptyList(), fakes.filterNot { fake -> underContract.values.any { "$fake(" in it } }, "a fake nothing proves behaves like the real one")
+        repositories.forEach { repository ->
+            // Given: its fakes, whatever they're called, and the test classes that run the contract
+            val fakes = sources.values.flatMap { text ->
+                Regex("""\bclass (Fake\w+)\b(?:\([^{]*?\))?\s*:[^{]*\b$repository\b""").findAll(text).map { it.groupValues[1] }
+            }.toSet()
+            val underContract = sources.filterValues { Regex("""\bclass \w+Test : ${repository}Contract\(""").containsMatchIn(it) }
+
+            // Then
+            assertTrue(underContract.keys.any { it.relativeTo(root).invariantSeparatorsPath.startsWith("e2e/") }, "the real $repository isn't under contract")
+            assertTrue(fakes.isNotEmpty(), "found no fake of $repository")
+            val unproven = fakes.filterNot { fake -> underContract.values.any { "$fake(" in it } }
+            assertEquals(emptyList(), unproven, "a fake $repository nothing proves behaves like the real one: use the one in :shared:testing")
+        }
     }
 
     @Test
@@ -79,6 +86,10 @@ class TestDoublesTest {
     private fun contractsRunBy(declaration: Regex): Set<String> = sources.values.flatMap { text -> declaration.findAll(text).map { it.groupValues[1] } }.toSet()
 
     private companion object {
+        /** So a contract that's moved or renamed fails here instead of passing the rule on nothing. */
+        val CLIENT_REPOSITORIES_UNDER_CONTRACT =
+            setOf("ContainerRepository", "UserStoryArcRepository", "PullListRepository", "ComicBookCollectionRepository")
+
         /** Test source sets, and `:shared:testing`, which is test code all through. */
         val TEST_SOURCE_SET = Regex("""/src/(test|testFixtures|\w+Test)/|^shared/testing/src/""")
     }

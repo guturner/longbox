@@ -115,7 +115,7 @@ class ScanScreenTest {
         awaitText("Add another copy?", substring = true)
         onNodeWithText("Move here").assertDoesNotExist()
         click("Add copy")
-        await { library.comics.value.size == 2 }
+        await { library.comics.value.single().copyCount == 2 }
     }
 
     @Test

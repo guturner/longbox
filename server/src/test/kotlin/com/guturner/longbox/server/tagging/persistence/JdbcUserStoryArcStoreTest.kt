@@ -5,9 +5,11 @@ import com.guturner.longbox.domain.tagging.constants.UserStoryArcSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
 import com.guturner.longbox.server.JdbcStores
+import com.guturner.longbox.server.rowCount
 import com.guturner.longbox.server.tagging.ports.UserStoryArcStore
 import com.guturner.longbox.server.tagging.ports.UserStoryArcStoreContract
 import kotlinx.coroutines.test.runTest
+import java.time.Instant
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,6 +19,20 @@ class JdbcUserStoryArcStoreTest : UserStoryArcStoreContract<JdbcStores>(::JdbcSt
 
     private val store: UserStoryArcStore get() = stores.storyArcs
     private val owner: UUID get() = stores.owner
+
+    @Test
+    fun testAttachWritesNothingForSomeoneElsesComic() = runTest {
+        // Given
+        val arc = UUID.randomUUID().also { store.insert(owner, it, UserStoryArcDraft("Reading order")) }
+        val theirs = stores.collection.insertPending(stores.stranger, "761941385480", Instant.parse("2026-12-01T00:00:00Z"), clientMutationId = null).first
+        val mine = stores.collection.insertPending(owner, "761941385481", Instant.parse("2026-12-01T00:00:00Z"), clientMutationId = null).first
+
+        // When
+        store.attach(owner, arc, listOf(theirs, mine))
+
+        // Then: by the rows, since nobody's library would show the stray one
+        assertEquals(1, stores.db.rowCount("entry_story_arc"))
+    }
 
     @Test
     fun testTheMigrationAllowsEveryColour() = runTest {

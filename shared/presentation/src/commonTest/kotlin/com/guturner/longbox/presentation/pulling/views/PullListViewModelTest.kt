@@ -12,11 +12,11 @@ import com.guturner.longbox.domain.pulling.entities.PullListEntry
 import com.guturner.longbox.domain.pulling.entities.SeriesExclusion
 import com.guturner.longbox.domain.pulling.usecases.LookupWeeklyPullListUseCase
 import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
-import com.guturner.longbox.presentation.FakePullListRepository
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
 import com.guturner.longbox.presentation.pulling.states.PullListScanState
+import com.guturner.longbox.testing.FakePullListRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi

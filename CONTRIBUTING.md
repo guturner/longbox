@@ -23,8 +23,8 @@ Longbox follows a negotiated reading of Clean Architecture, organised package-by
 - Domain repositories are interfaces whose names end in `Repository`, and use cases end in `UseCase`.
 - Server routes go through services. They never touch `persistence` or `clients` directly.
 - API clients (Metron, eBay) are reached only through domain interfaces.
-- Tests use fakes, not mocks; every fake store and container repository passes the same contract as the real one; and
-  route tests run the whole server.
+- Tests use fakes, not mocks; every fake store, and every fake of a client repository with a contract, passes the same
+  contract as the real one; and route tests run the whole server.
 
 ```bash
 ./gradlew :architecture:test
@@ -54,7 +54,7 @@ on the rings. From the inside out, each layer tests what the one inside it can't
 | Layer | Where | What it runs |
 |---|---|---|
 | Unit | each module's `test` source set | one behaviour, through the real classes behind it, with fakes only for repositories, stores and outside services |
-| Contracts | `server/.../<feature>/ports/*StoreContract`, `shared/testing` | what each store and the client's container repository promise, run on both the real one and the fakes the other tests use |
+| Contracts | `server/.../<feature>/ports/*StoreContract`, `shared/testing` | what each store and the client's main repositories (containers, collection, story arcs, pull list) promise, run on both the real one and the fakes the other tests use |
 | Server integration | `*RoutesTest`, `SecurityTest` | the whole server through its API: `Application.module` exactly as `main` wires it, on a real Postgres with Flyway's migrations. Only what's outside it (Google, Metron, ComicVine, eBay, cover hosts, the clock) is swapped, through `OutsideServices` |
 | Server as a whole | `ServerEndToEndTest` | the same server, for what's no one route's: background jobs, plugins, starting, stopping, losing the database |
 | Stores and caches | `Jdbc*Test`, `Cached*CatalogTest`, `*MigrationTest` | SQL, queues and migrations, on the same Postgres |
@@ -73,8 +73,8 @@ Guidelines that come with it:
   rationed), polling, a refresh, or a change that must not have been sent. There's no mocking library, and ArchUnit
   keeps it that way.
 - **Fakes work.** A `Fake*` keeps state and follows the real thing's rules, so tests read it back like the real one. A
-  fake store's rules are proven by its `*StoreContract`, and a fake container repository's by
-  `ContainerRepositoryContract`; add a rule there first, and every side has to keep it. The clients' shared fakes are in
+  fake store's rules are proven by its `*StoreContract`, and a fake client repository's by its
+  `*RepositoryContract` in `shared/testing`; add a rule there first, and every side has to keep it. The clients' shared fakes are in
   `shared/testing`: use those rather than writing another.
 - **Ask the server, not its parts.** A route test starts with `longboxServer { … }`, signs in, and arranges what it needs
   through the API, or through `db` for what the API can't do. Set `metron`, `ebay` and the rest up as they'd answer.
@@ -93,6 +93,8 @@ Guidelines that come with it:
 
 - **A test has to earn its place.** Leave out one that only repeats a constant, a getter or a pass-through, or that
   can't fail unless another does too.
+- **A journey must fail when what it's named for breaks.** Disconnect it and see. End on something that wasn't already
+  on screen: the choice still chosen when the dialog opens again, or the change as another device sees it.
 - **Test through the real wiring.** Route and end-to-end tests start the composition roots, not copies of them, so a module
   left out of `Application.module` or `AppGraph` fails a test: the server's through its routes, and the client's through the UI
   journeys. `AppGraph` keeps its repositories to itself, so the client-against-server tests use `AppClient`, built
@@ -100,7 +102,8 @@ Guidelines that come with it:
   and `FakeEbay` (in the server's `testFixtures`) answer as the real services do.
 - **Keep `e2e` small.** It's the slowest suite by far. Test there only what needs an app and the server together.
 - **One database for the suite.** `TestDatabase` starts one Postgres container and empties it between tests. With no
-  Docker, every test that needs it is skipped, route tests included, so check the skipped count. Set
+  Docker, every test that needs it is skipped, route tests included, so check the skipped count, or set
+  `LONGBOX_REQUIRE_TEST_DATABASE=true`, as CI does, to have them fail instead. Set
   `LONGBOX_TEST_DATABASE_URL` (and `_USER`, `_PASSWORD`) to use a Postgres you already run instead of Docker.
 - **Fail at the wire, not just in a stand-in.** Where a client's handling of a slow, dropped or garbled response matters,
   test it against a local socket that misbehaves.
@@ -132,6 +135,11 @@ Add new requests to `CurrentApps` as the apps start sending them. Don't change a
 `MetronShapesTest` fails until `server/src/test/resources/metron-shapes.json` says the same; copy the new shapes from its
 message. Then check them against Metron with `scripts/metron-drift.py`
 ([docs/DATA-SOURCES.md](docs/DATA-SOURCES.md#checking-for-drift)), and run it now and then anyway.
+
+### When an eBay DTO changes
+
+The same goes for `EbayShapesTest`, `server/src/test/resources/ebay-shapes.json` and `scripts/ebay-drift.py`
+([docs/MARKETPLACE.md](docs/MARKETPLACE.md#checking-for-drift)).
 
 ## 🧹 Formatting
 

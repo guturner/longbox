@@ -118,25 +118,6 @@ class BoxJourneyTest {
     }
 
     @Test
-    fun testComicsArePickedInsideTheBox() = Longbox.serve {
-        seedBoxWithDivider()
-        app {
-            // Given
-            openTheBox()
-            flip()
-            waitForText("2 of 4")
-
-            // When: the comic showing is long-pressed to pick it, then tapped to put it back
-            onAllNodes(hasText("2 of 4"))[0].performTouchInput { longClick(Offset(center.x, top - 900f)) }
-            waitForText("1 selected")
-            onAllNodes(hasText("2 of 4"))[0].performTouchInput { click(Offset(center.x, top - 900f)) }
-
-            // Then
-            waitForNoText("1 selected")
-        }
-    }
-
-    @Test
     fun testAScanMetronDoesNotKnowCanBeLookedAtAndRemovedInsideTheBox() = Longbox.serve {
         // Given: a scan into the box that Metron has no issue for
         val account = seed(scans = emptyMap(), boxed = emptyMap())

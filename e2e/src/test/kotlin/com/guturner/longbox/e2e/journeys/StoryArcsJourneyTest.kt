@@ -130,15 +130,6 @@ class StoryArcsJourneyTest {
     }
 
     @Test
-    fun testWithNoArcsTheListSaysHowToAddOne() = Longbox.serve {
-        seed(scans = emptyMap(), boxed = emptyMap(), boxes = emptyMap())
-        app {
-            openStoryArcs()
-            waitForText("No arcs yet.", substring = true)
-        }
-    }
-
-    @Test
     fun testAnArcFromTheCatalogIsFoundAndAddedWithAnAlias() = Longbox.serve {
         // Given: only Absolute Batman is collected, so the Court of Owls isn't one of the user's arcs yet
         val account = seed(
@@ -163,18 +154,6 @@ class StoryArcsJourneyTest {
 
             // Then
             eventuallyNow<Any> { account.arcs().takeIf { arcs -> arcs.any { it.name == "Court of Owls" && it.alias == "Owls" } } }
-        }
-    }
-
-    @Test
-    fun testACatalogSearchWithNoMatchSaysSo() = Longbox.serve {
-        seed()
-        app {
-            openStoryArcs()
-            clickDescribed("Add an arc")
-            typeInDialog("Xyzzy")
-            waitForText("No arcs match.")
-            click("Cancel")
         }
     }
 }
