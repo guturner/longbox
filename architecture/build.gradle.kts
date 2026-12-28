@@ -28,7 +28,7 @@ val webSources = rootProject.layout.projectDirectory.dir("webApp/src")
 
 // Every module's tests, read as source: ArchUnit only sees the code they test.
 val testSources = fileTree(rootProject.layout.projectDirectory) {
-    include("**/src/test/**/*.kt", "**/src/testFixtures/**/*.kt", "**/src/*Test/**/*.kt")
+    include("**/src/test/**/*.kt", "**/src/testFixtures/**/*.kt", "**/src/*Test/**/*.kt", "shared/testing/src/**/*.kt")
     exclude("**/build/**")
 }
 

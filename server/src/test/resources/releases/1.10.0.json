@@ -1,0 +1,1658 @@
+[
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/google",
+    "body": {
+      "idToken": "google-id-token-owner",
+      "client": "native"
+    },
+    "keeps": {
+      "access": "accessToken",
+      "refresh": "refreshToken"
+    },
+    "status": 200,
+    "answer": {
+      "accessToken": "{access}",
+      "accessTokenExpiresInSeconds": 900,
+      "refreshToken": "{refresh}"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/auth/me",
+    "status": 200,
+    "answer": {
+      "email": "guy@example.com",
+      "displayName": "Guy"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/containers",
+    "body": {
+      "name": "Long Box 1",
+      "kind": "LONG_BOX",
+      "clientMutationId": "make-box"
+    },
+    "keeps": {
+      "box": "id"
+    },
+    "status": 201,
+    "answer": {
+      "id": "{box}",
+      "name": "Long Box 1",
+      "kind": "LONG_BOX",
+      "entryCount": 0,
+      "createdAtEpochMillis": 1798426357722,
+      "sortOrder": 1
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/containers",
+    "body": {
+      "name": "",
+      "kind": "SHORT_BOX"
+    },
+    "keeps": {
+      "other": "id"
+    },
+    "status": 201,
+    "answer": {
+      "id": "{other}",
+      "name": "New Short Box",
+      "kind": "SHORT_BOX",
+      "entryCount": 0,
+      "createdAtEpochMillis": 1798426357770,
+      "sortOrder": 2,
+      "autoNamed": true
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/collection/scans",
+    "body": {
+      "code": "759606095582",
+      "addOn": "00111",
+      "clientMutationId": "scan-1",
+      "targetContainerId": "{box}"
+    },
+    "keeps": {
+      "comic": "id"
+    },
+    "status": 202,
+    "answer": {
+      "id": "{comic}",
+      "scannedCode": "75960609558200111",
+      "status": "PENDING",
+      "addedAtEpochMillis": 1798426357805,
+      "containerId": "{box}",
+      "containerName": "Long Box 1"
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/collection/{comic}/lookup",
+    "body": {
+      "action": "PAUSE"
+    },
+    "status": 200,
+    "answer": {
+      "id": "{comic}",
+      "scannedCode": "75960609558200111",
+      "status": "PENDING",
+      "addedAtEpochMillis": 1798426357805,
+      "containerId": "{box}",
+      "containerName": "Long Box 1",
+      "lookupPaused": true
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/collection/{comic}/lookup",
+    "body": {
+      "action": "RESUME"
+    },
+    "status": 200,
+    "answer": {
+      "id": "{comic}",
+      "scannedCode": "75960609558200111",
+      "status": "PENDING",
+      "addedAtEpochMillis": 1798426357805,
+      "containerId": "{box}",
+      "containerName": "Long Box 1"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/collection/scans",
+    "body": {
+      "code": "071486024989",
+      "addOn": "00111",
+      "clientMutationId": "scan-2"
+    },
+    "keeps": {
+      "unmatched": "id"
+    },
+    "status": 202,
+    "answer": {
+      "id": "{unmatched}",
+      "scannedCode": "07148602498900111",
+      "status": "PENDING",
+      "addedAtEpochMillis": 1798426357905
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/collection",
+    "afterLookups": true,
+    "status": 200,
+    "answer": {
+      "entries": [
+        {
+          "id": "{comic}",
+          "scannedCode": "75960609558200111",
+          "status": "IN_BOX",
+          "comic": {
+            "id": 140000,
+            "publisher": {
+              "id": 43097,
+              "name": "DC Comics"
+            },
+            "series": {
+              "id": 9000,
+              "name": "Absolute Batman",
+              "sortName": "Absolute Batman",
+              "volume": 1,
+              "yearBegan": 2024
+            },
+            "number": "1",
+            "title": "The Zoo, Part One",
+            "storeDate": "2026-12-16",
+            "summary": "A Batman with nothing but his wits.",
+            "coverA": {
+              "name": "Cover A",
+              "upc": "75960609558200111"
+            },
+            "credits": [
+              {
+                "creator": {
+                  "id": 10,
+                  "name": "Scott Snyder"
+                },
+                "roles": [
+                  "WRITER"
+                ]
+              }
+            ],
+            "storyArcs": [
+              {
+                "id": 501,
+                "name": "The Zoo"
+              }
+            ],
+            "upc": "75960609558200111",
+            "characters": [
+              {
+                "id": 1400000,
+                "name": "Batman"
+              }
+            ]
+          },
+          "addedAtEpochMillis": 1798426357805,
+          "containerId": "{box}",
+          "containerName": "Long Box 1"
+        },
+        {
+          "id": "{unmatched}",
+          "scannedCode": "07148602498900111",
+          "status": "LOOKUP_FAILED",
+          "addedAtEpochMillis": 1798426357905
+        }
+      ]
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/collection/{unmatched}/link",
+    "body": {
+      "comicId": 140000
+    },
+    "status": 200,
+    "answer": {
+      "id": "{unmatched}",
+      "scannedCode": "07148602498900111",
+      "status": "IN_STACK",
+      "comic": {
+        "id": 140000,
+        "publisher": {
+          "id": 43097,
+          "name": "DC Comics"
+        },
+        "series": {
+          "id": 9000,
+          "name": "Absolute Batman",
+          "sortName": "Absolute Batman",
+          "volume": 1,
+          "yearBegan": 2024
+        },
+        "number": "1",
+        "title": "The Zoo, Part One",
+        "storeDate": "2026-12-16",
+        "summary": "A Batman with nothing but his wits.",
+        "coverA": {
+          "name": "Cover A",
+          "upc": "75960609558200111"
+        },
+        "credits": [
+          {
+            "creator": {
+              "id": 10,
+              "name": "Scott Snyder"
+            },
+            "roles": [
+              "WRITER"
+            ]
+          }
+        ],
+        "storyArcs": [
+          {
+            "id": 501,
+            "name": "The Zoo"
+          }
+        ],
+        "upc": "75960609558200111",
+        "characters": [
+          {
+            "id": 1400000,
+            "name": "Batman"
+          }
+        ]
+      },
+      "addedAtEpochMillis": 1798426357905,
+      "linkedByHand": true
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/collection/{unmatched}/link",
+    "status": 200,
+    "answer": {
+      "id": "{unmatched}",
+      "scannedCode": "07148602498900111",
+      "status": "PENDING",
+      "addedAtEpochMillis": 1798426357905
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/collection/comics/140000/alias",
+    "body": {
+      "title": "Batman: Absolute",
+      "issueNumber": "0.5"
+    },
+    "status": 200,
+    "answer": {
+      "title": "Batman: Absolute",
+      "issueNumber": "0.5"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/comics/140000",
+    "status": 200,
+    "answer": {
+      "id": 140000,
+      "publisher": {
+        "id": 43097,
+        "name": "DC Comics"
+      },
+      "series": {
+        "id": 9000,
+        "name": "Absolute Batman",
+        "sortName": "Absolute Batman",
+        "volume": 1,
+        "yearBegan": 2024
+      },
+      "number": "1",
+      "title": "The Zoo, Part One",
+      "storeDate": "2026-12-16",
+      "summary": "A Batman with nothing but his wits.",
+      "coverA": {
+        "name": "Cover A",
+        "upc": "75960609558200111"
+      },
+      "credits": [
+        {
+          "creator": {
+            "id": 10,
+            "name": "Scott Snyder"
+          },
+          "roles": [
+            "WRITER"
+          ]
+        }
+      ],
+      "storyArcs": [
+        {
+          "id": 501,
+          "name": "The Zoo"
+        }
+      ],
+      "upc": "75960609558200111",
+      "characters": [
+        {
+          "id": 1400000,
+          "name": "Batman"
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/creators/10",
+    "status": 200,
+    "answer": {
+      "id": 10,
+      "name": "Scott Snyder",
+      "bio": "Writer of Batman and Absolute Batman.",
+      "birth": "1976-01-01"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/arcs/501",
+    "status": 200,
+    "answer": {
+      "id": 501,
+      "name": "The Zoo",
+      "description": "Bruce Wayne, without the fortune."
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/releases?from=2026-12-13&to=2026-12-19&publisher=DC%20Comics",
+    "status": 200,
+    "answer": {
+      "from": "2026-12-13",
+      "to": "2026-12-19",
+      "comics": [
+        {
+          "id": 140000,
+          "publisher": {
+            "id": 0,
+            "name": "DC Comics"
+          },
+          "series": {
+            "id": 9000,
+            "name": "Absolute Batman",
+            "sortName": "Absolute Batman",
+            "volume": 1,
+            "yearBegan": 0
+          },
+          "number": "1",
+          "storeDate": "2026-12-16",
+          "coverA": {
+            "name": "Cover A"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/publishers?q=dc",
+    "status": 200,
+    "answer": {
+      "publishers": [
+        {
+          "id": 43097,
+          "name": "DC Comics"
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/series?q=batman",
+    "status": 200,
+    "answer": {
+      "series": [
+        {
+          "id": 9000,
+          "displayName": "Absolute Batman (2024)",
+          "publisher": {
+            "id": 43097,
+            "name": "DC Comics"
+          },
+          "yearBegan": 2024,
+          "issueCount": 1
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/arcs?q=zoo",
+    "status": 200,
+    "answer": {
+      "arcs": [
+        {
+          "id": 501,
+          "name": "The Zoo"
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/issues?seriesId=9000&number=1",
+    "status": 200,
+    "answer": {
+      "issues": [
+        {
+          "id": 140000,
+          "publisher": {
+            "id": 43097,
+            "name": "DC Comics"
+          },
+          "series": {
+            "id": 9000,
+            "name": "Absolute Batman",
+            "sortName": "Absolute Batman",
+            "volume": 1,
+            "yearBegan": 2024
+          },
+          "number": "1",
+          "title": "The Zoo, Part One",
+          "storeDate": "2026-12-16",
+          "summary": "A Batman with nothing but his wits.",
+          "coverA": {
+            "name": "Cover A",
+            "upc": "75960609558200111"
+          },
+          "credits": [
+            {
+              "creator": {
+                "id": 10,
+                "name": "Scott Snyder"
+              },
+              "roles": [
+                "WRITER"
+              ]
+            }
+          ],
+          "storyArcs": [
+            {
+              "id": 501,
+              "name": "The Zoo"
+            }
+          ],
+          "upc": "75960609558200111",
+          "characters": [
+            {
+              "id": 1400000,
+              "name": "Batman"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/issues?barcode=75960609558200111",
+    "status": 200,
+    "answer": {
+      "issues": [
+        {
+          "id": 140000,
+          "publisher": {
+            "id": 43097,
+            "name": "DC Comics"
+          },
+          "series": {
+            "id": 9000,
+            "name": "Absolute Batman",
+            "sortName": "Absolute Batman",
+            "volume": 1,
+            "yearBegan": 2024
+          },
+          "number": "1",
+          "title": "The Zoo, Part One",
+          "storeDate": "2026-12-16",
+          "summary": "A Batman with nothing but his wits.",
+          "coverA": {
+            "name": "Cover A",
+            "upc": "75960609558200111"
+          },
+          "credits": [
+            {
+              "creator": {
+                "id": 10,
+                "name": "Scott Snyder"
+              },
+              "roles": [
+                "WRITER"
+              ]
+            }
+          ],
+          "storyArcs": [
+            {
+              "id": 501,
+              "name": "The Zoo"
+            }
+          ],
+          "upc": "75960609558200111",
+          "characters": [
+            {
+              "id": 1400000,
+              "name": "Batman"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/containers/{box}",
+    "body": {
+      "name": "Events"
+    },
+    "status": 200,
+    "answer": {
+      "id": "{box}",
+      "name": "Events",
+      "kind": "LONG_BOX",
+      "entryCount": 1,
+      "createdAtEpochMillis": 1798426357718,
+      "sortOrder": 1
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/containers/{box}/label",
+    "body": {
+      "logo": "BATMAN",
+      "text": "BATS",
+      "textPosition": "BELOW",
+      "showInQr": false
+    },
+    "status": 200,
+    "answer": {
+      "id": "{box}",
+      "name": "Events",
+      "kind": "LONG_BOX",
+      "entryCount": 1,
+      "createdAtEpochMillis": 1798426357718,
+      "labelLogo": "BATMAN",
+      "labelText": "BATS",
+      "labelTextPosition": "BELOW",
+      "labelShowInQr": false,
+      "sortOrder": 1
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/containers/{box}/entry-sort",
+    "body": {
+      "levels": [
+        {
+          "field": "TITLE",
+          "ascending": false
+        }
+      ]
+    },
+    "status": 200,
+    "answer": {
+      "id": "{box}",
+      "name": "Events",
+      "kind": "LONG_BOX",
+      "entryCount": 1,
+      "createdAtEpochMillis": 1798426357718,
+      "labelLogo": "BATMAN",
+      "labelText": "BATS",
+      "labelTextPosition": "BELOW",
+      "labelShowInQr": false,
+      "sortOrder": 1,
+      "entrySort": [
+        {
+          "field": "TITLE",
+          "ascending": false
+        }
+      ]
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/containers/library-sort",
+    "body": {
+      "levels": [
+        {
+          "field": "TITLE"
+        }
+      ]
+    },
+    "status": 200,
+    "answer": {
+      "levels": [
+        {
+          "field": "TITLE"
+        }
+      ]
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/containers/order",
+    "body": {
+      "containerIds": [
+        "{other}",
+        "{box}"
+      ]
+    },
+    "status": 204
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/containers/layout",
+    "body": {
+      "slots": [
+        "{box}",
+        null,
+        "{other}"
+      ]
+    },
+    "status": 200,
+    "answer": {
+      "containers": [
+        {
+          "id": "{box}",
+          "name": "Events",
+          "kind": "LONG_BOX",
+          "entryCount": 1,
+          "createdAtEpochMillis": 1798426357718,
+          "labelLogo": "BATMAN",
+          "labelText": "BATS",
+          "labelTextPosition": "BELOW",
+          "labelShowInQr": false,
+          "sortOrder": 1,
+          "entrySort": [
+            {
+              "field": "TITLE",
+              "ascending": false
+            }
+          ]
+        },
+        {
+          "id": "{other}",
+          "name": "New Short Box",
+          "kind": "SHORT_BOX",
+          "entryCount": 0,
+          "createdAtEpochMillis": 1798426357769,
+          "sortOrder": 3,
+          "autoNamed": true
+        }
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/containers/{box}/dividers",
+    "body": {
+      "title": "1.1 Owls",
+      "color": "PINK"
+    },
+    "keeps": {
+      "divider": "dividers.0.id"
+    },
+    "status": 201,
+    "answer": {
+      "id": "{box}",
+      "name": "Events",
+      "kind": "LONG_BOX",
+      "entryCount": 1,
+      "createdAtEpochMillis": 1798426357718,
+      "labelLogo": "BATMAN",
+      "labelText": "BATS",
+      "labelTextPosition": "BELOW",
+      "labelShowInQr": false,
+      "sortOrder": 1,
+      "entrySort": [
+        {
+          "field": "TITLE",
+          "ascending": false
+        }
+      ],
+      "dividers": [
+        {
+          "id": "{divider}",
+          "title": "1.1 Owls",
+          "color": "PINK",
+          "position": 0
+        }
+      ]
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/containers/{box}/dividers/{divider}",
+    "body": {
+      "title": "1.2 Joker",
+      "color": "GREEN"
+    },
+    "status": 200,
+    "answer": {
+      "id": "{box}",
+      "name": "Events",
+      "kind": "LONG_BOX",
+      "entryCount": 1,
+      "createdAtEpochMillis": 1798426357718,
+      "labelLogo": "BATMAN",
+      "labelText": "BATS",
+      "labelTextPosition": "BELOW",
+      "labelShowInQr": false,
+      "sortOrder": 1,
+      "entrySort": [
+        {
+          "field": "TITLE",
+          "ascending": false
+        }
+      ],
+      "dividers": [
+        {
+          "id": "{divider}",
+          "title": "1.2 Joker",
+          "color": "GREEN",
+          "position": 0
+        }
+      ]
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/containers/{box}/dividers/{divider}/position",
+    "body": {
+      "position": 1
+    },
+    "status": 200,
+    "answer": {
+      "id": "{box}",
+      "name": "Events",
+      "kind": "LONG_BOX",
+      "entryCount": 1,
+      "createdAtEpochMillis": 1798426357718,
+      "labelLogo": "BATMAN",
+      "labelText": "BATS",
+      "labelTextPosition": "BELOW",
+      "labelShowInQr": false,
+      "sortOrder": 1,
+      "entrySort": [
+        {
+          "field": "TITLE",
+          "ascending": false
+        }
+      ],
+      "dividers": [
+        {
+          "id": "{divider}",
+          "title": "1.2 Joker",
+          "color": "GREEN",
+          "position": 1
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/containers",
+    "status": 200,
+    "answer": {
+      "containers": [
+        {
+          "id": "{box}",
+          "name": "Events",
+          "kind": "LONG_BOX",
+          "entryCount": 1,
+          "createdAtEpochMillis": 1798426357718,
+          "labelLogo": "BATMAN",
+          "labelText": "BATS",
+          "labelTextPosition": "BELOW",
+          "labelShowInQr": false,
+          "sortOrder": 1,
+          "entrySort": [
+            {
+              "field": "TITLE",
+              "ascending": false
+            }
+          ],
+          "dividers": [
+            {
+              "id": "{divider}",
+              "title": "1.2 Joker",
+              "color": "GREEN",
+              "position": 1
+            }
+          ]
+        },
+        {
+          "id": "{other}",
+          "name": "New Short Box",
+          "kind": "SHORT_BOX",
+          "entryCount": 0,
+          "createdAtEpochMillis": 1798426357769,
+          "sortOrder": 3,
+          "autoNamed": true
+        }
+      ],
+      "librarySort": {
+        "levels": [
+          {
+            "field": "TITLE"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/containers/{box}/dividers/{divider}",
+    "status": 200,
+    "answer": {
+      "id": "{box}",
+      "name": "Events",
+      "kind": "LONG_BOX",
+      "entryCount": 1,
+      "createdAtEpochMillis": 1798426357718,
+      "labelLogo": "BATMAN",
+      "labelText": "BATS",
+      "labelTextPosition": "BELOW",
+      "labelShowInQr": false,
+      "sortOrder": 1,
+      "entrySort": [
+        {
+          "field": "TITLE",
+          "ascending": false
+        }
+      ]
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/containers/{box}/entries/{comic}",
+    "status": 204
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/containers/{box}/entries",
+    "body": {
+      "entryId": "{comic}"
+    },
+    "status": 200,
+    "answer": {
+      "id": "{comic}",
+      "scannedCode": "75960609558200111",
+      "status": "IN_BOX",
+      "comic": {
+        "id": 140000,
+        "publisher": {
+          "id": 43097,
+          "name": "DC Comics"
+        },
+        "series": {
+          "id": 9000,
+          "name": "Absolute Batman",
+          "sortName": "Absolute Batman",
+          "volume": 1,
+          "yearBegan": 2024
+        },
+        "number": "1",
+        "title": "The Zoo, Part One",
+        "storeDate": "2026-12-16",
+        "summary": "A Batman with nothing but his wits.",
+        "coverA": {
+          "name": "Cover A",
+          "upc": "75960609558200111"
+        },
+        "credits": [
+          {
+            "creator": {
+              "id": 10,
+              "name": "Scott Snyder"
+            },
+            "roles": [
+              "WRITER"
+            ]
+          }
+        ],
+        "storyArcs": [
+          {
+            "id": 501,
+            "name": "The Zoo"
+          }
+        ],
+        "upc": "75960609558200111",
+        "characters": [
+          {
+            "id": 1400000,
+            "name": "Batman"
+          }
+        ]
+      },
+      "addedAtEpochMillis": 1798426357805,
+      "containerId": "{box}",
+      "containerName": "Events",
+      "alias": {
+        "title": "Batman: Absolute",
+        "issueNumber": "0.5"
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/story-arcs",
+    "body": {
+      "name": "Reading order",
+      "description": "Mine.",
+      "color": "RED",
+      "alias": "1.1"
+    },
+    "keeps": {
+      "arc": "id"
+    },
+    "status": 201,
+    "answer": {
+      "id": "{arc}",
+      "name": "Reading order",
+      "description": "Mine.",
+      "color": "RED",
+      "alias": "1.1"
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/story-arcs/{arc}",
+    "body": {
+      "name": "Reading order",
+      "color": "GREEN"
+    },
+    "status": 200,
+    "answer": {
+      "id": "{arc}",
+      "name": "Reading order",
+      "color": "GREEN"
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/story-arcs/sort",
+    "body": {
+      "field": "NAME",
+      "ascending": false
+    },
+    "status": 200,
+    "answer": {
+      "field": "NAME",
+      "ascending": false
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/story-arcs/{arc}/entries",
+    "body": {
+      "entryIds": [
+        "{comic}"
+      ]
+    },
+    "status": 204
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/story-arcs",
+    "status": 200,
+    "answer": {
+      "arcs": [
+        {
+          "id": "{arc}",
+          "name": "Reading order",
+          "color": "GREEN"
+        },
+        {
+          "id": "4787ee60-9cb0-43c7-82a7-df165fe71c16",
+          "name": "The Zoo",
+          "catalogId": 501
+        }
+      ],
+      "sort": {
+        "field": "NAME",
+        "ascending": false
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/collection",
+    "afterLookups": true,
+    "status": 200,
+    "answer": {
+      "entries": [
+        {
+          "id": "{comic}",
+          "scannedCode": "75960609558200111",
+          "status": "IN_BOX",
+          "comic": {
+            "id": 140000,
+            "publisher": {
+              "id": 43097,
+              "name": "DC Comics"
+            },
+            "series": {
+              "id": 9000,
+              "name": "Absolute Batman",
+              "sortName": "Absolute Batman",
+              "volume": 1,
+              "yearBegan": 2024
+            },
+            "number": "1",
+            "title": "The Zoo, Part One",
+            "storeDate": "2026-12-16",
+            "summary": "A Batman with nothing but his wits.",
+            "coverA": {
+              "name": "Cover A",
+              "upc": "75960609558200111"
+            },
+            "credits": [
+              {
+                "creator": {
+                  "id": 10,
+                  "name": "Scott Snyder"
+                },
+                "roles": [
+                  "WRITER"
+                ]
+              }
+            ],
+            "storyArcs": [
+              {
+                "id": 501,
+                "name": "The Zoo"
+              }
+            ],
+            "upc": "75960609558200111",
+            "characters": [
+              {
+                "id": 1400000,
+                "name": "Batman"
+              }
+            ]
+          },
+          "addedAtEpochMillis": 1798426357805,
+          "containerId": "{box}",
+          "containerName": "Events",
+          "userStoryArcs": [
+            {
+              "id": "{arc}",
+              "name": "Reading order",
+              "color": "GREEN"
+            }
+          ],
+          "alias": {
+            "title": "Batman: Absolute",
+            "issueNumber": "0.5"
+          }
+        },
+        {
+          "id": "{unmatched}",
+          "scannedCode": "07148602498900111",
+          "status": "LOOKUP_FAILED",
+          "addedAtEpochMillis": 1798426357905
+        }
+      ]
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/story-arcs/{arc}/entries/{comic}",
+    "status": 204
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/story-arcs/{arc}",
+    "status": 204
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/pull-list/changes",
+    "body": {
+      "changes": [
+        {
+          "type": "add_entry",
+          "entry": {
+            "type": "publisher",
+            "name": "DC Comics",
+            "excludedSeries": [
+              {
+                "id": 1,
+                "name": "Teen Titans Go!"
+              }
+            ]
+          }
+        },
+        {
+          "type": "add_entry",
+          "entry": {
+            "type": "series",
+            "id": 9000,
+            "name": "Absolute Batman",
+            "publisherName": "DC Comics",
+            "fromIssue": "1",
+            "toIssue": "12"
+          }
+        },
+        {
+          "type": "remove_entry",
+          "entry": {
+            "type": "series",
+            "id": 9000,
+            "name": "Absolute Batman",
+            "publisherName": "DC Comics",
+            "fromIssue": "1",
+            "toIssue": "12"
+          }
+        },
+        {
+          "type": "mark",
+          "mark": {
+            "weekStart": "{thisWeek}",
+            "comicBookId": 140000,
+            "kind": "PICKED_UP"
+          },
+          "marked": true
+        }
+      ]
+    },
+    "status": 200,
+    "answer": {
+      "entries": [
+        {
+          "type": "publisher",
+          "name": "DC Comics",
+          "excludedSeries": [
+            {
+              "id": 1,
+              "name": "Teen Titans Go!"
+            }
+          ]
+        }
+      ],
+      "marks": [
+        {
+          "weekStart": "{thisWeek}",
+          "comicBookId": 140000,
+          "kind": "PICKED_UP"
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/pull-list",
+    "status": 200,
+    "answer": {
+      "entries": [
+        {
+          "type": "publisher",
+          "name": "DC Comics",
+          "excludedSeries": [
+            {
+              "id": 1,
+              "name": "Teen Titans Go!"
+            }
+          ]
+        }
+      ],
+      "marks": [
+        {
+          "weekStart": "{thisWeek}",
+          "comicBookId": 140000,
+          "kind": "PICKED_UP"
+        }
+      ]
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/marketplace/preferred-sellers",
+    "body": {
+      "sellers": [
+        "mycomicshop"
+      ]
+    },
+    "status": 200,
+    "answer": {
+      "sellers": [
+        "mycomicshop"
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/marketplace/preferred-sellers",
+    "status": 200,
+    "answer": {
+      "sellers": [
+        "mycomicshop"
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/marketplace/preferred-listing?series=Absolute%20Batman&issue=1",
+    "status": 200,
+    "answer": {
+      "seller": "mycomicshop",
+      "listingUrl": "https://www.ebay.com/itm/632862"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/marketplace/listings?series=Absolute%20Batman&issue=1&printing=1&grade=NEAR_MINT&slab=RAW",
+    "status": 200,
+    "answer": {
+      "listings": [
+        {
+          "title": "Absolute Batman #1 NM 9.4",
+          "price": {
+            "minorUnits": 499,
+            "currency": "USD"
+          },
+          "shipping": {
+            "minorUnits": 499,
+            "currency": "USD"
+          },
+          "buyingOptions": [
+            "BUY_IT_NOW"
+          ],
+          "condition": "Very Good",
+          "numericGrade": 9.4,
+          "listingUrl": "https://www.ebay.com/itm/632862"
+        }
+      ],
+      "gradeMatched": true,
+      "fetchedAtEpochMillis": 1798426359141
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/api-usage?range=hour",
+    "status": 200,
+    "answer": {
+      "range": "hour",
+      "bucketStarts": [
+        1798422780000,
+        1798422840000,
+        1798422900000,
+        1798422960000,
+        1798423020000,
+        1798423080000,
+        1798423140000,
+        1798423200000,
+        1798423260000,
+        1798423320000,
+        1798423380000,
+        1798423440000,
+        1798423500000,
+        1798423560000,
+        1798423620000,
+        1798423680000,
+        1798423740000,
+        1798423800000,
+        1798423860000,
+        1798423920000,
+        1798423980000,
+        1798424040000,
+        1798424100000,
+        1798424160000,
+        1798424220000,
+        1798424280000,
+        1798424340000,
+        1798424400000,
+        1798424460000,
+        1798424520000,
+        1798424580000,
+        1798424640000,
+        1798424700000,
+        1798424760000,
+        1798424820000,
+        1798424880000,
+        1798424940000,
+        1798425000000,
+        1798425060000,
+        1798425120000,
+        1798425180000,
+        1798425240000,
+        1798425300000,
+        1798425360000,
+        1798425420000,
+        1798425480000,
+        1798425540000,
+        1798425600000,
+        1798425660000,
+        1798425720000,
+        1798425780000,
+        1798425840000,
+        1798425900000,
+        1798425960000,
+        1798426020000,
+        1798426080000,
+        1798426140000,
+        1798426200000,
+        1798426260000,
+        1798426320000
+      ],
+      "providers": [
+        {
+          "provider": "metron",
+          "resources": [
+            "series",
+            "arc",
+            "publisher",
+            "issue",
+            "creator"
+          ],
+          "limits": [
+            {
+              "key": "burst",
+              "requests": 10000,
+              "windowSeconds": 60,
+              "warnAt": 9000,
+              "blockAt": 10000
+            }
+          ],
+          "statuses": [
+            {
+              "limitKey": "burst",
+              "used": 12,
+              "remaining": 9988,
+              "resetsAt": 1798426380000,
+              "source": "ESTIMATED"
+            }
+          ],
+          "requests": [
+            {
+              "bucket": 59,
+              "resource": "arc",
+              "outcome": "SUCCEEDED",
+              "count": 2
+            },
+            {
+              "bucket": 59,
+              "resource": "creator",
+              "outcome": "SUCCEEDED",
+              "count": 1
+            },
+            {
+              "bucket": 59,
+              "resource": "issue",
+              "outcome": "SUCCEEDED",
+              "count": 7
+            },
+            {
+              "bucket": 59,
+              "resource": "publisher",
+              "outcome": "SUCCEEDED",
+              "count": 1
+            },
+            {
+              "bucket": 59,
+              "resource": "series",
+              "outcome": "SUCCEEDED",
+              "count": 1
+            }
+          ],
+          "windows": [
+            {
+              "limitKey": "burst",
+              "peaks": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                12
+              ]
+            }
+          ]
+        },
+        {
+          "provider": "ebay",
+          "resources": [
+            "browse"
+          ],
+          "limits": [
+            {
+              "key": "daily",
+              "requests": 5000,
+              "windowSeconds": 86400,
+              "warnAt": 3750,
+              "blockAt": 5000
+            }
+          ],
+          "statuses": [
+            {
+              "limitKey": "daily",
+              "used": 3,
+              "remaining": 4997,
+              "resetsAt": 1798512720000,
+              "source": "ESTIMATED"
+            }
+          ],
+          "requests": [
+            {
+              "bucket": 59,
+              "resource": "browse",
+              "outcome": "SUCCEEDED",
+              "count": 3
+            }
+          ],
+          "windows": [
+            {
+              "limitKey": "daily",
+              "peaks": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                3
+              ]
+            }
+          ]
+        }
+      ],
+      "generatedAt": 1798426359173
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/diagnostics",
+    "status": 200,
+    "answer": {
+      "generatedAt": 1798426359224,
+      "startedAt": 1798426356981,
+      "memoryUsedMegabytes": 88,
+      "memoryMaxMegabytes": 512,
+      "database": {
+        "reachable": true,
+        "responseMillis": 3,
+        "schemaVersion": "29",
+        "idleConnections": 5,
+        "maxConnections": 5
+      },
+      "integrations": [
+        {
+          "provider": "metron",
+          "status": "READY",
+          "jobs": [
+            "catalog",
+            "storyArcs",
+            "issueSummaries",
+            "characters"
+          ]
+        },
+        {
+          "provider": "comicvine",
+          "status": "NO_KEYS"
+        },
+        {
+          "provider": "ebay",
+          "status": "READY",
+          "jobs": [
+            "marketplace"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/collection/{comic}",
+    "status": 204
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/containers/{box}",
+    "status": 204
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/refresh",
+    "body": {
+      "refreshToken": "{refresh}"
+    },
+    "keeps": {
+      "access": "accessToken",
+      "refresh": "refreshToken"
+    },
+    "status": 200,
+    "answer": {
+      "accessToken": "{access}",
+      "accessTokenExpiresInSeconds": 900,
+      "refreshToken": "{refresh}"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/logout",
+    "status": 204
+  }
+]

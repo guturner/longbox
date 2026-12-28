@@ -169,7 +169,7 @@ class Integrations(
             val integrations = config.integrations
             validate(integrations)
 
-            val apiUsage = ApiUsageService(JdbcApiUsageStore(db))
+            val apiUsage = ApiUsageService(JdbcApiUsageStore(db), nowMillis = { outside.clock().toEpochMilli() })
             val comicVineSettings = integrations.settings(IntegrationId.COMICVINE)
             val comicVineLimits = ComicVineLimits(
                 // A per-resource hourly limit in the file sets the budget; requestsPerHour is the older way to say it.
@@ -190,7 +190,7 @@ class Integrations(
                 usage = apiUsage,
                 guard = guards.getValue(IntegrationId.METRON),
             )
-            val catalog = CachedMetronCatalog(db, metron)
+            val catalog = CachedMetronCatalog(db, metron, now = outside.clock)
             val monitored = mutableListOf(MonitoredProvider(IntegrationId.METRON, metronLimits, reporter = metron))
 
             val comicVine = config.comicVine?.takeIf { integrations.isEnabled(IntegrationId.COMICVINE) }?.let { comicVineConfig ->
@@ -210,6 +210,7 @@ class Integrations(
                         usage = apiUsage,
                     ),
                     crossReferences = catalog,
+                    now = outside.clock,
                     answersCharacters = IntegrationId.COMICVINE in integrations.providersFor(Capability.CHARACTERS),
                 )
             }
@@ -218,7 +219,7 @@ class Integrations(
                 // One guard for token and search, so a rejected key stops every eBay request until restart.
                 val guard = EbayCredentialGuard().also { guards[IntegrationId.EBAY] = it }
                 val http = outside.ebayHttp()
-                val tokens = EbayTokenProvider(ebayConfig, http, guard)
+                val tokens = EbayTokenProvider(ebayConfig, http, guard, now = outside.clock)
                 val ebayLimits = limits(IntegrationId.EBAY)
                 // eBay publishes a daily limit only; Longbox also spreads a burst of price checks out.
                 val limiter = rateLimiterFor(ebayLimits, pacing = listOf(RateLimiter.Window(RateLimiter.MINUTE, EBAY_REQUESTS_PER_MINUTE, waits = true)))
@@ -228,7 +229,7 @@ class Integrations(
                     resources = listOf(EbayBrowseClient.RESOURCE),
                     reporter = EbayAnalyticsClient(ebayConfig, tokens, guard, http),
                 )
-                EbayMarketplace(EbayBrowseClient(ebayConfig, tokens, limiter, guard, http, usage = apiUsage))
+                EbayMarketplace(EbayBrowseClient(ebayConfig, tokens, limiter, guard, http, usage = apiUsage), now = outside.clock)
             }
             apiUsage.monitor(monitored)
 

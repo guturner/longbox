@@ -5,22 +5,10 @@ import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.marketplace.dtos.MarketplaceListingsResponse
 import com.guturner.longbox.contract.marketplace.dtos.PreferredListingDto
 import com.guturner.longbox.contract.marketplace.dtos.PreferredSellersDto
-import com.guturner.longbox.domain.common.Result
-import com.guturner.longbox.domain.marketplace.entities.BuyingOption
-import com.guturner.longbox.domain.marketplace.entities.ComicBookGrade
-import com.guturner.longbox.domain.marketplace.entities.MarketplaceListing
-import com.guturner.longbox.domain.marketplace.entities.MarketplaceListings
-import com.guturner.longbox.domain.marketplace.entities.Money
-import com.guturner.longbox.domain.marketplace.entities.PreferredListing
-import com.guturner.longbox.domain.marketplace.entities.PriceCheck
-import com.guturner.longbox.domain.marketplace.entities.SellerLookup
-import com.guturner.longbox.domain.marketplace.entities.SlabPreference
-import com.guturner.longbox.domain.marketplace.repositories.ComicBookMarketplaceRepository
-import com.guturner.longbox.server.TestSessions
-import com.guturner.longbox.server.jsonClient
-import com.guturner.longbox.server.longboxApi
-import com.guturner.longbox.server.marketplace.ports.PreferredSellerStore
-import com.guturner.longbox.server.marketplace.services.MarketplaceService
+import com.guturner.longbox.server.FakeEbay
+import com.guturner.longbox.server.ServerUnderTest
+import com.guturner.longbox.server.common.EbayConfig
+import com.guturner.longbox.server.longboxServer
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -29,58 +17,20 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
-import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class MarketplaceRoutesTest {
 
-    private val sessions = TestSessions()
+    /** With eBay's keys, or without them ([configured] false), as when EBAY_CLIENT_ID and EBAY_CLIENT_SECRET aren't set. */
+    private fun longbox(
+        configured: Boolean = true,
+        test: suspend ServerUnderTest.() -> Unit,
+    ) = longboxServer({ it.copy(ebay = if (configured) EbayConfig("ebay-client", "ebay-secret", "EBAY_US", requestsPerDay = 5_000) else null) }, test = test)
 
-    private val marketplace = object : ComicBookMarketplaceRepository {
-        val checks = mutableListOf<PriceCheck>()
-        val lookups = mutableListOf<SellerLookup>()
-        override suspend fun findPreferredListing(lookup: SellerLookup): Result<PreferredListing?> {
-            lookups += lookup
-            return Result.Success(PreferredListing(lookup.sellers.last(), "https://www.ebay.com/itm/7"))
-        }
-
-        override suspend fun findListings(priceCheck: PriceCheck): Result<MarketplaceListings> {
-            checks += priceCheck
-            val listing = MarketplaceListing(
-                title = "Batman #150 CGC 9.4",
-                price = Money(6_000, "USD"),
-                shipping = Money(500, "USD"),
-                buyingOptions = setOf(BuyingOption.BUY_IT_NOW),
-                condition = null,
-                numericGrade = 9.4,
-                imageUrl = "https://i.ebayimg.com/images/g/abc/s-l300.jpg",
-                listingUrl = "https://www.ebay.com/itm/1",
-            )
-            return Result.Success(MarketplaceListings(listOf(listing), gradeMatched = true, fetchedAtEpochMillis = 42))
-        }
-    }
-
-    private val sellers = object : PreferredSellerStore {
-        val byUser = mutableMapOf<UUID, List<String>>()
-        override suspend fun list(userId: UUID): List<String> = byUser[userId].orEmpty()
-        override suspend fun replace(
-            userId: UUID,
-            sellers: List<String>,
-        ): List<String> {
-            byUser[userId] = sellers
-            return sellers
-        }
-    }
-
-    private fun ApplicationTestBuilder.api(configured: Boolean = true) = longboxApi(sessions.tokens) {
-        marketplaceRoutes(MarketplaceService(if (configured) marketplace else null, sellerCheck = null, store = sellers))
-    }
-
-    private suspend fun ApplicationTestBuilder.signedIn(): HttpClient = jsonClient(sessions.signIn().tokens.accessToken)
+    /** What eBay was asked to search for. */
+    private fun ServerUnderTest.searches() = ebay.requests.filter { it.url.encodedPath.endsWith("/item_summary/search") }.map { it.url.parameters }
 
     private suspend fun HttpClient.putSellers(vararg names: String) = put("$API_V1/marketplace/preferred-sellers") {
         contentType(ContentType.Application.Json)
@@ -88,55 +38,51 @@ class MarketplaceRoutesTest {
     }
 
     @Test
-    fun testListingsRequireSignIn() = testApplication {
-        // Given
-        api()
-
+    fun testListingsRequireSignIn() = longbox {
         // When
         val response = jsonClient().get("$API_V1/marketplace/listings?series=Batman&issue=150")
 
         // Then
         assertEquals(HttpStatusCode.Unauthorized, response.status)
-        assertTrue(marketplace.checks.isEmpty())
+        assertTrue(ebay.requests.isEmpty())
     }
 
     @Test
-    fun testPriceCheckIsPassedThrough() = testApplication {
+    fun testAPriceCheckFindsTheCopiesItDescribes() = longbox {
         // Given: preferred sellers are for Find on eBay, not Price Check
-        api()
+        ebay.listings += FakeEbay.Listing("Batman #150 Cover B 2nd Printing CGC 9.4", "60.00", shipping = "5.00", seller = "slabs4u")
+        ebay.listings += FakeEbay.Listing("Batman #150 Cover B 2nd Printing", "4.00", seller = "mycomicshop") // raw
+        ebay.listings += FakeEbay.Listing("Batman #150 Cover B CGC 9.4", "40.00", seller = "mycomicshop") // a first printing
+        ebay.listings += FakeEbay.Listing("Batman #150 2nd Printing CGC 9.4", "40.00", seller = "mycomicshop") // Cover A
+        ebay.listings += FakeEbay.Listing("Batman #150 Cover B 2nd Printing CGC 8.0", "30.00", seller = "mycomicshop") // too worn
         val client = signedIn()
-        client.putSellers("mycomicshop", "tfaw")
+        client.putSellers("mycomicshop")
 
         // When
         val response = client.get("$API_V1/marketplace/listings?series=Batman&issue=150&printing=2&cover=Cover%20B&grade=NEAR_MINT&slab=SLABBED")
 
         // Then
-        assertEquals(
-            PriceCheck("Batman", "150", 2, "Cover B", ComicBookGrade.NEAR_MINT, SlabPreference.SLABBED),
-            marketplace.checks.single(),
-        )
         val listing = response.body<MarketplaceListingsResponse>().listings.single()
-        assertEquals("Batman #150 CGC 9.4", listing.title)
+        assertEquals("Batman #150 Cover B 2nd Printing CGC 9.4", listing.title)
         assertEquals(listOf("BUY_IT_NOW"), listing.buyingOptions)
+        assertEquals("Batman 150" to null, searches().last().let { it["q"] to it["filter"] })
     }
 
     @Test
-    fun testMissingIssueOrUnknownGradeIsABadRequest() = testApplication {
+    fun testMissingIssueOrUnknownGradeIsABadRequest() = longbox {
         // Given
-        api()
         val client = signedIn()
 
         // When / Then
         assertEquals(HttpStatusCode.BadRequest, client.get("$API_V1/marketplace/listings?series=Batman").status)
         assertEquals(HttpStatusCode.BadRequest, client.get("$API_V1/marketplace/listings?series=Batman&issue=150&grade=GEM").status)
         assertEquals(HttpStatusCode.BadRequest, client.get("$API_V1/marketplace/listings?series=Batman&issue=150&printing=0").status)
-        assertTrue(marketplace.checks.isEmpty())
+        assertTrue(ebay.requests.isEmpty())
     }
 
     @Test
-    fun testWithoutEbayKeysTheAppIsToldPriceCheckIsOff() = testApplication {
+    fun testWithoutEbayKeysTheAppIsToldPriceCheckIsOff() = longbox(configured = false) {
         // Given: the server started without EBAY_CLIENT_ID / EBAY_CLIENT_SECRET
-        api(configured = false)
 
         // When
         val response = signedIn().get("$API_V1/marketplace/listings?series=Batman&issue=150")
@@ -147,9 +93,8 @@ class MarketplaceRoutesTest {
     }
 
     @Test
-    fun testPreferredSellersAreSavedTidiedAndReadBack() = testApplication {
+    fun testPreferredSellersAreSavedTidiedAndReadBack() = longbox(configured = false) {
         // Given: no eBay keys, which doesn't stop editing the list
-        api(configured = false)
         val client = signedIn()
 
         // When
@@ -161,9 +106,8 @@ class MarketplaceRoutesTest {
     }
 
     @Test
-    fun testInvalidOrTooManySellersAreRefused() = testApplication {
+    fun testInvalidOrTooManySellersAreRefused() = longbox {
         // Given
-        api()
         val client = signedIn()
 
         // When
@@ -174,41 +118,44 @@ class MarketplaceRoutesTest {
         assertEquals(HttpStatusCode.BadRequest, invalid.status)
         assertTrue("bad|seller" in invalid.body<ApplicationErrorDto>().message)
         assertEquals(HttpStatusCode.BadRequest, tooMany.status)
-        assertTrue(sellers.byUser.isEmpty())
+        assertEquals(PreferredSellersDto(emptyList()), client.get("$API_V1/marketplace/preferred-sellers").body<PreferredSellersDto>())
     }
 
     @Test
-    fun testPreferredSellerLookupUsesTheAccountsListInOrder() = testApplication {
-        // Given
-        api()
+    fun testPreferredSellerLookupUsesTheAccountsListInOrder() = longbox {
+        // Given: the account's first choice only has another issue, its second has two copies, and a stranger is cheapest
+        ebay.listings += FakeEbay.Listing("Batman #149", "1.00", seller = "tfaw")
+        ebay.listings += FakeEbay.Listing("Batman #150 near mint", "9.00", seller = "mycomicshop")
+        ebay.listings += FakeEbay.Listing("Batman #150", "4.00", seller = "mycomicshop")
+        ebay.listings += FakeEbay.Listing("Batman #150 bargain", "0.50", seller = "stranger")
         val client = signedIn()
         client.putSellers("tfaw", "mycomicshop")
 
         // When
         val answer = client.get("$API_V1/marketplace/preferred-listing?series=Batman&issue=150").body<PreferredListingDto>()
+        ebay.listings += FakeEbay.Listing("Batman #151 first", "8.00", seller = "tfaw")
+        ebay.listings += FakeEbay.Listing("Batman #151 second", "2.00", seller = "mycomicshop")
+        val next = client.get("$API_V1/marketplace/preferred-listing?series=Batman&issue=151").body<PreferredListingDto>()
 
-        // Then
-        assertEquals(listOf(SellerLookup("Batman", "150", listOf("tfaw", "mycomicshop"))), marketplace.lookups)
-        assertEquals(PreferredListingDto("mycomicshop", "https://www.ebay.com/itm/7"), answer)
+        // Then: the first seller on the list who has it, dearer or not
+        assertEquals("mycomicshop", answer.seller)
+        assertTrue(answer.listingUrl.orEmpty().startsWith("https://www.ebay.com/itm/"))
+        assertEquals("tfaw", next.seller)
     }
 
     @Test
-    fun testNoPreferredSellersMeansNoLookup() = testApplication {
-        // Given
-        api()
-
+    fun testNoPreferredSellersMeansNoLookup() = longbox {
         // When
         val answer = signedIn().get("$API_V1/marketplace/preferred-listing?series=Batman&issue=150").body<PreferredListingDto>()
 
         // Then: none, without asking eBay
         assertEquals(PreferredListingDto(), answer)
-        assertTrue(marketplace.lookups.isEmpty())
+        assertTrue(ebay.requests.isEmpty())
     }
 
     @Test
-    fun testWithoutEbayKeysTheLookupAnswersNone() = testApplication {
+    fun testWithoutEbayKeysTheLookupAnswersNone() = longbox(configured = false) {
         // Given
-        api(configured = false)
         val client = signedIn()
         client.putSellers("tfaw")
 
@@ -221,20 +168,18 @@ class MarketplaceRoutesTest {
     }
 
     @Test
-    fun testPreferredSellersRequireSignIn() = testApplication {
-        // Given
-        api()
-
+    fun testPreferredSellersRequireSignIn() = longbox {
         // When / Then
         assertEquals(HttpStatusCode.Unauthorized, jsonClient().get("$API_V1/marketplace/preferred-sellers").status)
     }
 
     @Test
-    fun testASearchTheServerCantMakeSenseOfNeverReachesEbay() = testApplication {
+    fun testASearchTheServerCantMakeSenseOfNeverReachesEbay() = longbox {
         // Given
-        api()
         val client = signedIn()
+        ebay.listings += FakeEbay.Listing("Batman #150", "4.99", seller = "mycomicshop")
         client.putSellers("mycomicshop")
+        val asked = ebay.requests.size
         val long = "x".repeat(500)
         val listings = "$API_V1/marketplace/listings"
         val lookup = "$API_V1/marketplace/preferred-listing"
@@ -250,19 +195,19 @@ class MarketplaceRoutesTest {
 
         // Then
         responses.forEach { assertEquals(HttpStatusCode.BadRequest, it.status, it.call.request.url.toString().take(120)) }
-        assertTrue(marketplace.checks.isEmpty())
-        assertTrue(marketplace.lookups.isEmpty())
+        assertEquals(asked, ebay.requests.size)
     }
 
     @Test
-    fun testACheckWithJustTheTitleAndIssueIsForRawCopies() = testApplication {
+    fun testACheckWithJustTheTitleAndIssueIsForRawCopies() = longbox {
         // Given
-        api()
+        ebay.listings += FakeEbay.Listing("Batman #150 CGC 9.8", "99.00")
+        ebay.listings += FakeEbay.Listing("Batman #150", "4.99")
 
         // When
-        signedIn().get("$API_V1/marketplace/listings?series=Batman&issue=150&cover=")
+        val response = signedIn().get("$API_V1/marketplace/listings?series=Batman&issue=150&cover=")
 
         // Then
-        assertEquals(PriceCheck("Batman", "150", null, null, null, SlabPreference.RAW), marketplace.checks.single())
+        assertEquals(listOf("Batman #150"), response.body<MarketplaceListingsResponse>().listings.map { it.title })
     }
 }

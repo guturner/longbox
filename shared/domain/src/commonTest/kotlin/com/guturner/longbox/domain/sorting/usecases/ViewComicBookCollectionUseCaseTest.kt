@@ -1,6 +1,5 @@
 package com.guturner.longbox.domain.sorting.usecases
 
-import com.guturner.longbox.domain.FakeComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures.absoluteBatmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.batmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.comicBook
@@ -15,6 +14,7 @@ import com.guturner.longbox.domain.Fixtures.xMenComicBookSeries
 import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQuery
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionQueryFilter
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest

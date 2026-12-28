@@ -102,7 +102,7 @@ class ScannedPhotoResolutionTest {
         val barcode = assertIs<ComicBookBarcodeParseResult.Valid>(ComicBookBarcode.parse(read.mainCode, read.addOn)).barcode
         assertEquals("07148602498902", barcode.fullBarcode)
 
-        // …but Metron has no UPC on any Conan the Barbarian (1970) issue (scripts/metron-upc-probe.py, 2026-12-20), so
+        // …but Metron has no UPC on any Conan the Barbarian (1970) issue (checked 2026-12-20), so
         // it's left unmatched, for linking by hand
         assertEquals(Result.Success(null), runBlocking { ResolveBarcodeUseCase(metron)(barcode) })
     }

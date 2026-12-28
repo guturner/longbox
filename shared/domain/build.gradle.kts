@@ -24,6 +24,7 @@ kotlin {
             api(libs.kotlinx.coroutines.core) // Flow is part of the public API
         }
         commonTest.dependencies {
+            implementation(project(":shared:testing"))
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }

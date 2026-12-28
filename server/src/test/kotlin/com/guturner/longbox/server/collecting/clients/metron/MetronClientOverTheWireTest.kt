@@ -2,6 +2,7 @@ package com.guturner.longbox.server.collecting.clients.metron
 
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.server.DroppedConnections
 import com.guturner.longbox.server.collecting.clients.metron.dtos.MetronIssueListItem
 import com.guturner.longbox.server.collecting.clients.metron.entities.MetronRateLimiter
 import com.guturner.longbox.server.common.MetronConfig
@@ -21,8 +22,6 @@ import io.ktor.server.routing.routing
 import kotlinx.coroutines.runBlocking
 import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -120,41 +119,18 @@ class MetronClientOverTheWireTest {
 
     @Test
     fun testAConnectionDroppedMidRequestIsOfflineAndNotRetried() = runBlocking {
-        // Given: a server that answers the first request on a kept-alive connection, then hangs up on everything else
-        val requests = AtomicInteger()
-        val socket = ServerSocket(0)
-        thread(isDaemon = true) {
-            runCatching {
-                while (true) {
-                    val connection = socket.accept()
-                    thread(isDaemon = true) {
-                        connection.use {
-                            val input = it.getInputStream().bufferedReader()
-                            while (true) {
-                                val head = generateSequence { input.readLine() }.takeWhile { line -> line.isNotEmpty() }.toList()
-                                if (head.isEmpty()) break
-                                if (requests.incrementAndGet() > 1) break // hang up without a word
-                                val body = """{"count":0,"next":null,"results":[]}"""
-                                it.getOutputStream().write(
-                                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n$body".toByteArray(),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        val client = client("http://127.0.0.1:${socket.localPort}/api/")
+        // Given: a request answered on a kept-alive connection
+        val server = DroppedConnections("""{"count":0,"next":null,"results":[]}""")
+        val client = client("${server.url}/api/")
         client.issuesByUpc("75960609558200111")
 
         // When: the next request goes out on the same connection, and the server drops it
         val result = client.issue(2)
-        socket.close()
+        server.close()
 
-        // Then: Offline after one try. OkHttp would otherwise resend it on a new connection by itself, so a flaky
-        // network would double requests to Metron behind the rate limiter's back.
+        // Then: Offline after one try
         assertEquals(Result.Failure(ApplicationError.Offline), result)
-        assertEquals(2, requests.get())
+        assertEquals(2, server.requestCount)
     }
 
     @Test

@@ -14,10 +14,10 @@ import com.guturner.longbox.domain.pulling.constants.NEW_RELEASE_PUBLISHERS
 import com.guturner.longbox.domain.pulling.entities.ComicBookReleaseWeek
 import com.guturner.longbox.domain.pulling.usecases.StreamWeeklyReleasesUseCase
 import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
-import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.toUiMessage
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi

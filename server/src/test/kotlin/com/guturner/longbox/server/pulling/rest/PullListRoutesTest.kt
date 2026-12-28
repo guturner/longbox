@@ -9,42 +9,31 @@ import com.guturner.longbox.contract.pulling.dtos.PullListMarkDto
 import com.guturner.longbox.contract.pulling.dtos.PullListMarkKind
 import com.guturner.longbox.contract.pulling.dtos.PullListResponse
 import com.guturner.longbox.domain.pulling.entities.PullList
-import com.guturner.longbox.server.FakePullListStore
-import com.guturner.longbox.server.TestSessions
-import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
+import com.guturner.longbox.server.ServerUnderTest
+import com.guturner.longbox.server.StandIns.Companion.FRIEND_GOOGLE_TOKEN
 import com.guturner.longbox.server.jsonBody
-import com.guturner.longbox.server.jsonClient
-import com.guturner.longbox.server.longboxApi
-import com.guturner.longbox.server.pulling.services.PullListService
-import io.ktor.client.HttpClient
+import com.guturner.longbox.server.longboxServer
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
-import java.time.LocalDate
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class PullListRoutesTest {
 
-    private val sessions = TestSessions()
-    private val service = PullListService(FakePullListStore()) { LocalDate.of(2024, 10, 9) }
-
     private val dc = PullListEntryDto.Publisher("DC Comics")
     private val pickedUp = PullListMarkDto("2024-10-02", 7, PullListMarkKind.PICKED_UP)
 
-    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) { pullListRoutes(service) }
-
-    private suspend fun ApplicationTestBuilder.signedIn(googleToken: String = TestSessions.OWNER_GOOGLE_TOKEN): HttpClient =
-        jsonClient(sessions.signIn(googleToken).tokens.accessToken)
+    /** Runs [test] in the week of 9 October 2024, since marks from long before the server's today are dropped. */
+    private fun longbox(test: suspend ServerUnderTest.() -> Unit) = longboxServer {
+        outside.now = Instant.parse("2024-10-09T12:00:00Z")
+        test()
+    }
 
     @Test
-    fun testThePullListRequiresSignIn() = testApplication {
-        // Given
-        api()
-
+    fun testThePullListRequiresSignIn() = longbox {
         // When
         val read = jsonClient().get("$API_V1/pull-list")
         val write = jsonClient().post("$API_V1/pull-list/changes") { jsonBody(PullListChangesRequest(emptyList())) }
@@ -55,9 +44,8 @@ class PullListRoutesTest {
     }
 
     @Test
-    fun testChangesFromOneDeviceShowOnAnother() = testApplication {
+    fun testChangesFromOneDeviceShowOnAnother() = longbox {
         // Given
-        api()
         val phone = signedIn()
         val desktop = signedIn()
 
@@ -75,9 +63,8 @@ class PullListRoutesTest {
     }
 
     @Test
-    fun testEachAccountHasItsOwnPullList() = testApplication {
+    fun testEachAccountHasItsOwnPullList() = longbox {
         // Given
-        api()
         signedIn().post("$API_V1/pull-list/changes") { jsonBody(PullListChangesRequest(listOf(PullListChangeDto.AddEntry(dc)))) }
 
         // When
@@ -88,10 +75,7 @@ class PullListRoutesTest {
     }
 
     @Test
-    fun testInvalidChangesAreABadRequest() = testApplication {
-        // Given
-        api()
-
+    fun testInvalidChangesAreABadRequest() = longbox {
         // When
         val response = signedIn().post("$API_V1/pull-list/changes") {
             jsonBody(PullListChangesRequest(listOf(PullListChangeDto.Mark(pickedUp.copy(weekStart = "soon"), marked = true))))
@@ -103,9 +87,8 @@ class PullListRoutesTest {
     }
 
     @Test
-    fun testMoreChangesThanADeviceWouldSendAreRefusedUnread() = testApplication {
+    fun testMoreChangesThanADeviceWouldSendAreRefusedUnread() = longbox {
         // Given
-        api()
         val changes = List(PullList.MAX_CHANGES + 1) { PullListChangeDto.Mark(pickedUp, marked = true) }
 
         // When

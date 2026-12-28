@@ -23,14 +23,14 @@ You asked that no best practice be assumed. Each control below names the standar
 | Web: tokens live only in **`Secure; HttpOnly; SameSite=Strict`** cookies with narrow `Path`s; JS never sees them. | `AuthRoutes.kt` | OWASP Session Mgmt (Secure and HttpOnly *mandatory*; SameSite=Strict preferred) |
 | CSRF: cookie-authenticated unsafe requests must carry `X-Longbox-Client`; CORS is closed by default. | `Security.kt` | OWASP CSRF Prevention Cheat Sheet, *custom request headers* defence ([cheatsheetseries.owasp.org](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)) |
 | Android: tokens encrypted with **AES-256-GCM using a non-exportable Android Keystore key**; stored in `noBackupFilesDir`; `allowBackup=false`. | `Storage.kt` | OWASP MASVS-STORAGE / MASVS-CRYPTO ([mas.owasp.org](https://mas.owasp.org/)); Android *Hardcoded cryptographic secrets* **[vendor]** |
-| Windows: tokens in **Windows Credential Manager** (per-user, DPAPI) via java-keyring. | `desktopApp/Main.kt` | MASVS-STORAGE principle (use platform secure storage) |
+| Windows: tokens in **Windows Credential Manager** (per-user, DPAPI) via java-keyring. | `WindowsCredentialTokenStore` | MASVS-STORAGE principle (use platform secure storage) |
 
 ## API hardening (OWASP API Security Top 10, 2023)
 
 | Risk | Control |
 |---|---|
-| API1 Broken Object Level Authorization | Every collection query filters on the **authenticated** `user_id`; deleting another user's entry returns 404 (`CollectionStore`). |
-| API4 Unrestricted Resource Consumption | Ktor rate limits (10/min on auth endpoints per IP, 600/min API per user), 2,000 scans/day cap, request size caps, and the release range limited to 14 days. |
+| API1 Broken Object Level Authorization | Every collection query filters on the **authenticated** `user_id`; deleting another user's entry returns 404 (`JdbcCollectionStore`). |
+| API4 Unrestricted Resource Consumption | Ktor rate limits (10/min on auth endpoints per IP, 600/min API per user), 2,000 scans/day cap, length limits on sign-in tokens, names and searches, and the release range limited to 14 days. |
 | API7 SSRF | The image proxy fetches only `https` on port 443 from an allow-listed host, **does not follow redirects**, accepts only `image/*` and caps size at 8 MB. |
 | API8 Security Misconfiguration | HSTS, `nosniff`, `X-Frame-Options: DENY`, restrictive CSP (`'wasm-unsafe-eval'` only because WebAssembly needs it), and generic error bodies (no stack traces). |
 | API10 Unsafe Consumption of APIs | Metron pagination links are followed only if they stay on `https://metron.cloud`; responses are parsed into typed DTOs with unknown fields ignored. |
@@ -73,4 +73,4 @@ These follow the OWASP Docker Security Cheat Sheet ([cheatsheetseries.owasp.org]
 
 - **The offline library cache isn't encrypted at rest.** It holds comic metadata, not credentials, and sits inside the app sandbox or user profile. Encrypt it with the same Keystore key if you disagree.
 
-- **No dependency-vulnerability scanning.** Add the OWASP Dependency-Check Gradle plugin or enable GitHub Dependabot (OWASP Docker RULE #9) when the repo is public.
+- **No overall limit on a request's size.** Fields are checked once a body is read, but nothing caps the body itself. The sign-in endpoints read one before knowing who's asking, though at most 10 a minute per address; everything else needs an allow-listed account first.

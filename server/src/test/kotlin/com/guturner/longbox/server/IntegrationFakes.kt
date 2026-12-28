@@ -2,30 +2,14 @@ package com.guturner.longbox.server
 
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.IssueDetails
-import com.guturner.longbox.domain.collecting.entities.StoryArc
-import com.guturner.longbox.domain.collecting.entities.StoryArcRef
-import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
-import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCrossReferenceRepository
 import com.guturner.longbox.domain.collecting.repositories.IssueDetailsRepository
-import com.guturner.longbox.domain.collecting.repositories.StoryArcCatalogRepository
 import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
-
-/** A catalog's arcs as one story arc catalog, the way Metron's cache is one in production (FEAT-45). */
-class StoryArcCatalogOf(
-    private val catalog: ComicBookCatalogRepository? = null,
-    private val search: ComicBookCatalogSearchRepository? = null,
-    override val source: IntegrationId = IntegrationId.METRON,
-) : StoryArcCatalogRepository {
-    override suspend fun findStoryArcById(id: StoryArcId): Result<StoryArc> = catalog?.findStoryArcById(id) ?: Result.Failure(ApplicationError.NotFound)
-
-    override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> = search?.searchStoryArcs(query) ?: Result.Success(emptyList())
-}
 
 /**
  * A provider of summaries, arcs and characters. With [catalogsOwn], it answers with each comic's own (as Metron does);

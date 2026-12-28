@@ -14,7 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * A stand-in for eBay's APIs, for tests that run the whole server: an app token for the client credentials, a
- * search answering with [listings], and an empty rate-limits report. Keeps every request it was sent.
+ * search answering with [listings] (only the asked-for sellers', when it names some), and an empty rate-limits report. Keeps every request it was sent.
  */
 class FakeEbay {
     /** A listing for sale: title, price and shipping in US dollars, and the seller. */
@@ -34,7 +34,7 @@ class FakeEbay {
             val json = headersOf(HttpHeaders.ContentType, "application/json")
             when {
                 request.url.encodedPath.endsWith("/oauth2/token") -> respond("""{"access_token":"ebay-app-token","expires_in":7200}""", HttpStatusCode.OK, json)
-                request.url.encodedPath.endsWith("/item_summary/search") -> respond(search(), HttpStatusCode.OK, json)
+                request.url.encodedPath.endsWith("/item_summary/search") -> respond(search(sellersIn(request)), HttpStatusCode.OK, json)
                 request.url.encodedPath.endsWith("/rate_limit/") -> respond("""{"rateLimits":[]}""", HttpStatusCode.OK, json)
                 else -> respond("", HttpStatusCode.NotFound)
             }
@@ -44,7 +44,13 @@ class FakeEbay {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
 
-    private fun search() = listings.joinToString(",", """{"itemSummaries":[""", "]}") { listing ->
+    /** The sellers a search is limited to by "filter=sellers:{a|b}", or null for everybody's listings. */
+    private fun sellersIn(request: HttpRequestData): List<String>? =
+        request.url.parameters["filter"]?.removeSurrounding("sellers:{", "}")?.split('|')?.map { it.lowercase() }
+
+    private fun search(sellers: List<String>?) = listings.filter {
+        sellers == null || it.seller.lowercase() in sellers
+    }.joinToString(",", """{"itemSummaries":[""", "]}") { listing ->
         """
         {"title":"${listing.title}","price":{"value":"${listing.price}","currency":"USD"},
          "shippingOptions":[{"shippingCost":{"value":"${listing.shipping}","currency":"USD"}}],

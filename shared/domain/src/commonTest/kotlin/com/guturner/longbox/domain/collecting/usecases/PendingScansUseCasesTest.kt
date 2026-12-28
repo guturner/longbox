@@ -1,6 +1,5 @@
 package com.guturner.longbox.domain.collecting.usecases
 
-import com.guturner.longbox.domain.FakeComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
@@ -8,6 +7,7 @@ import com.guturner.longbox.domain.collecting.entities.PendingScanSummary
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch

@@ -1,12 +1,11 @@
 package com.guturner.longbox.domain.collecting.usecases
 
-import com.guturner.longbox.domain.FakeComicBookAliasRepository
 import com.guturner.longbox.domain.Fixtures.batmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.comicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookAlias
 import com.guturner.longbox.domain.common.ApplicationError
-import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.testing.FakeComicBookAliasRepository
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,17 +24,20 @@ class SaveComicBookAliasUseCaseTest {
 
         // Then
         assertEquals(Result.Success(ComicBookAlias("Batman: Rebirth", "0.5")), result)
-        assertEquals(listOf(ComicBookId(7) to ComicBookAlias("Batman: Rebirth", "0.5")), repository.saved)
+        assertEquals(mapOf(comic.id to ComicBookAlias("Batman: Rebirth", "0.5")), repository.aliases)
     }
 
     @Test
     fun testAnAliasTheSameAsTheCatalogsTakesItOff() = runTest {
+        // Given
+        save(comic, ComicBookAlias("Detective"))
+
         // When
         val result = save(comic, ComicBookAlias("Batman", ""))
 
         // Then: nothing of the user's own is left, so the alias comes off
         assertEquals(Result.Success(ComicBookAlias.NONE), result)
-        assertEquals(listOf(ComicBookId(7) to ComicBookAlias.NONE), repository.saved)
+        assertTrue(repository.aliases.isEmpty())
     }
 
     @Test
@@ -45,13 +47,13 @@ class SaveComicBookAliasUseCaseTest {
 
         // Then
         assertEquals(Result.Failure(ApplicationError.InvalidInput("Title aliases are up to 100 characters.")), result)
-        assertTrue(repository.saved.isEmpty())
+        assertTrue(repository.aliases.isEmpty())
     }
 
     @Test
     fun testAFailedSaveSaysWhy() = runTest {
         // Given
-        repository.failure = ApplicationError.Offline
+        repository.error = ApplicationError.Offline
 
         // When
         val result = save(comic, ComicBookAlias("Detective"))

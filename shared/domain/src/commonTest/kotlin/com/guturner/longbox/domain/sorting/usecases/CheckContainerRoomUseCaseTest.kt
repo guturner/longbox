@@ -1,7 +1,5 @@
 package com.guturner.longbox.domain.sorting.usecases
 
-import com.guturner.longbox.domain.FakeComicBookCollectionRepository
-import com.guturner.longbox.domain.FakeContainerRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
@@ -12,6 +10,8 @@ import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.Container
 import com.guturner.longbox.domain.sorting.results.ContainerRoom
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakeContainerRepository
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals

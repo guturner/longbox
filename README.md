@@ -50,10 +50,12 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | `shared/data` | API client, offline cache and outbox |
 | `shared/presentation` | ViewModels |
 | `shared/ui` | Compose Multiplatform screens |
+| `shared/testing` | Fakes and contracts the client modules' tests share |
 | `androidApp` · `desktopApp` · `webApp` | App entry points |
 | `server` | Ktor server, Postgres, and the Metron, ComicVine and eBay clients |
+| `architecture` · `e2e` | Tests only: the Clean Architecture rules, and the apps against the whole server |
 | `deploy/local` · `deploy/synology` | Docker Compose files and `integrations.yml` |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) |
 | `scripts/` | Release, deploy and dev helpers (see [Scripts](#scripts)) |
  
 ## 🧰 Prerequisites
@@ -141,19 +143,29 @@ Then run `chmod 600 secrets/*`.
 ## 🧪 Running tests
  
 ```bash
-# Run all tests
-./gradlew :shared:domain:jvmTest :shared:presentation:desktopTest :server:test :architecture:test
+# Run all tests, then check each module's coverage
+./gradlew :koverXmlReport verifyModuleCoverage :shared:testing:jvmTest :architecture:test
  
 # Individual suites
 ./gradlew :shared:domain:jvmTest            # domain entities, use cases, barcode parsing
-./gradlew :shared:presentation:desktopTest  # ViewModel regression tests
-./gradlew :server:test                      # Ktor routes, services, Metron and eBay clients, rate limiter
-./gradlew :architecture:test                # ArchUnit: Clean Architecture rules
+./gradlew :shared:contract:jvmTest          # DTO mappers
+./gradlew :shared:data:desktopTest          # API client, offline cache and outbox
+./gradlew :shared:presentation:desktopTest  # ViewModels
+./gradlew :shared:ui:desktopTest            # Compose screens
+./gradlew :shared:testing:jvmTest           # the shared fakes, against the real ones' contract
+./gradlew :server:test                      # the whole server on a real Postgres, its services, and the Metron, ComicVine and eBay clients
+./gradlew :androidApp:testDebugUnitTest :desktopApp:desktopTest   # the app shells
+./gradlew :e2e:test                         # the apps against the server, and UI journeys
+./gradlew :architecture:test                # ArchUnit: Clean Architecture and testing rules
 ```
  
 > 🏛️ **ArchUnit tests** in `architecture/` enforce the layering: dependencies point inward only, domain repositories are interfaces, server routes go through services, and API clients are reached only through domain interfaces. CI fails on any violation, so run them before you push.
  
-> **Note:** `:shared:data` has no JVM test target — its tests run via `wasmJs`. `:shared:presentation:compileKotlinJvm` does not exist; use `desktopTest`.
+> 🐳 **Docker** needs to be running for the server's and `e2e` tests: they start a Postgres container, and are skipped, not failed, without one. To use a Postgres you already have, see [CONTRIBUTING.md](CONTRIBUTING.md#how-longbox-is-tested).
+>
+> 🖥️ On Linux without a display, put `xvfb-run --auto-servernum` in front of the UI and `e2e` tests.
+>
+> 📖 [docs/TESTING.md](docs/TESTING.md) explains the strategy.
  
 ## Formatting
  
@@ -172,10 +184,13 @@ Test conventions: test classes and files end in `Test`, test functions start wit
 |---|---|---|
 | `scripts/deploy-local.sh` | Bash | Builds the server fat jar and web Wasm distribution, builds a `longbox-server:local` Docker image, and starts the full local stack (`db` + `server`) via `deploy/local/docker-compose.yml`. Verifies that secrets exist before building. |
 | `scripts/synology-package.sh [version]` | Bash | Builds the server fat jar and web distribution, builds a versioned Docker image, and saves it as `longbox-server-<version>.tar.gz` for import into Synology Container Manager. If no version argument is given, the latest git tag is used (falling back to `dev`). |
-| `scripts/release.sh <version>` | Bash | Creates a signed annotated git tag (`v<version>`) and pushes it to origin, triggering the GitHub Actions release workflow. Example: `./scripts/release.sh 0.3.0` |
+| `scripts/release.sh <version>` | Bash | Creates an annotated git tag (`v<version>`) and pushes it to origin, triggering the GitHub Actions release workflow. [Record the release's requests](CONTRIBUTING.md#when-you-release) first. Example: `./scripts/release.sh 0.3.0` |
 | `scripts/release.ps1 -Version <version>` | PowerShell | Same as `release.sh` but for Windows. Example: `.\scripts\release.ps1 -Version 0.3.0` |
 | `scripts/adb-debug.sh` | Bash | Interactive wireless ADB setup. Two modes: (1) USB-connected — switches the device to TCP mode so you can unplug the cable; (2) already-paired — connects by IP/port. Optionally tails logcat filtered to the Longbox process. Requires `adb` in `$PATH`. |
 | `scripts/db-console.sh` | Bash | Opens a `psql` shell inside the running local Docker stack (`deploy/local/docker-compose.yml`). Requires the stack to be up. |
+| `scripts/metron-publishers.py [name …]` | Python | Lists Metron's publishers with their ids, as entries for `ComicBookPublishers`. Needs `requests`, and your Metron account in `METRON_USERNAME` and `METRON_PASSWORD`. |
+| `scripts/metron-drift.py [--issue <id>]` | Python | Checks that Metron still answers the way Longbox and its tests expect ([docs](docs/DATA-SOURCES.md#checking-for-drift)). Needs your Metron account, as above. |
+| `scripts/lock-all-dependencies.init.gradle.kts` | Gradle init script | Writes the lockfiles the vulnerability scan reads (see [CONTRIBUTING.md](CONTRIBUTING.md#%EF%B8%8F-vulnerable-dependencies)). |
 | `scripts/gen-icons.ps1 [-Source <path>]` | PowerShell | Generates Android launcher icons from a 512×512 source PNG, resizing to mdpi (48px), hdpi (72px), xhdpi (96px), xxhdpi (144px) and xxxhdpi (192px) using bicubic interpolation. Writes directly to `androidApp/src/main/res/mipmap-*/ic_launcher.png`. |
  
 ## 🤝 Contributing
@@ -183,6 +198,6 @@ Test conventions: test classes and files end in `Test`, test functions start wit
 See [CONTRIBUTING.md](CONTRIBUTING.md). In short:
  
 - 🏛️ **Clean Architecture.** Keep dependencies pointing inward (`ui → presentation → domain ← data`). The ArchUnit tests check this on every build.
-- ✅ **Test coverage.** New code must have at least **70%** coverage (Codecov's patch target). The personal goal is **90%**.
+- ✅ **Test coverage.** Every module keeps at least **95%** line coverage, and CI fails under it. Codecov's stricter overall number should stay at **93%** or more.
 - 🧹 **Formatting.** Run `./gradlew ktlintFormat` before you push.
  

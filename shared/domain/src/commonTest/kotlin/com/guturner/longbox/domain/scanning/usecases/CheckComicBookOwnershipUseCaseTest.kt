@@ -1,6 +1,5 @@
 package com.guturner.longbox.domain.scanning.usecases
 
-import com.guturner.longbox.domain.FakeComicBookCollectionRepository
 import com.guturner.longbox.domain.Fixtures.absoluteBatmanComicBookSeries
 import com.guturner.longbox.domain.Fixtures.comicBook
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
@@ -10,6 +9,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookCover
 import com.guturner.longbox.domain.common.ComicBookBarcodeError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.scanning.results.ComicBookOwnership
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals

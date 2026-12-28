@@ -13,35 +13,24 @@ import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
 import com.guturner.longbox.contract.scanning.dtos.ScanRequest
 import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
 import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
-import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
-import com.guturner.longbox.domain.collecting.entities.IssueDetails
-import com.guturner.longbox.domain.collecting.entities.StoryArc
-import com.guturner.longbox.domain.collecting.entities.StoryArcRef
-import com.guturner.longbox.domain.collecting.usecases.EnrichComicBooksUseCase
-import com.guturner.longbox.domain.collecting.usecases.FindStoryArcUseCase
-import com.guturner.longbox.domain.common.ApplicationError
-import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.domain.common.ComicBookBarcodeError
-import com.guturner.longbox.domain.common.ComicBookCreatorId
-import com.guturner.longbox.domain.common.ComicBookId
-import com.guturner.longbox.domain.common.IntegrationId
-import com.guturner.longbox.domain.common.StoryArcId
-import com.guturner.longbox.domain.crediting.entities.ComicBookCreator
-import com.guturner.longbox.domain.scanning.usecases.ResolveBarcodeUseCase
-import com.guturner.longbox.server.FakeComicBookBarcodeRepository
-import com.guturner.longbox.server.FakeComicBookCatalogRepository
-import com.guturner.longbox.server.FakeComicBookCollectionStore
-import com.guturner.longbox.server.FakeIssueDetailsRepository
-import com.guturner.longbox.server.Fixtures
-import com.guturner.longbox.server.RecordingEventPublisher
-import com.guturner.longbox.server.StoryArcCatalogOf
-import com.guturner.longbox.server.TestSessions
-import com.guturner.longbox.server.TestSessions.Companion.FRIEND_GOOGLE_TOKEN
-import com.guturner.longbox.server.collecting.services.ComicBookCollectionService
+import com.guturner.longbox.domain.pulling.constants.NEW_RELEASE_PUBLISHERS
+import com.guturner.longbox.server.ABSOLUTE_BATMAN_1
+import com.guturner.longbox.server.FakeComicVine
+import com.guturner.longbox.server.FakeMetron
+import com.guturner.longbox.server.ServerUnderTest
+import com.guturner.longbox.server.StandIns
+import com.guturner.longbox.server.StandIns.Companion.FRIEND_GOOGLE_TOKEN
+import com.guturner.longbox.server.UNHURRIED
+import com.guturner.longbox.server.common.ComicVineConfig
+import com.guturner.longbox.server.common.IntegrationsConfig
+import com.guturner.longbox.server.common.prepare
+import com.guturner.longbox.server.common.update
 import com.guturner.longbox.server.jsonBody
-import com.guturner.longbox.server.jsonClient
-import com.guturner.longbox.server.longboxApi
-import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
+import com.guturner.longbox.server.libraryOnceLookedUp
+import com.guturner.longbox.server.longboxServer
+import com.guturner.longbox.server.scan
+import com.guturner.longbox.server.userId
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.delete
@@ -53,10 +42,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
-import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
-import java.time.Instant
-import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -65,35 +51,23 @@ import kotlin.test.assertTrue
 
 class ComicBookCollectionRoutesTest {
 
-    private val sessions = TestSessions()
-    private val store = FakeComicBookCollectionStore()
-    private val catalog = FakeComicBookCatalogRepository()
-    private val events = RecordingEventPublisher()
-    private val consumer = ScanComicBookConsumer(store, ResolveBarcodeUseCase(FakeComicBookBarcodeRepository()), events)
-    private val collection = ComicBookCollectionService(store, consumer, events, catalog = catalog)
-    private val comicVine = FakeIssueDetailsRepository(IntegrationId.COMICVINE)
-    private val metron = FakeIssueDetailsRepository(IntegrationId.METRON, catalogsOwn = true)
-    private val enrich = EnrichComicBooksUseCase(listOf(comicVine, metron), listOf(comicVine, metron))
-    private val comicVineArcs = FakeComicBookCatalogRepository()
+    private val absoluteBatman = FakeMetron.Issue(42, ABSOLUTE_BATMAN_1, "Absolute Batman", "1", arcs = listOf(FakeMetron.Arc(6, "The Zoo")))
 
-    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) {
-        val arcCatalogs = listOf(StoryArcCatalogOf(catalog), StoryArcCatalogOf(comicVineArcs, source = IntegrationId.COMICVINE))
-        comicBookCollectionRoutes(collection, catalog, enrich, FindStoryArcUseCase(arcCatalogs))
-    }
-
-    private suspend fun ApplicationTestBuilder.signedIn(googleToken: String = TestSessions.OWNER_GOOGLE_TOKEN): HttpClient =
-        jsonClient(sessions.signIn(googleToken).tokens.accessToken)
-
-    private suspend fun HttpClient.scan(
-        code: String = "759606095582",
-        addOn: String? = "00111",
-    ) = post("$API_V1/collection/scans") { jsonBody(ScanRequest(code, addOn)) }
+    /** ComicVine does summaries and arcs, with Metron to fall back on (FEAT-45). */
+    private fun longboxWithComicVine(test: suspend ServerUnderTest.() -> Unit) = longboxServer(
+        configure = { config ->
+            config.copy(
+                comicVine = ComicVineConfig(apiKey = "key", userAgent = "Longbox/test"),
+                integrations = IntegrationsConfig.parse(
+                    "capabilities: { storyArcs: [comicvine, metron], issueSummaries: [comicvine, metron] }",
+                ).copy(providers = UNHURRIED),
+            )
+        },
+        test = test,
+    )
 
     @Test
-    fun testCollectionRequiresSignIn() = testApplication {
-        // Given
-        api()
-
+    fun testCollectionRequiresSignIn() = longboxServer {
         // When
         val response = jsonClient().get("$API_V1/collection")
 
@@ -102,9 +76,8 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testScanIsAcceptedAsPending() = testApplication {
+    fun testScanIsAcceptedAsPending() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When
@@ -118,13 +91,12 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testInvalidBarcodeIsUnprocessable() = testApplication {
+    fun testInvalidBarcodeIsUnprocessable() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When
-        val response = client.scan(code = "759606095583")
+        val response = client.scan("759606095583")
 
         // Then: the reason is safe to show the user
         assertEquals(HttpStatusCode.UnprocessableEntity, response.status)
@@ -132,9 +104,8 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testMalformedScanBodyIsBadRequest() = testApplication {
+    fun testMalformedScanBodyIsBadRequest() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When
@@ -149,12 +120,19 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testDailyScanLimitIsTooManyRequests() = testApplication {
-        // Given
-        api()
-        val session = sessions.signIn()
-        val client = jsonClient(session.tokens.accessToken)
-        repeat(2_000) { store.givenEntry(session.user.id, Fixtures.comicBookCollectionEntry(UUID.randomUUID(), addedAt = Instant.now())) }
+    fun testDailyScanLimitIsTooManyRequests() = longboxServer {
+        // Given: two thousand scans today already
+        val client = signedIn()
+        val owner = db.userId(StandIns.OWNER_EMAIL)
+        db.transaction {
+            prepare(
+                """
+                insert into collection_entry (id, user_id, scanned_code, status)
+                select gen_random_uuid(), ?, lpad(n::text, 12, '0'), 'IN_STACK' from generate_series(1, 2000) n
+                """.trimIndent(),
+                owner,
+            ).update()
+        }
 
         // When
         val response = client.scan()
@@ -165,13 +143,12 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testCollectionListsOnlyYourComics() = testApplication {
+    fun testCollectionListsOnlyYourComics() = longboxServer {
         // Given
-        api()
         val owner = signedIn()
         val friend = signedIn(FRIEND_GOOGLE_TOKEN)
-        owner.scan(addOn = "00111")
-        friend.scan(addOn = "00211")
+        owner.scan("75960609558200111")
+        friend.scan("75960609558200211")
 
         // When
         val response = owner.get("$API_V1/collection")
@@ -181,9 +158,8 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testRemoveComic() = testApplication {
+    fun testRemoveComic() = longboxServer {
         // Given
-        api()
         val client = signedIn()
         val entry = client.scan().body<ComicBookCollectionEntryDto>()
 
@@ -196,28 +172,19 @@ class ComicBookCollectionRoutesTest {
         assertEquals(HttpStatusCode.NotFound, second.status)
     }
 
-    /** Scans a comic and has the catalog fail to match it, as a typo in Metron's barcode would (FIX-93). */
+    /** A scan of a comic Metron has under another barcode, as a typo in its data would leave it (FIX-93). */
     private suspend fun HttpClient.failedScan(): ComicBookCollectionEntryDto {
-        val entry = scan().body<ComicBookCollectionEntryDto>()
-        val id = UUID.fromString(entry.id)
-        store.rows[id] = store.rows.getValue(id).copy(state = ComicBookCollectionEntryLifecycleState.LOOKUP_FAILED)
-        return entry
-    }
-
-    /** A scan the catalog matched to [comicId]. */
-    private suspend fun HttpClient.copyOf(comicId: Long): ComicBookCollectionEntryDto {
-        val entry = scan().body<ComicBookCollectionEntryDto>()
-        val id = UUID.fromString(entry.id)
-        store.rows[id] = store.rows.getValue(id).copy(state = ComicBookCollectionEntryLifecycleState.IN_STACK, comicBook = Fixtures.comicBook(comicId))
-        return entry
+        scan(MISTYPED_IN_METRON)
+        return libraryOnceLookedUp().single().also { assertEquals("LOOKUP_FAILED", it.state) }
     }
 
     @Test
-    fun testSaveAnAliasAndItComesWithTheCollection() = testApplication {
+    fun testSaveAnAliasAndItComesWithTheCollection() = longboxServer {
         // Given
-        api()
         val client = signedIn()
-        client.copyOf(42)
+        metron.issues += absoluteBatman
+        client.scan()
+        client.libraryOnceLookedUp()
 
         // When
         val response = client.put("$API_V1/collection/comics/42/alias") { jsonBody(ComicBookAliasDto(" Detective ", "0.5")) }
@@ -230,11 +197,10 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testLinkAFailedScanByHand() = testApplication {
+    fun testLinkAFailedScanByHand() = longboxServer {
         // Given
-        api()
         val client = signedIn()
-        catalog.comicBooks += Fixtures.comicBook(42)
+        metron.issues += absoluteBatman
         val entry = client.failedScan()
 
         // When
@@ -248,11 +214,10 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testUnlinkAScanLinkedByHand() = testApplication {
+    fun testUnlinkAScanLinkedByHand() = longboxServer {
         // Given
-        api()
         val client = signedIn()
-        catalog.comicBooks += Fixtures.comicBook(42)
+        metron.issues += absoluteBatman
         val entry = client.failedScan()
         client.put("$API_V1/collection/${entry.id}/link") { jsonBody(LinkEntryRequest(comicId = 42)) }
 
@@ -265,10 +230,9 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testComicDetail() = testApplication {
+    fun testComicDetail() = longboxServer {
         // Given
-        api()
-        catalog.comicBooks += Fixtures.comicBook(42)
+        metron.issues += absoluteBatman
 
         // When
         val response = signedIn().get("$API_V1/comics/42")
@@ -279,9 +243,8 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testUnknownOrNonNumericComicIdIsNotFound() = testApplication {
+    fun testUnknownOrNonNumericComicIdIsNotFound() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When / Then
@@ -290,15 +253,13 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testCreatorAndStoryArcDetail() = testApplication {
+    fun testCreatorAndStoryArcDetail() = longboxServer {
         // Given
-        api()
-        catalog.creators += ComicBookCreator(ComicBookCreatorId(4), "Scott Snyder", null, null, null, null)
-        catalog.storyArcs += StoryArc(StoryArcId(6), "The Zoo", null, null)
+        metron.issues += absoluteBatman
         val client = signedIn()
 
         // When
-        val creator = client.get("$API_V1/creators/4")
+        val creator = client.get("$API_V1/creators/${FakeMetron.WRITER_ID}")
         val arc = client.get("$API_V1/arcs/6")
 
         // Then
@@ -307,10 +268,9 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testCatalogOfflineIsBadGateway() = testApplication {
+    fun testCatalogOfflineIsBadGateway() = longboxServer {
         // Given: Metron is unreachable from the server
-        api()
-        catalog.error = ApplicationError.Offline
+        metron.isOffline = true
 
         // When
         val response = signedIn().get("$API_V1/comics/42")
@@ -321,10 +281,9 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testUnexpectedErrorsDoNotLeakDetails() = testApplication {
-        // Given: an internal error carrying detail no client should see
-        api()
-        catalog.error = ApplicationError.Unexpected("SQLException at jdbc:postgresql://db:5432/longbox")
+    fun testUnexpectedErrorsDoNotLeakDetails() = longboxServer {
+        // Given: Metron is broken, which is the server's business and not the client's
+        metron.failWith = HttpStatusCode.InternalServerError
 
         // When
         val response = signedIn().get("$API_V1/comics/42")
@@ -332,44 +291,45 @@ class ComicBookCollectionRoutesTest {
         // Then
         assertEquals(HttpStatusCode.BadGateway, response.status)
         assertEquals(ApplicationErrorDto("upstream_error", "Catalog error"), response.body<ApplicationErrorDto>())
-        assertFalse("postgresql" in response.bodyAsText())
+        assertFalse("Metron" in response.bodyAsText())
     }
 
     @Test
-    fun testReleasesForAWeek() = testApplication {
-        // Given
-        api()
-        catalog.releases = listOf(Fixtures.comicBook(1), Fixtures.comicBook(2))
+    fun testReleasesForAWeek() = longboxServer {
+        // Given: two of the week's comics, and one from the week after
+        metron.issues += listOf(
+            FakeMetron.Issue(1, "", "Absolute Batman", "1", storeDate = "2024-10-09", publisher = "DC Comics"),
+            FakeMetron.Issue(2, "", "Ultimate Spider-Man", "10", storeDate = "2024-10-09", publisher = "Marvel"),
+            FakeMetron.Issue(3, "", "Absolute Wonder Woman", "1", storeDate = "2024-10-23", publisher = "DC Comics"),
+        )
 
-        // When
+        // When: no publishers are named
         val response = signedIn().get("$API_V1/releases?from=2024-10-06&to=2024-10-12")
 
-        // Then
+        // Then: every default publisher's
         val releases = response.body<ReleasesResponse>()
         assertEquals("2024-10-06", releases.from)
         assertEquals("2024-10-12", releases.to)
-        assertEquals(listOf(1L, 2L), releases.comics.map { it.id })
-        assertEquals(listOf(CalendarDate(2024, 10, 6) to CalendarDate(2024, 10, 12)), catalog.requestedRanges)
-        assertEquals(listOf(emptySet<String>()), catalog.requestedPublishers) // no publishers: the catalog's defaults
+        assertEquals(setOf(1L, 2L), releases.comics.map { it.id }.toSet())
+        assertEquals(NEW_RELEASE_PUBLISHERS, askedPublishers())
     }
 
-    @Test
-    fun testReleasesForChosenPublishers() = testApplication {
-        // Given
-        api()
+    /** The publishers whose releases Metron was asked for. */
+    private fun ServerUnderTest.askedPublishers() = metron.requests.mapNotNull { it.url.parameters["publisher_name"] }.toSet()
 
+    @Test
+    fun testReleasesForChosenPublishers() = longboxServer {
         // When
         val response = signedIn().get("$API_V1/releases?from=2024-10-06&to=2024-10-12&publisher=Image&publisher=%20Oni%20Press%20&publisher=Image&publisher=")
 
         // Then: trimmed, deduplicated, blanks dropped
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(listOf(setOf("Image", "Oni Press")), catalog.requestedPublishers)
+        assertEquals(listOf("Image", "Oni Press"), metron.requests.map { it.url.parameters["publisher_name"] })
     }
 
     @Test
-    fun testReleasesRejectTooManyOrOverlongPublishers() = testApplication {
+    fun testReleasesRejectTooManyOrOverlongPublishers() = longboxServer {
         // Given
-        api()
         val client = signedIn()
         val week = "$API_V1/releases?from=2024-10-06&to=2024-10-12"
 
@@ -382,13 +342,12 @@ class ComicBookCollectionRoutesTest {
         assertEquals(HttpStatusCode.BadRequest, tooMany.status)
         assertEquals(HttpStatusCode.BadRequest, overlong.status)
         assertEquals(HttpStatusCode.OK, twenty.status)
-        assertEquals(1, catalog.requestedPublishers.size)
+        assertEquals((1..20).map { "P$it" }.toSet(), askedPublishers())
     }
 
     @Test
-    fun testReleasesAllowUpToTwoWeeks() = testApplication {
+    fun testReleasesAllowUpToTwoWeeks() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When / Then: 13 days apart is fine, 14 is one day too many
@@ -397,23 +356,22 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testReleasesRejectBadRanges() = testApplication {
+    fun testReleasesRejectBadRanges() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When / Then: missing, unreadable, or backwards dates never reach Metron
         for (query in listOf("", "?from=2024-10-06", "?from=next-week&to=2024-10-12", "?from=2024-10-12&to=2024-10-06")) {
             assertEquals(HttpStatusCode.BadRequest, client.get("$API_V1/releases$query").status, "\"$query\"")
         }
-        assertTrue(catalog.requestedRanges.isEmpty())
+        assertTrue(metron.requests.isEmpty())
     }
 
     @Test
-    fun testCatalogRateLimitIsPassedOn() = testApplication {
+    fun testCatalogRateLimitIsPassedOn() = longboxServer {
         // Given
-        api()
-        catalog.error = ApplicationError.RateLimited(retryAfterSeconds = 120)
+        metron.failWith = HttpStatusCode.TooManyRequests
+        metron.retryAfterSeconds = 120
 
         // When
         val response = signedIn().get("$API_V1/releases?from=2024-10-06&to=2024-10-12")
@@ -424,42 +382,36 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testComicDetailTakesComicVinesSummaryAndArcs() = testApplication {
-        // Given: ComicVine knows issue 42's summary and arcs (FEAT-45)
-        api()
-        catalog.comicBooks += Fixtures.comicBook(42)
-        val arc = StoryArcRef(StoryArcId(61292, IntegrationId.COMICVINE), "DC K.O.")
-        comicVine.lookups[ComicBookId(42)] = IssueDetails("Heroes fight Darkseid.", listOf(arc))
+    fun testComicDetailTakesComicVinesSummaryAndArcs() = longboxWithComicVine {
+        // Given: Metron says which ComicVine issue its issue 42 is
+        metron.issues += absoluteBatman.copy(cvId = FakeComicVine.ISSUE_ID, summary = "Metron's own words.")
 
         // When
         val comic = signedIn().get("$API_V1/comics/42").body<ComicBookDto>()
 
         // Then: the arc says which catalog it's from
-        assertEquals("Heroes fight Darkseid.", comic.summary)
-        assertEquals(listOf(StoryArcRefDto(61292, "DC K.O.", source = "comicvine")), comic.storyArcs)
+        assertTrue(comic.summary.orEmpty().startsWith("DC'S MAJOR 2025 EVENT IS HERE!"), comic.summary)
+        assertEquals(listOf(StoryArcRefDto(FakeComicVine.ARC_ID, "\"Justice League\" DC K.O.", source = "comicvine")), comic.storyArcs)
     }
 
     @Test
-    fun testStoryArcFromComicVine() = testApplication {
+    fun testStoryArcFromComicVine() = longboxWithComicVine {
         // Given
-        api()
-        comicVineArcs.storyArcs += StoryArc(StoryArcId(6, IntegrationId.COMICVINE), "Court of Owls", null, null)
-        catalog.storyArcs += StoryArc(StoryArcId(6), "The Zoo", null, null)
+        metron.issues += absoluteBatman.copy(arcs = listOf(FakeMetron.Arc(FakeComicVine.ARC_ID, "The Zoo")))
         val client = signedIn()
 
         // When
-        val fromComicVine = client.get("$API_V1/arcs/6?source=comicvine").body<StoryArcDto>()
-        val fromMetron = client.get("$API_V1/arcs/6").body<StoryArcDto>()
+        val fromComicVine = client.get("$API_V1/arcs/${FakeComicVine.ARC_ID}?source=comicvine").body<StoryArcDto>()
+        val fromMetron = client.get("$API_V1/arcs/${FakeComicVine.ARC_ID}").body<StoryArcDto>()
 
         // Then: the same number, two different arcs
-        assertEquals(StoryArcDto(6, "Court of Owls", source = "comicvine"), fromComicVine)
-        assertEquals(StoryArcDto(6, "The Zoo"), fromMetron)
+        assertEquals("\"Justice League\" DC K.O." to "comicvine", fromComicVine.name to fromComicVine.source)
+        assertEquals("The Zoo", fromMetron.name)
     }
 
     @Test
-    fun testStoryArcFromAnUnknownSourceIsNotFound() = testApplication {
+    fun testStoryArcFromAnUnknownSourceIsNotFound() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When / Then
@@ -468,9 +420,8 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testIdsThatArentIdsAreNotFound() = testApplication {
+    fun testIdsThatArentIdsAreNotFound() = longboxServer {
         // Given: the routes parse ids, so the service never sees one that can't exist
-        api()
         val client = signedIn()
 
         // When
@@ -483,13 +434,11 @@ class ComicBookCollectionRoutesTest {
 
         // Then
         responses.forEach { assertEquals(HttpStatusCode.NotFound, it.status, it.call.request.url.encodedPath) }
-        assertTrue(events.recorded.isEmpty())
     }
 
     @Test
-    fun testAScanForAContainerIdThatIsntOneIsStillAdded() = testApplication {
+    fun testAScanForAContainerIdThatIsntOneIsStillAdded() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When
@@ -501,9 +450,9 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testALookupIsPausedResumedAndStoppedByItsOwnerOnly() = testApplication {
-        // Given (FEAT-52)
-        api()
+    fun testALookupIsPausedResumedAndStoppedByItsOwnerOnly() = longboxServer {
+        // Given: a lookup that hasn't been answered (FEAT-52)
+        metron.hold = CompletableDeferred()
         val owner = signedIn()
         val friend = signedIn(FRIEND_GOOGLE_TOKEN)
         val id = owner.scan().body<ComicBookCollectionEntryDto>().id
@@ -525,12 +474,16 @@ class ComicBookCollectionRoutesTest {
     }
 
     @Test
-    fun testCatalogIdsThatArentNumbersAreNotFound() = testApplication {
+    fun testCatalogIdsThatArentNumbersAreNotFound() = longboxServer {
         // Given
-        api()
         val client = signedIn()
 
         // When / Then
         listOf("comics", "creators", "arcs").forEach { assertEquals(HttpStatusCode.NotFound, client.get("$API_V1/$it/not-a-number").status, it) }
+    }
+
+    private companion object {
+        /** Absolute Batman #1's cover, if Metron's barcode for it had a digit wrong. */
+        const val MISTYPED_IN_METRON = "07148602498900111"
     }
 }

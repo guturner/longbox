@@ -103,13 +103,14 @@ data class EbayConfig(
     val marketplaceId: String,
     val requestsPerDay: Int,
     val sandbox: Boolean = false,
+    /** eBay's API root. Only tests change it, to a stand-in on this machine. */
+    private val baseUrl: String = if (sandbox) "https://api.sandbox.ebay.com" else "https://api.ebay.com",
 ) {
-    private val apiHost: String get() = if (sandbox) "api.sandbox.ebay.com" else "api.ebay.com"
-    val tokenUrl: String get() = "https://$apiHost/identity/v1/oauth2/token"
-    val browseUrl: String get() = "https://$apiHost/buy/browse/v1/"
+    val tokenUrl: String get() = "$baseUrl/identity/v1/oauth2/token"
+    val browseUrl: String get() = "$baseUrl/buy/browse/v1/"
 
     /** The Developer Analytics API, which says how much of each call limit is spent (FEAT-40). */
-    val analyticsUrl: String get() = "https://$apiHost/developer/analytics/v1_beta/"
+    val analyticsUrl: String get() = "$baseUrl/developer/analytics/v1_beta/"
 
     override fun toString() = "EbayConfig(clientId=$clientId, clientSecret=***, marketplaceId=$marketplaceId, sandbox=$sandbox)"
 }

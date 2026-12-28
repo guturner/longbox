@@ -1,0 +1,104 @@
+{
+    "issue": {
+        "id": "number",
+        "publisher": {
+            "id": "number",
+            "name": "string"
+        },
+        "series": {
+            "id": "number",
+            "name": "string",
+            "sort_name": "string?",
+            "volume": "number?",
+            "year_began": "number?"
+        },
+        "number": "string",
+        "title": "string?",
+        "name": [
+            "string"
+        ],
+        "cover_date": "string?",
+        "store_date": "string?",
+        "upc": "string?",
+        "desc": "string?",
+        "image": "string?",
+        "arcs": [
+            {
+                "id": "number",
+                "name": "string"
+            }
+        ],
+        "characters": [
+            {
+                "id": "number",
+                "name": "string"
+            }
+        ],
+        "credits": [
+            {
+                "id": "number",
+                "creator": "string",
+                "role": [
+                    {
+                        "id": "number",
+                        "name": "string"
+                    }
+                ]
+            }
+        ],
+        "variants": [
+            {
+                "name": "string?",
+                "upc": "string?",
+                "image": "string?"
+            }
+        ],
+        "cv_id": "number?"
+    },
+    "issueListItem": {
+        "id": "number",
+        "number": "string",
+        "cover_date": "string?",
+        "store_date": "string?",
+        "image": "string?",
+        "series": {
+            "id": "number",
+            "name": "string",
+            "volume": "number?",
+            "year_began": "number?"
+        }
+    },
+    "seriesListItem": {
+        "id": "number",
+        "series": "string",
+        "year_began": "number?",
+        "issue_count": "number?",
+        "publisher": {
+            "id": "number",
+            "name": "string"
+        }
+    },
+    "publisherListItem": {
+        "id": "number",
+        "name": "string"
+    },
+    "arcListItem": {
+        "id": "number",
+        "name": "string"
+    },
+    "arc": {
+        "id": "number",
+        "name": "string",
+        "desc": "string?",
+        "image": "string?",
+        "cv_id": "number?"
+    },
+    "creator": {
+        "id": "number",
+        "name": "string",
+        "desc": "string?",
+        "image": "string?",
+        "birth": "string?",
+        "death": "string?"
+    }
+}

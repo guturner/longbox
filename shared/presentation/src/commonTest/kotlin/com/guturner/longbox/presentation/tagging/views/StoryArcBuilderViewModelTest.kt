@@ -13,13 +13,13 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
 import com.guturner.longbox.domain.tagging.usecases.SaveUserStoryArcUseCase
 import com.guturner.longbox.presentation.FakeComicBookCatalogRepository
 import com.guturner.longbox.presentation.FakeComicBookCatalogSearchRepository
-import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
-import com.guturner.longbox.presentation.FakeUserStoryArcRepository
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.tagging.states.StoryArcBuilderStep
 import com.guturner.longbox.presentation.tagging.states.StoryArcSource
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakeUserStoryArcRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi

@@ -1,9 +1,12 @@
 package com.guturner.longbox.server
 
+import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.common.CSRF_HEADER
-import com.guturner.longbox.server.common.SESSION_AUTH
-import com.guturner.longbox.server.common.userId
+import com.guturner.longbox.contract.pulling.dtos.PullListChangesRequest
+import com.guturner.longbox.contract.session.dtos.MeResponse
+import com.guturner.longbox.server.jsonBody
+import com.guturner.longbox.server.longboxServer
 import com.guturner.longbox.server.session.rest.ACCESS_COOKIE
 import com.guturner.longbox.server.session.rest.REFRESH_COOKIE
 import io.ktor.client.call.body
@@ -12,35 +15,17 @@ import io.ktor.client.request.cookie
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.auth.authenticate
-import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
-import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SecurityTest {
 
-    private val sessions = TestSessions()
-
-    /** One protected endpoint, so these tests are about the security plugins and nothing else. */
-    private fun ApplicationTestBuilder.api() = longboxApi(sessions.tokens) {
-        authenticate(SESSION_AUTH) {
-            get(WHOAMI) { call.respondText(call.userId().toString()) }
-            post(WHOAMI) { call.respondText(call.userId().toString()) }
-        }
-    }
-
     @Test
-    fun testRequestWithoutCredentialsIsUnauthorized() = testApplication {
-        // Given
-        api()
-
+    fun testRequestWithoutCredentialsIsUnauthorized() = longboxServer {
         // When
         val response = client.get(WHOAMI)
 
@@ -49,37 +34,32 @@ class SecurityTest {
     }
 
     @Test
-    fun testBearerTokenAuthenticatesNativeClients() = testApplication {
+    fun testBearerTokenAuthenticatesNativeClients() = longboxServer {
         // Given
-        api()
-        val session = sessions.signIn()
+        val session = signIn()
 
         // When
-        val response = client.get(WHOAMI) { bearerAuth(session.tokens.accessToken) }
+        val response = jsonClient().get(WHOAMI) { bearerAuth(session.accessToken) }
 
         // Then
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(session.user.id.toString(), response.bodyAsText())
+        assertEquals("guy@example.com", response.body<MeResponse>().email)
     }
 
     @Test
-    fun testAccessCookieAuthenticatesTheWebClient() = testApplication {
+    fun testAccessCookieAuthenticatesTheWebClient() = longboxServer {
         // Given
-        api()
-        val session = sessions.signIn()
+        val session = signIn()
 
         // When
-        val response = client.get(WHOAMI) { cookie(ACCESS_COOKIE, session.tokens.accessToken) }
+        val response = jsonClient().get(WHOAMI) { cookie(ACCESS_COOKIE, session.accessToken) }
 
         // Then
-        assertEquals(session.user.id.toString(), response.bodyAsText())
+        assertEquals("guy@example.com", response.body<MeResponse>().email)
     }
 
     @Test
-    fun testUnknownTokenIsUnauthorized() = testApplication {
-        // Given
-        api()
-
+    fun testUnknownTokenIsUnauthorized() = longboxServer {
         // When
         val response = client.get(WHOAMI) { bearerAuth("forged-token") }
 
@@ -88,40 +68,40 @@ class SecurityTest {
     }
 
     @Test
-    fun testRefreshTokenIsNotAnAccessToken() = testApplication {
+    fun testRefreshTokenIsNotAnAccessToken() = longboxServer {
         // Given
-        api()
-        val session = sessions.signIn()
+        val session = signIn()
 
         // When: the long-lived token only works at the refresh endpoint
-        val response = client.get(WHOAMI) { bearerAuth(session.tokens.refreshToken) }
+        val response = client.get(WHOAMI) { bearerAuth(session.refreshToken) }
 
         // Then
         assertEquals(HttpStatusCode.Unauthorized, response.status)
     }
 
     @Test
-    fun testSignedOutTokenIsUnauthorized() = testApplication {
+    fun testSignedOutTokenIsUnauthorized() = longboxServer {
         // Given
-        api()
-        val session = sessions.signIn()
-        sessions.tokens.signOut(session.tokens.accessToken)
+        val session = signIn()
+        client.post("$API_V1/auth/logout") { bearerAuth(session.accessToken) }
 
         // When
-        val response = client.get(WHOAMI) { bearerAuth(session.tokens.accessToken) }
+        val response = client.get(WHOAMI) { bearerAuth(session.accessToken) }
 
         // Then
         assertEquals(HttpStatusCode.Unauthorized, response.status)
     }
 
     @Test
-    fun testCookieAuthenticatedPostWithoutCsrfHeaderIsForbidden() = testApplication {
+    fun testCookieAuthenticatedPostWithoutCsrfHeaderIsForbidden() = longboxServer {
         // Given: a cross-site form post rides along on the browser's cookie
-        api()
-        val session = sessions.signIn()
+        val session = signIn()
 
         // When
-        val response = jsonClient().post(WHOAMI) { cookie(ACCESS_COOKIE, session.tokens.accessToken) }
+        val response = jsonClient().post(CHANGE) {
+            cookie(ACCESS_COOKIE, session.accessToken)
+            jsonBody(PullListChangesRequest(emptyList()))
+        }
 
         // Then: refused — a browser can't add the custom header cross-site without a CORS preflight
         assertEquals(HttpStatusCode.Forbidden, response.status)
@@ -129,15 +109,15 @@ class SecurityTest {
     }
 
     @Test
-    fun testCookieAuthenticatedPostWithCsrfHeaderIsAllowed() = testApplication {
+    fun testCookieAuthenticatedPostWithCsrfHeaderIsAllowed() = longboxServer {
         // Given
-        api()
-        val session = sessions.signIn()
+        val session = signIn()
 
         // When
-        val response = client.post(WHOAMI) {
-            cookie(ACCESS_COOKIE, session.tokens.accessToken)
+        val response = jsonClient().post(CHANGE) {
+            cookie(ACCESS_COOKIE, session.accessToken)
             header(CSRF_HEADER, "web")
+            jsonBody(PullListChangesRequest(emptyList()))
         }
 
         // Then
@@ -145,49 +125,49 @@ class SecurityTest {
     }
 
     @Test
-    fun testRefreshCookieAloneAlsoRequiresCsrfHeader() = testApplication {
+    fun testRefreshCookieAloneAlsoRequiresCsrfHeader() = longboxServer {
         // Given: only the refresh cookie, as on the web app's refresh call
-        api()
-        val session = sessions.signIn()
+        val session = signIn()
 
         // When
-        val response = client.post(WHOAMI) { cookie(REFRESH_COOKIE, session.tokens.refreshToken) }
+        val response = jsonClient().post(CHANGE) {
+            cookie(REFRESH_COOKIE, session.refreshToken)
+            jsonBody(PullListChangesRequest(emptyList()))
+        }
 
         // Then
         assertEquals(HttpStatusCode.Forbidden, response.status)
     }
 
     @Test
-    fun testBearerPostNeedsNoCsrfHeader() = testApplication {
+    fun testBearerPostNeedsNoCsrfHeader() = longboxServer {
         // Given: native apps aren't browsers, so there is no ambient credential to abuse
-        api()
-        val session = sessions.signIn()
+        val session = signIn()
 
         // When
-        val response = client.post(WHOAMI) { bearerAuth(session.tokens.accessToken) }
+        val response = jsonClient().post(CHANGE) {
+            bearerAuth(session.accessToken)
+            jsonBody(PullListChangesRequest(emptyList()))
+        }
 
         // Then
         assertEquals(HttpStatusCode.OK, response.status)
     }
 
     @Test
-    fun testCookieAuthenticatedGetNeedsNoCsrfHeader() = testApplication {
+    fun testCookieAuthenticatedGetNeedsNoCsrfHeader() = longboxServer {
         // Given
-        api()
-        val session = sessions.signIn()
+        val session = signIn()
 
         // When: reads don't change state
-        val response = client.get(WHOAMI) { cookie(ACCESS_COOKIE, session.tokens.accessToken) }
+        val response = client.get(WHOAMI) { cookie(ACCESS_COOKIE, session.accessToken) }
 
         // Then
         assertEquals(HttpStatusCode.OK, response.status)
     }
 
     @Test
-    fun testSecurityHeadersAreSentOnEveryResponse() = testApplication {
-        // Given
-        api()
-
+    fun testSecurityHeadersAreSentOnEveryResponse() = longboxServer {
         // When: even on a rejected request
         val response = client.get(WHOAMI)
 
@@ -203,6 +183,9 @@ class SecurityTest {
     }
 
     private companion object {
-        const val WHOAMI = "/api/v1/whoami"
+        const val WHOAMI = "$API_V1/auth/me"
+
+        /** A change that needs a session, and changes nothing. */
+        const val CHANGE = "$API_V1/pull-list/changes"
     }
 }

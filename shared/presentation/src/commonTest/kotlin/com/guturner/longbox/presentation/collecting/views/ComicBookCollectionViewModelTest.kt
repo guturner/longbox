@@ -37,12 +37,12 @@ import com.guturner.longbox.domain.sorting.usecases.ViewComicBookCollectionUseCa
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
 import com.guturner.longbox.presentation.FakeAsyncTaskRunnerRepository
-import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
-import com.guturner.longbox.presentation.FakeContainerRepository
 import com.guturner.longbox.presentation.FakeSyncRepository
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.common.toUiMessage
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakeContainerRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi

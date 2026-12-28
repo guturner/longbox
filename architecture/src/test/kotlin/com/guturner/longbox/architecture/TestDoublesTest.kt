@@ -25,7 +25,9 @@ class TestDoublesTest {
     fun testEveryModulesTestsAreRead() {
         // Then: a moved source set fails here instead of passing every rule on nothing
         val modules = sources.keys.map { it.relativeTo(root).invariantSeparatorsPath.substringBefore("/src/") }.toSet()
-        listOf("server", "shared/domain", "shared/data", "shared/presentation", "shared/ui", "androidApp", "e2e").forEach { assertTrue(it in modules, it) }
+        listOf("server", "shared/domain", "shared/data", "shared/presentation", "shared/ui", "shared/testing", "androidApp", "e2e").forEach {
+            assertTrue(it in modules, it)
+        }
     }
 
     @Test
@@ -48,10 +50,36 @@ class TestDoublesTest {
         assertEquals(emptyList(), unproven, "a fake store nothing proves behaves like the real one")
     }
 
+    @Test
+    fun testEveryFakeContainerRepositoryIsHeldToTheRealOnesContract() {
+        // Given: the client's fakes of it, whatever they're called, and the test classes that run the contract
+        val fakes = sources.values.flatMap { text ->
+            Regex("""\bclass (Fake\w+)\b(?:\([^{]*?\))?\s*:[^{]*\bContainerRepository\b""").findAll(text).map { it.groupValues[1] }
+        }.toSet()
+        val underContract = sources.filterValues { Regex("""\bclass \w+Test : ContainerRepositoryContract\(""").containsMatchIn(it) }
+
+        // Then
+        assertTrue("BoxesAgainstServerTest.kt" in underContract.keys.map { it.name }, "the real repository isn't under contract")
+        assertTrue(fakes.size > 1, "found only $fakes")
+        assertEquals(emptyList(), fakes.filterNot { fake -> underContract.values.any { "$fake(" in it } }, "a fake nothing proves behaves like the real one")
+    }
+
+    @Test
+    fun testRouteTestsAskTheWholeServer() {
+        // Given: tests of routes are the server's integration tests, on Application.module and a real Postgres
+        val routeTests = sources.filterKeys { it.name.endsWith("RoutesTest.kt") }
+
+        // Then
+        assertTrue(routeTests.isNotEmpty())
+        assertEquals(emptyList(), routeTests.filterValues { "longboxServer" !in it }.keys.map { it.name }, "use longboxServer")
+        assertEquals(emptyList(), routeTests.filterValues { Regex("""\bFake\w+Store\b|\btestApplication\b""").containsMatchIn(it) }.keys.map { it.name })
+    }
+
     /** The contracts of the test classes [declaration] matches, from its first group. */
     private fun contractsRunBy(declaration: Regex): Set<String> = sources.values.flatMap { text -> declaration.findAll(text).map { it.groupValues[1] } }.toSet()
 
     private companion object {
-        val TEST_SOURCE_SET = Regex("""/src/(test|testFixtures|\w+Test)/""")
+        /** Test source sets, and `:shared:testing`, which is test code all through. */
+        val TEST_SOURCE_SET = Regex("""/src/(test|testFixtures|\w+Test)/|^shared/testing/src/""")
     }
 }

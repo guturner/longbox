@@ -1,6 +1,5 @@
 package com.guturner.longbox.domain.tagging.usecases
 
-import com.guturner.longbox.domain.FakeUserStoryArcRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
@@ -8,17 +7,17 @@ import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcColor
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcDraft
+import com.guturner.longbox.testing.FakeUserStoryArcRepository
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class SaveUserStoryArcUseCaseTest {
 
     private val knightfall = UserStoryArc(UserStoryArcId("k"), "Knightfall", catalogId = StoryArcId(42))
     private val mine = UserStoryArc(UserStoryArcId("m"), "Batman reading order")
-    private val repository = FakeUserStoryArcRepository(listOf(knightfall, mine))
+    private val repository = FakeUserStoryArcRepository(initial = listOf(knightfall, mine))
     private val save = SaveUserStoryArcUseCase(repository)
 
     @Test
@@ -27,8 +26,9 @@ class SaveUserStoryArcUseCaseTest {
         val result = save(UserStoryArcDraft("  Court of Owls ", "  ", color = UserStoryArcColor.BLUE))
 
         // Then
-        assertEquals("Court of Owls", assertIs<Result.Success<UserStoryArc>>(result).value.name)
-        assertEquals(listOf(UserStoryArcDraft("Court of Owls", color = UserStoryArcColor.BLUE)), repository.created)
+        val saved = assertIs<Result.Success<UserStoryArc>>(result).value
+        assertEquals(UserStoryArcDraft("Court of Owls", color = UserStoryArcColor.BLUE), saved.draft)
+        assertEquals(setOf(knightfall, mine, saved), repository.arcs.value.toSet())
     }
 
     @Test
@@ -38,7 +38,7 @@ class SaveUserStoryArcUseCaseTest {
 
         // Then
         assertEquals(Result.Failure(ApplicationError.InvalidInput("Give the arc a name.")), result)
-        assertTrue(repository.created.isEmpty())
+        assertEquals(listOf(knightfall, mine), repository.arcs.value)
     }
 
     @Test
@@ -77,7 +77,6 @@ class SaveUserStoryArcUseCaseTest {
         // Then: neither clashes with itself
         assertIs<Result.Success<UserStoryArc>>(renamed)
         assertIs<Result.Success<UserStoryArc>>(recoloured)
-        assertEquals(listOf(mine.id, knightfall.id), repository.updated.map { it.first })
-        assertTrue(repository.created.isEmpty())
+        assertEquals(listOf(knightfall.copy(color = UserStoryArcColor.RED), mine.copy(color = UserStoryArcColor.GREEN)), repository.arcs.value)
     }
 }

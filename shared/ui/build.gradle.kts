@@ -43,6 +43,7 @@ kotlin {
         named("desktopTest") {
             dependencies {
                 implementation(kotlin("test"))
+                implementation(project(":shared:testing"))
                 implementation(libs.compose.ui.test)
                 implementation(compose.desktop.currentOs)
                 // Dispatchers.Main for the view models screens are tested with, as the desktop app has.

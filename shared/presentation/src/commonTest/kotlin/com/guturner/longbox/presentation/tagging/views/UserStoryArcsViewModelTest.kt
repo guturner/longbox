@@ -10,12 +10,12 @@ import com.guturner.longbox.domain.common.UserStoryArcId
 import com.guturner.longbox.domain.tagging.constants.UserStoryArcSortField
 import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcSort
-import com.guturner.longbox.presentation.FakeComicBookCollectionRepository
-import com.guturner.longbox.presentation.FakeUserStoryArcRepository
 import com.guturner.longbox.presentation.Fixtures
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.presentation.tagging.states.ArcAttachment
 import com.guturner.longbox.presentation.tagging.states.UserStoryArcRow
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakeUserStoryArcRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

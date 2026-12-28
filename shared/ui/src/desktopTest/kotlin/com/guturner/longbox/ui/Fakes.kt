@@ -43,6 +43,7 @@ import com.guturner.longbox.domain.scanning.repositories.ComicBookScanRepository
 import com.guturner.longbox.domain.session.entities.SyncState
 import com.guturner.longbox.domain.session.repositories.SyncRepository
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
+import com.guturner.longbox.domain.sorting.entities.BoxContents
 import com.guturner.longbox.domain.sorting.entities.ComicBookCollectionSortSpec
 import com.guturner.longbox.domain.sorting.entities.ComicBookDivider
 import com.guturner.longbox.domain.sorting.entities.ComicBookDividerDraft
@@ -59,6 +60,7 @@ import com.guturner.longbox.domain.tagging.repositories.UserStoryArcRepository
 import com.guturner.longbox.domain.tasking.constants.AsyncTaskKind
 import com.guturner.longbox.domain.tasking.repositories.AsyncTaskRunnerRepository
 import com.guturner.longbox.presentation.collecting.views.ComicBookCollectionViewModel
+import com.guturner.longbox.testing.ContainerRepositoryContract
 import com.guturner.longbox.ui.navigation.NavigationActions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,7 +77,8 @@ internal class FakePlatform(
 
 /**
  * The user's comics and the containers they're in, in memory, behaving as the synced ones do: a comic is in one
- * container at most, and a container counts what's in it. Set [failure] to have every change refused with it.
+ * container at most, and a container counts what's in it. It's held to [ContainerRepositoryContract], as the real one is.
+ * Set [failure] to have every change refused with it.
  */
 internal class FakeLibrary(
     comics: List<ComicBookCollectionEntry> = emptyList(),
@@ -89,6 +92,7 @@ internal class FakeLibrary(
     val containers = MutableStateFlow(containers)
     val librarySort = MutableStateFlow(ComicBookCollectionSortSpec())
     private val slots = MutableStateFlow(containers.map<Container, String?> { it.id.value })
+    private var dividersAdded = 0
     var failure: ApplicationError? = null
 
     val sync = FakeSync()
@@ -122,10 +126,16 @@ internal class FakeLibrary(
     private fun change(
         id: ContainerId,
         change: (Container) -> Container,
-    ): Result<Container> = unlessFailing {
-        containers.update { all -> all.map { if (it.id == id) change(it) else it } }
-        containers.value.single { it.id == id }
-    }
+    ): Result<Container> = failure?.let { Result.Failure(it) } ?: containers.value.firstOrNull { it.id == id }?.let(change)?.let { changed ->
+        containers.update { all -> all.map { if (it.id == id) changed else it } }
+        Result.Success(changed)
+    } ?: Result.Failure(ApplicationError.NotFound)
+
+    /** Each divider in a place of its own and none past the end, as the server keeps them. */
+    private fun Container.fitting(
+        dividers: List<ComicBookDivider>,
+        placed: ComicBookDividerId,
+    ): Container = copy(dividers = BoxContents.fit(dividers, comicCount = maxOf(entryCount, comics.value.count { it.containerId == id }), placed = placed))
 
     override fun observeComicBookCollectionEntries(): Flow<List<ComicBookCollectionEntry>> = comics
 
@@ -183,16 +193,43 @@ internal class FakeLibrary(
         label: ContainerLabel?,
     ): Result<Container> = change(id) { it.copy(label = label) }
 
-    override suspend fun reorderContainers(orderedIds: List<ContainerId>): Result<Unit> = Result.Success(Unit)
+    override suspend fun reorderContainers(orderedIds: List<ContainerId>): Result<Unit> = unlessFailing {
+        containers.update { all ->
+            all.map { container ->
+                orderedIds.indexOf(container.id).let {
+                    if (it <
+                        0
+                    ) {
+                        container
+                    } else {
+                        container.copy(sortOrder = it + 1)
+                    }
+                }
+            }.sortedBy { it.sortOrder }
+        }
+    }
 
     override suspend fun updateContainerEntrySort(
         id: ContainerId,
         sort: ComicBookCollectionSortSpec,
     ): Result<Container> = change(id) { it.copy(entrySort = sort) }
 
-    override suspend fun deleteContainer(id: ContainerId): Result<Unit> = unlessFailing {
-        containers.update { all -> all.filterNot { it.id == id } }
-        comics.update { all -> all.map { if (it.containerId == id) it.copy(containerId = null, containerName = null) else it } }
+    override suspend fun deleteContainer(id: ContainerId): Result<Unit> {
+        if (containers.value.none { it.id == id }) return Result.Failure(ApplicationError.NotFound)
+        return unlessFailing {
+            containers.update { all -> all.filterNot { it.id == id } }
+            comics.update { all ->
+                all.map {
+                    if (it.containerId ==
+                        id
+                    ) {
+                        it.copy(state = ComicBookCollectionEntryLifecycleState.IN_STACK, containerId = null, containerName = null)
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
     }
 
     override fun observeLibrarySort(): Flow<ComicBookCollectionSortSpec> = librarySort
@@ -203,8 +240,9 @@ internal class FakeLibrary(
         id: ContainerId,
         draft: ComicBookDividerDraft,
         position: Int,
-    ): Result<Container> = change(id) {
-        it.copy(dividers = it.dividers + ComicBookDivider(ComicBookDividerId("divider-${it.dividers.size}"), draft.title, draft.color, position))
+    ): Result<Container> = change(id) { box ->
+        val added = ComicBookDivider(ComicBookDividerId("divider-${dividersAdded++}"), draft.title, draft.color, position)
+        box.fitting(box.dividers + added, placed = added.id)
     }
 
     override suspend fun updateDivider(
@@ -219,7 +257,9 @@ internal class FakeLibrary(
         id: ContainerId,
         dividerId: ComicBookDividerId,
         position: Int,
-    ): Result<Container> = change(id) { box -> box.copy(dividers = box.dividers.map { if (it.id == dividerId) it.copy(position = position) else it }) }
+    ): Result<Container> = change(id) { box ->
+        box.fitting(box.dividers.map { if (it.id == dividerId) it.copy(position = position) else it }, placed = dividerId)
+    }
 
     override suspend fun removeDivider(
         id: ContainerId,
@@ -229,7 +269,11 @@ internal class FakeLibrary(
     override suspend fun moveComicBookCollectionEntryToContainer(
         comicBookCollectionEntryId: ComicBookCollectionEntryId,
         containerId: ContainerId,
-    ): Result<ComicBookCollectionEntry> = unlessFailing { file(comicBookCollectionEntryId, containerId) }
+    ): Result<ComicBookCollectionEntry> = if (containers.value.none { it.id == containerId }) {
+        Result.Failure(ApplicationError.NotFound)
+    } else {
+        unlessFailing { file(comicBookCollectionEntryId, containerId) }
+    }
 
     override suspend fun removeComicBookCollectionEntryFromContainer(
         comicBookCollectionEntryId: ComicBookCollectionEntryId,
@@ -244,19 +288,44 @@ internal class FakeLibrary(
     /** Where each container stands, by name, with null for a gap. */
     fun shelf(): List<String?> = slots.value.map { id -> containers.value.firstOrNull { it.id.value == id }?.name }
 
+    /** A comic is in the stack or in a box; a scan still being looked up stays pending wherever it is. */
+    private fun filedState(
+        comic: ComicBookCollectionEntry,
+        containerId: ContainerId?,
+    ): ComicBookCollectionEntryLifecycleState {
+        val isBox = containers.value.any { it.id == containerId && it.kind != ContainerKind.STACK }
+        return when {
+            comic.state !in FILED -> comic.state
+            isBox -> ComicBookCollectionEntryLifecycleState.IN_BOX
+            else -> ComicBookCollectionEntryLifecycleState.IN_STACK
+        }
+    }
+
     private fun file(
         id: ComicBookCollectionEntryId,
         containerId: ContainerId?,
     ): ComicBookCollectionEntry {
         val from = comics.value.single { it.id == id }.containerId
         val name = containers.value.firstOrNull { it.id == containerId }?.name
-        comics.update { all -> all.map { if (it.id == id) it.copy(containerId = containerId, containerName = name) else it } }
+        comics.update { all ->
+            all.map {
+                if (it.id ==
+                    id
+                ) {
+                    it.copy(state = filedState(it, containerId), containerId = containerId, containerName = name)
+                } else {
+                    it
+                }
+            }
+        }
         containers.update { all ->
             all.map { it.copy(entryCount = it.entryCount + (if (it.id == containerId) 1 else 0) - (if (it.id == from) 1 else 0)) }
         }
         return comics.value.single { it.id == id }
     }
 }
+
+private val FILED = setOf(ComicBookCollectionEntryLifecycleState.IN_STACK, ComicBookCollectionEntryLifecycleState.IN_BOX)
 
 /** Metron, answering from what it's given; set [failure] to have it fail. */
 internal class FakeCatalog(

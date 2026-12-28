@@ -1,14 +1,15 @@
 package com.guturner.longbox.domain.collecting.usecases
 
-import com.guturner.longbox.domain.FakeComicBookCollectionRepository
-import com.guturner.longbox.domain.FakeUserStoryArcRepository
 import com.guturner.longbox.domain.collecting.constants.ComicBookCollectionEntryLifecycleState
 import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.UserStoryArcId
+import com.guturner.longbox.domain.tagging.entities.UserStoryArc
 import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
+import com.guturner.longbox.testing.FakeComicBookCollectionRepository
+import com.guturner.longbox.testing.FakeUserStoryArcRepository
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,8 +19,8 @@ import kotlin.test.assertTrue
 class ToggleUserStoryArcUseCaseTest {
 
     private val arc = UserStoryArcRef(UserStoryArcId("arc"), "Knightfall")
-    private val arcs = FakeUserStoryArcRepository()
     private val collection = FakeComicBookCollectionRepository()
+    private val arcs = FakeUserStoryArcRepository(collection, listOf(UserStoryArc(arc.id, arc.name)))
     private val toggle = ToggleUserStoryArcUseCase(arcs, collection)
 
     private fun entry(
@@ -37,6 +38,12 @@ class ToggleUserStoryArcUseCaseTest {
         userStoryArcs = if (withArc) listOf(arc) else emptyList(),
     )
 
+    /** The comics showing the arc, once the collection is fetched again. */
+    private suspend fun comicsWithTheArc(): List<ComicBookCollectionEntryId> {
+        collection.refreshComicBookCollection()
+        return collection.entries.value.filter { arc in it.userStoryArcs }.map { it.id }
+    }
+
     private fun ids(vararg id: String) = id.map(::ComicBookCollectionEntryId)
 
     @Test
@@ -49,7 +56,7 @@ class ToggleUserStoryArcUseCaseTest {
 
         // Then
         assertEquals(Result.Success(Unit), result)
-        assertEquals(listOf(arc.id to ids("a")), arcs.attached)
+        assertEquals(ids("a"), comicsWithTheArc())
     }
 
     @Test
@@ -61,8 +68,7 @@ class ToggleUserStoryArcUseCaseTest {
         toggle(arc.id, ids("a"))
 
         // Then
-        assertEquals(listOf(arc.id to ComicBookCollectionEntryId("a")), arcs.detached)
-        assertTrue(arcs.attached.isEmpty())
+        assertTrue(comicsWithTheArc().isEmpty())
     }
 
     @Test
@@ -74,8 +80,8 @@ class ToggleUserStoryArcUseCaseTest {
         toggle(arc.id, ids("a", "b", "c"))
 
         // Then
-        assertEquals(listOf(arc.id to ids("b", "c")), arcs.attached)
-        assertTrue(arcs.detached.isEmpty())
+        assertEquals(ids("a", "b", "c"), comicsWithTheArc())
+        assertTrue(collection.entries.value.all { it.userStoryArcs == listOf(arc) }) // and once each
     }
 
     @Test
@@ -86,9 +92,9 @@ class ToggleUserStoryArcUseCaseTest {
         // When
         val result = toggle(arc.id, ids("a", "b", "a"))
 
-        // Then: each comic once
+        // Then
         assertEquals(Result.Success(Unit), result)
-        assertEquals(ids("a", "b"), arcs.detached.map { it.second })
+        assertTrue(comicsWithTheArc().isEmpty())
     }
 
     @Test
@@ -102,7 +108,7 @@ class ToggleUserStoryArcUseCaseTest {
 
         // Then: the rest are still tried
         assertEquals(Result.Failure(ApplicationError.Offline), result)
-        assertEquals(2, arcs.detached.size)
+        assertEquals(ids("a"), comicsWithTheArc())
     }
 
     @Test
@@ -114,7 +120,7 @@ class ToggleUserStoryArcUseCaseTest {
         toggle(arc.id, ids("a", "local"))
 
         // Then
-        assertEquals(listOf(arc.id to ids("a")), arcs.attached)
+        assertEquals(ids("a"), comicsWithTheArc())
     }
 
     @Test
@@ -127,7 +133,7 @@ class ToggleUserStoryArcUseCaseTest {
 
         // Then
         assertEquals(Result.Failure(ApplicationError.InvalidInput("Arcs can be attached once the comic has synced.")), result)
-        assertTrue(arcs.attached.isEmpty())
+        assertTrue(comicsWithTheArc().isEmpty())
     }
 
     @Test
@@ -136,9 +142,10 @@ class ToggleUserStoryArcUseCaseTest {
         collection.entries.value = listOf(entry("here"))
 
         // When
-        toggle(arc.id, ids("here", "gone"))
+        val result = toggle(arc.id, ids("here", "gone"))
 
         // Then
-        assertEquals(listOf(arc.id to ids("here", "gone")), arcs.attached)
+        assertEquals(Result.Success(Unit), result)
+        assertEquals(ids("here"), comicsWithTheArc())
     }
 }
