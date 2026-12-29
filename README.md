@@ -15,9 +15,9 @@ Longbox keeps your collection in sync across Android, Windows, and the Web. Gene
  
 **Your data, your server.**
  
-- **It's your database.** Everything lives in Postgres on a machine you control. No Longbox account, no third-party analytics.
+- **It's your database.** Your collection lives in Postgres on a machine you control. No Longbox account, no third-party analytics, and a [list of what does go out](docs/SECURITY.md#what-leaves-your-network).
 - **Only you get in.** Sign-in is through Google, but the server accepts only the accounts on your `ALLOWED_GOOGLE_EMAILS` list.
-- **Backed up daily.** The Synology setup takes a `pg_dump` every 24 hours and keeps 30 days of them. `pg_restore` loads one into Postgres 17 or newer.
+- **Backed up daily.** The Synology setup takes a `pg_dump` every 24 hours and keeps 30 days of them. Here's [how to check and restore one](docs/SYNOLOGY.md#backups).
 - **No lock-in.** The comic book catalog comes from Metron under CC BY-SA 4.0, and the code is open source under the [AGPL](LICENSE).
 - **Works offline.** Phones keep a cache and an outbox, so you're never stuck waiting on the server.
  
@@ -27,7 +27,7 @@ Longbox is a **physical comic book** collection management suite. It is designed
  
 | | Feature | |
 |---|---|---|
-| 📷 | **Scan** | Scan comic barcodes into any box. Lookups run in the background, even offline. |
+| 📷 | **Scan** | Scan comic barcodes into any box, even offline. They're looked up in the background once your server is in reach. |
 | 📚 | **Collect** | Easy to see comic book cover grids grouped by series. Filter, sort, and multi-select to move or remove in bulk. |
 | 🔍 | **Search** | Filter your collection in any view. `writer CONTAINS king`, `year >= 2020`, or plain words, with autocomplete. |
 | 🆕 | **New Releases** | This week's covers, streamed in publisher by publisher. |
@@ -36,7 +36,7 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | 📖 | **Comic pages** | Covers, release dates, and folding sections for the summary (from ComicVine, falling back to Metron), story arcs, credits, your copies, and pull list switches. Tap the pencil to give an issue your own title and issue number to sort and search by. |
 | 🗂️ | **Dividers** | Stand dividers between the comics in a box, in six colours, with a title handwritten on the tab. Long-press one to move it; each takes a comic's room. |
 | 🌈 | **Story arcs** | ComicVine's or Metron's arcs and events, or your own, shown on covers in colour. Your comics' arcs join your list by themselves; give any an alias to sort and search by. |
-| 🔌 | **Integrations** | Turn Metron, ComicVine and eBay on or off, or swap who does what, in one [`integrations.yml`](docs/INTEGRATIONS.md). |
+| 🔌 | **Integrations** | Turn ComicVine and eBay on or off, or swap who does what, in one [`integrations.yml`](docs/INTEGRATIONS.md). |
 | ⏳ | **Tasks** | Every scan, sync, lookup and bulk move working in the background, one line each. Pause, resume or stop any of them. |
 | 📈 | **API Monitor** | Under Settings → Debug Tools: charts of your server's Metron, ComicVine and eBay usage against each limit, with the warn and block thresholds from `integrations.yml`. Metron and eBay report their own counts; ComicVine's are estimated. |
 | 🩺 | **Logs and debug dumps** | Also under Debug Tools: search the app's log, open an entry for its `curl` command and both bodies, or save the last hour of it, the API Monitor and the server's health as one `.zip`, without tokens or email addresses. |
@@ -55,7 +55,7 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | `server` | Ktor server, Postgres, and the Metron, ComicVine and eBay clients |
 | `architecture` · `e2e` | Tests only: the Clean Architecture rules, and the apps against the whole server |
 | `deploy/local` · `deploy/synology` | Docker Compose files and `integrations.yml` |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Signing in](docs/SIGN-IN.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) · [Signing](docs/SIGNING.md) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Signing in](docs/SIGN-IN.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Settings](docs/CONFIGURATION.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) · [Signing](docs/SIGNING.md) |
 | `scripts/` | Release, deploy and dev helpers (see [Scripts](#scripts)) |
  
 ## 🧰 Prerequisites
@@ -89,7 +89,9 @@ cd -
 ```bash
 ./scripts/deploy-local.sh      # builds everything, then starts Postgres and the server
 ```
-The server is now at **http://localhost:8080**.
+The server is now at **http://localhost:8080**. If it doesn't load, see `docker compose -f deploy/local/docker-compose.yml logs server`.
+
+> ⚠️ This setup is for your own computer. It opens the server (8080) and Postgres (5432) to your whole network, over plain HTTP.
  
 **4. Open an app.**
  
@@ -109,16 +111,16 @@ The server is now at **http://localhost:8080**.
 ```
 docker-compose.yml          ← deploy/synology/docker-compose.yml
 .env                        ← deploy/synology/.env.example, filled in
-secrets/db_password         ← random, 32+ characters
+secrets/db_password         ← random, 32+ letters and digits
 secrets/metron_password
 secrets/google_client_secret
 secrets/ebay_client_secret  ← may be empty
 secrets/comicvine_api_key   ← may be empty
 integrations.yml            ← deploy/synology/integrations.yml
 pgdata/                     ← empty, for Postgres
-backups/                    ← empty, for nightly backups
+backups/                    ← empty, for the daily backups
 ```
-Then run `chmod 600 secrets/*`.
+Then run `chmod 700 secrets && chmod 644 secrets/*`. That keeps other NAS users out, and lets the server, which isn't root, read them.
  
 **2. Start it.** In Container Manager, go to **Project → Create**, choose that folder, and use the existing compose file. It pulls the server from GHCR, and Watchtower keeps it up to date. Backups go to `backups/` every 24 hours, starting when the stack does.
  
@@ -131,8 +133,8 @@ Then run `chmod 600 secrets/*`.
 1. On the NAS, open **Package Center**, search for **Tailscale**, and install it.
 2. Open the Tailscale package and sign in. This creates your private network (a *tailnet*).
 3. Install the Tailscale app on your phone and laptop, and sign in with the same account.
-4. In the [admin console](https://login.tailscale.com/admin/dns), turn on **MagicDNS** and **HTTPS Certificates**. Your NAS is now reachable at `https://<nas-name>.<tailnet>.ts.net`.
-5. Add a second reverse-proxy rule for that `ts.net` hostname to `http://localhost:8080`, using a certificate from `tailscale cert` (see [docs/SYNOLOGY.md](docs/SYNOLOGY.md)).
+4. In the [admin console](https://login.tailscale.com/admin/dns), turn on **MagicDNS** and **HTTPS Certificates**. Your NAS now has the name `<nas-name>.<tailnet>.ts.net`; the next step puts Longbox on it.
+5. Add a second reverse-proxy rule for that `ts.net` hostname to `http://localhost:8080`, using a certificate from `tailscale cert` (see [docs/SYNOLOGY.md](docs/SYNOLOGY.md#4-https-on-your-home-network)).
 6. Add the `ts.net` address to your Google client's redirect URIs ([docs/SIGN-IN.md](docs/SIGN-IN.md)), and give it to the apps under ⚙️ → **Server** → **Change server**. Your library stays as it is.
  
 > 📘 Tailscale's [Synology guide](https://tailscale.com/kb/1131/synology) has screenshots and manual installs. Longbox only needs inbound connections to the NAS, so you can skip its "outbound connections" step. Away from Tailscale, the apps fall back to their offline cache and outbox.

@@ -54,7 +54,8 @@ eBay's [API License Agreement](https://developer.ebay.com/develop/api-license-ag
 2. **Create a production keyset**: *Hi, &lt;name&gt;* → *Application Keysets* → name the app (e.g. "Longbox")
    → *Create a keyset* under **Production**. It starts disabled until step 3 is done.
 3. **Opt out of account deletion notifications.** eBay requires every production app to either receive
-   marketplace account deletion notifications or claim an exemption. Longbox never handles eBay user data, so:
+   marketplace account deletion notifications or claim an exemption. Longbox signs in as an app, not as
+   an eBay user, and keeps none of eBay's data in its database, so:
    *Alerts & Notifications* → **Production** → *Marketplace Account Deletion* → turn on the exemption → choose
    **"I do not persist eBay data"** and explain: *"Personal comic collection app. Searches public listings with
    an application token only; no eBay user accounts, no user data, results are not stored."* Submit, then check
@@ -63,11 +64,12 @@ eBay's [API License Agreement](https://developer.ebay.com/develop/api-license-ag
    - **App ID (Client ID)**: not secret. Set `EBAY_CLIENT_ID` in the `.env` beside the compose file.
    - **Cert ID (Client Secret)**: a Docker secret, like the Metron password. Write it, with no trailing newline,
      to `deploy/local/secrets/ebay_client_secret` locally or `/volume1/docker/longbox/secrets/ebay_client_secret`
-     on the NAS (`chmod 600`). Both compose files mount it as `EBAY_CLIENT_SECRET_FILE`, and `docker compose up`
+     on the NAS. Both compose files mount it as `EBAY_CLIENT_SECRET_FILE`, and `docker compose up`
      refuses to start until the file exists, so create it (even empty, which leaves Price Check off) first.
-   - Run `docker compose up -d server`: a plain restart doesn't pick up new secrets or settings.
+   - Run `docker compose up -d --force-recreate server`. Without `--force-recreate`, Compose doesn't notice that a secret has changed.
    - Running the server outside Docker, set `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` in its environment instead.
-5. **Check the log**: on start it says `marketplace: ebay`. Without both keys it says `marketplace: off`.
+5. **Check the log**: on start it says `marketplace: ebay`. Without both keys it says `marketplace: off`. That
+   only means it has keys; run a Price Check to see that eBay takes them.
 
 No user tokens, RuName or redirect URL are needed: Browse API searches use an application token (client
 credentials grant, scope `https://api.ebay.com/oauth/api_scope`).
@@ -87,9 +89,10 @@ Repeating requests with bad credentials can get the server's IP blocked (it happ
 
 ## Limits
 
-- Browse API: 5,000 calls a day by default. The server stops at `EBAY_REQUESTS_PER_DAY` (4,500).
-- A price check costs one call, or two when a condition is chosen (one to learn which Grade values sellers used,
-  one narrowed to the grade's band). A repeat of the same check within an hour costs nothing.
+- Browse API: 5,000 calls a day by default. The server stops at 4,500: `blockAt` under `ebay` in `integrations.yml`, or
+  `EBAY_REQUESTS_PER_DAY` if that file sets no limits for eBay.
+- A price check costs one call, or two when a condition is chosen and sellers have tagged their listings with
+  grades (one to learn which Grade values they used, one narrowed to the grade's band). A repeat of the same check within an hour costs nothing.
 
 ## Checking for drift
 

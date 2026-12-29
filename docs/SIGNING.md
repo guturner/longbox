@@ -51,15 +51,16 @@ SmartScreen looks at files a browser marked as downloaded. `gh release download 
 ## Android
 
 The release APK is already signed with Longbox's own key, so it needs no certificate. What's new is
-[developer verification](https://developer.android.com/developer-verification/guides/android-developer-console): from January 2027, over
-several months, Android will make people go through a long "advanced flow", with a day's wait, to install an app nobody has registered.
+[developer verification](https://developer.android.com/developer-verification/guides/android-developer-console): it began
+in September 2026 for some app stores in Brazil, Indonesia, Singapore and Thailand, and goes [worldwide in 2027](https://developer.android.com/developer-verification),
+for APKs from anywhere. People will then have to go through a long "advanced flow" once, with a day's wait, before they can install an app nobody has registered.
 
 | Account | Cost | Reach |
 |---|---|---|
 | Full distribution | $25 once, with an ID check | Anyone |
 | Limited distribution | Free, no ID | 50 devices, each one invited |
 
-An APK on a public releases page needs full distribution.
+For people to install an APK from a public releases page without that flow, it needs full distribution.
 
 1. Sign up at the [Android Developer Console](https://developer.android.com/developer-verification/guides/android-developer-console) and verify your identity.
 2. Register the package name `com.guturner.longbox` with the SHA-256 fingerprint of the release key. Each release prints it in its run summary.
