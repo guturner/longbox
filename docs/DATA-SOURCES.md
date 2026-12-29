@@ -30,7 +30,7 @@ The `publisher_name` parameter is case-insensitive but must match a name in Metr
 
 VIZ Media is not in Metron's publisher index (checked December 2026), so it can't be followed yet. Add it to `ComicBookPublishers` once Metron lists it.
 
-Each known publisher (checked or not) costs one Metron request per week viewed (then cached), so New Releases now spends eleven requests on a cold week instead of four.
+Each known publisher (checked or not) costs at least one Metron request per week viewed, one for each page of results up to five, so New Releases spends eleven or more on a cold week. The server keeps the answers in memory for six hours.
 
 ### Numbering
 
@@ -94,4 +94,4 @@ The 1976–1986 covers print the UPC without its check digit, but the bars still
   - Linking one of those by hand starts with every issue Metron lists under the code, by cover and cover date, to tap the one in hand (`GET /api/v1/catalog/issues?barcode=`); the series search is still there below. Many of these books have no UPC on Metron at all (none of Conan #113–#260 or Amazing Spider-Man #200–#365, for instance), so the search is often the way.
   - Each newsstand copy is its own: scanning the same code again adds a new entry instead of a second copy, since it may be another year's issue, and a link files only the copy it's made from, never later scans of the code. The ownership check says *You may own this* rather than *You own this*.
 - Books with no add-on at all parse as series-only, and the ownership check reports them as "not owned" unless the exact code was scanned before. Either format scans them, once the scanner has looked for an add-on long enough.
-- Variant numbering in the 4th digit isn't always consistent with the catalog's Cover B/C lettering. The resolver prefers an exact UPC match on the variant and only falls back to catalog position.
+- Variant numbering in the 4th digit isn't always consistent with the catalog's Cover B/C lettering. The resolver names the cover by its UPC, as scanned or as a first printing, and only falls back to catalog position.

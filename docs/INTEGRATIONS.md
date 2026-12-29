@@ -50,9 +50,10 @@ that catalog credits them in. Pick one provider for `characters` to keep a chara
 `[comicvine, metron]`, an issue ComicVine hasn't linked shows Metron's cast, and the filter lists each catalog's
 Batman separately.
 
-Issues looked up before FEAT-49 have no characters yet. The background refresh fills them in by itself: for Metron
-at one issue every 30 seconds (about 8 hours for a 1,000-comic library), for ComicVine within
-`backgroundRequestsPerHour`. Opening a comic fills in its own straight away.
+Issues looked up before FEAT-49 have no characters yet. The background refresh fills them in by itself. When
+ComicVine does any of the detail jobs (`storyArcs`, `issueSummaries` or `characters`), the whole refresh, Metron's
+share included, goes at `backgroundRequestsPerHour`, and 0 turns all of it off. With Metron alone it's one issue every
+30 seconds (about 8 hours for a 1,000-comic library). Opening a comic fills in its own straight away.
 
 ## Switching story arcs between catalogs
 
@@ -135,15 +136,20 @@ answered since the restart; until then the monitor shows Longbox's.
 
 ## Adding a provider
 
-1. **A client package** under `server/.../clients/<name>/`. It implements the domain interfaces for the jobs
-   it can do: `IssueDetailsRepository`, `StoryArcCatalogRepository`, or `ComicBookMarketplaceRepository`.
+1. **An id** in the domain's `IntegrationId`, with its display name.
+2. **A client package** under `server/.../clients/<name>/`. It implements the domain interfaces for the jobs
+   it can do: `IssueDetailsRepository`, `StoryArcCatalogRepository`, or, for a marketplace, `ComicBookMarketplaceRepository`
+   and `MarketplaceSellerRepository`.
    Follow ComicVine's rules: a `RateLimiter`, a `CredentialGuard`, and a Postgres cache.
-2. **An entry in `Integrations.Provider`**, listing those jobs and its published limits.
-3. **A line in `Integrations.build`**, which builds it when it's enabled and has its key, with
+3. **An entry in `Integrations.Provider`**, listing those jobs and its published limits.
+4. **Its wiring in `Integrations.build`**, which builds it when it's enabled and has its key, with
    `rateLimiterFor(limits(id))` as its limiter, and adds it to the monitored providers.
-4. **For the API Monitor**, the client calls `ApiUsageRecorder.record` for each request it meant to send. If the
+   `build` still names its providers one by one, so add yours to `available`, `detailsFor`, `arcCatalogs`, `arcLookups`
+   and `marketplace` too, wherever its jobs come in.
+5. **For the API Monitor**, the client calls `ApiUsageRecorder.record` for each request it meant to send. If the
    provider says how much is spent (headers or a usage API), the client implements `ProviderUsageReporter` too;
    otherwise the monitor estimates from the counts. Its limits go in its `integrations.yml` block, like any other.
 
 The domain chooses between providers (`EnrichComicBooksUseCase`, `FindStoryArcUseCase`,
-`SearchStoryArcsUseCase`), so nothing else changes.
+`SearchStoryArcsUseCase`), so nothing outside `Integrations` changes. The exception is `catalog`: it's typed as
+`CachedMetronCatalog`, so a second catalog provider would need that opened up first.

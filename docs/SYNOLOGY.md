@@ -2,19 +2,21 @@
 
 The DS923+ has an x86-64 AMD Ryzen CPU, so standard `linux/amd64` images (Temurin, Postgres) run unchanged in **Container Manager**.
 
-## 1. Build the image (on your PC)
+## 1. Build the image (only to run your own build)
+
+Skip this to run the released server: the compose file pulls `ghcr.io/guturner/longbox-server:latest`. To run your own build, on your PC:
 
 ```bash
 ./scripts/synology-package.sh
 ```
 
-This builds the fat jar, the web distribution, the Docker image, and saves it as `longbox-server-<version>.tar.gz`. Then in Container Manager: **Image → Add → Add from file** → select the `.tar.gz`.
+This builds the fat jar, the web distribution, the Docker image, and saves it as `longbox-server-<version>.tar.gz`. Then in Container Manager: **Image → Add → Add from file** → select the `.tar.gz`. In the NAS's `docker-compose.yml`, change the server's `image:` to `longbox-server:<version>`, and remove its Watchtower label so nothing tries to update it.
 
 Manual equivalent:
 ```bash
 ./gradlew :server:buildFatJar :webApp:wasmJsBrowserDistribution
-docker build -f server/Dockerfile -t longbox-server:0.2.1 .
-docker save longbox-server:0.2.1 | gzip > longbox-server-0.2.1.tar.gz
+docker build -f server/Dockerfile -t longbox-server:<version> .
+docker save longbox-server:<version> | gzip > longbox-server-<version>.tar.gz
 ```
 
 ## 2. Folders and secrets on the NAS
@@ -23,18 +25,21 @@ File Station or SSH:
 ```
 /volume1/docker/longbox/
   pgdata/            (Postgres data)
-  backups/           (nightly pg_dump; include in Hyper Backup)
+  backups/           (a pg_dump every 24 hours; include in Hyper Backup)
   secrets/db_password       one line, random 32+ chars
   secrets/metron_password   your Metron password
   secrets/google_client_secret  your Google client secret (SIGN-IN.md)
+  secrets/ebay_client_secret    may be empty, but must exist (MARKETPLACE.md)
+  secrets/comicvine_api_key     may be empty, but must exist (INTEGRATIONS.md)
   docker-compose.yml        from deploy/synology/
   .env                      from deploy/synology/.env.example
+  integrations.yml          from deploy/synology/; the server won't start without it
 ```
 `chmod 600 secrets/*`.
 
 ## 3. Start the project
 
-Container Manager → **Project → Create**, path `/volume1/docker/longbox`, using the existing `docker-compose.yml`. This starts four containers: `db`, `server`, `backup` and `watchtower`. Watchtower polls GHCR hourly and updates the server automatically when a new image is pushed.
+Container Manager → **Project → Create**, path `/volume1/docker/longbox`, using the existing `docker-compose.yml`. This starts four containers: `db`, `server`, `backup` and `watchtower`. Watchtower polls GHCR hourly and updates the server automatically when a new image is pushed. It's no longer maintained; [SECURITY.md](SECURITY.md#known-gaps-deliberate-for-a-single-user-app) says what that means and how to do without it.
 
 ## 4. HTTPS on your home network
 

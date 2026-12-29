@@ -50,7 +50,7 @@ The `:architecture` module runs [ArchUnit](https://www.archunit.org/) over the c
 
 **Windows packaging:** `./gradlew :desktopApp:packageInstaller` (on Windows) builds an MSI through `jpackage`, with a private JRE and a per-user install. Its pages, wording and art are in `desktopApp/installer/`; `scripts/gen-installer-art.sh` redraws the art from the logo. An upgrade keeps the folder and shortcuts picked the first time. [SIGNING.md](SIGNING.md) covers signing.
 
-**DI:** explicit constructor injection, as in `codex`. `AppGraph` (clients) and `Application.module` (server) are readable, single-file object graphs, and no DI framework leaks into the inner rings.
+**DI:** explicit constructor injection. `AppGraph` (clients) and `Application.module` (server) are readable, single-file object graphs, and no DI framework leaks into the inner rings.
 
 ## Data source
 
@@ -64,12 +64,13 @@ camera ─► ZXing (UPC-A + EAN-5) ─► QueueComicBookScanUseCase (validates 
             └─ append to on-device OUTBOX (persisted first) ─► library shows "Saved offline"
       ─► syncNow(): probe /healthz (server + DB) ─► replay outbox in order, idempotently
       ─► server: insert PENDING entry ─► ScanWorker drains at Metron's pace (≤18 req/min)
-            └─ ResolveBarcodeUseCase: exact UPC+supplement, else retry as Cover A
+            └─ ResolveBarcodeUseCase: exact UPC+supplement, else as a first printing, as Cover A,
+               then in the forms Metron is known to store a code in (FIX-86, FIX-101)
             └─ skips lookups paused or stopped from the Tasks screen
       ─► client refreshes ─► cache replaced with the server's copy
 ```
 
-Metron allows 20 requests/minute (burst) and 5,000/day (sustained). These are the `DEFAULT_THROTTLE_RATES` in Metron's `settings.py`. A new comic costs about two requests (UPC search plus issue detail), so the server accepts scans instantly and resolves them in the background. Books not in Metron yet (common in release week) are rechecked daily for 14 days.
+Metron allows 20 requests/minute (burst) and 5,000/day (sustained). These are the `DEFAULT_THROTTLE_RATES` in Metron's `settings.py`. A new comic costs about two requests (UPC search plus issue detail), and more when the exact code isn't listed, since each form tried is another search. So the server accepts scans instantly and resolves them in the background. Books not in Metron yet (common in release week) are rechecked daily for 14 days.
 
 ## Offline-first (roaming)
 
@@ -80,11 +81,11 @@ The NAS is only reachable at home (or over a VPN). Each client follows Android's
 - **Reconnect:** probe every 30 s while away and on every `onResume`. When `/healthz` (which also pings Postgres) returns 200, replay in order, then fetch the library and replace the cache.
 - **Idempotency:** each queued scan has a device-generated UUID (`clientMutationId`). The server keeps it, on the entry the scan created or in `collection_rescan` if it added a copy or retried a lookup, so a replay after a dropped connection can never add a duplicate or count a copy twice. Deletes are idempotent (404 on replay counts as done).
 - **Conflicts:** none in practice. Adds are append-only and deletes target server ids, and the server stays the source of truth.
-- **Why no Kafka or SQS:** the queue has to be reachable when *nothing else is*. A broker on the NAS is offline when you are, and SQS needs an internet connection the shop basement may not have. The server-side lookup queue lives in Postgres (`FOR UPDATE SKIP LOCKED`), so the stack stays two containers.
+- **Why no Kafka or SQS:** the queue has to be reachable when *nothing else is*. A broker on the NAS is offline when you are, and SQS needs an internet connection the shop basement may not have. The server-side lookup queue lives in Postgres (`FOR UPDATE SKIP LOCKED`), so the stack needs no broker.
 
 ### "Already In Collection?" in a shop
 
-`CheckComicBookOwnershipUseCase` runs only against the cached library plus the outbox. Because the barcode encodes series (UPC) and issue/cover/printing (supplement), it can tell three cases apart: *you own this exact copy*, *you own this issue but a different cover/printing*, and *not owned*. Tapping **I bought it** queues an add that syncs when you get home.
+`CheckComicBookOwnershipUseCase` runs only against the cached library plus the outbox. Because the barcode encodes series (UPC) and issue/cover/printing (supplement), it can tell apart *you own this exact copy*, *you own this issue but a different cover/printing*, and *not owned*. A 1976–1993 newsstand code names only a month, so a match on one is a fourth case: *you may own this* ([why](DATA-SOURCES.md#barcode-format)). Tapping **I bought it** queues an add that syncs when you get home.
 
 ## Background tasks
 
@@ -107,7 +108,7 @@ A repository that works in the background implements `AsyncTaskRepository.observ
 
 ## Container grid layout
 
-Containers are arranged in a sparse 3-column grid, shared by every device on the account. The layout is a `List<String?>` (slot map) where each index is one slot and `null` means empty. This lets the user leave gaps anywhere, unlike the previous shelf-break model which could only mark row starts.
+Containers are arranged in a sparse grid, 12 to a shelf (`ShelfLayout.SLOTS_PER_SHELF`, FEAT-50), shared by every device on the account. The layout is a `List<String?>` (slot map) where each index is one slot and `null` means empty. This lets the user leave gaps anywhere, unlike the previous shelf-break model which could only mark row starts.
 
 ```
 ContainerRepository.observeContainerSlotMap(): Flow<List<String?>>   ← derived from the cached containers
@@ -118,7 +119,7 @@ The server stores each container's slot as its 1-based `sort_order` (slot index 
 
 `ContainerViewModel` joins the slot map against the live container list: unknown ids are filtered out, and containers not yet in the map are appended. `moveContainerToSlot` swaps source and target slots. Dropping below all rows appends a new slot at `slotMap.size`.
 
-A move made while the server is unreachable is kept on the device (key `shelf-layout-pending-v1`), stays on screen, and is saved on the next refresh; saves go out one at a time so an older layout never lands after a newer one. Other devices pick up a move when they next refresh their containers.
+A move made while the server is unreachable is kept on the device (key `shelf-layout-pending-v3`), stays on screen, and is saved on the next refresh; saves go out one at a time so an older layout never lands after a newer one. Other devices pick up a move when they next refresh their containers.
 
 Before layouts synced, each device kept its own under `slot-map-v1`. On first launch after updating, that layout is sent once with `onlyIfUnarranged`: the server saves it only if the account's shelves are still in creation order, so the first device to update keeps its arrangement and the rest adopt it. The old key is then deleted.
 
@@ -152,7 +153,7 @@ than the divider with them.
 
 ## Pull list
 
-`PullListRepository` stores a list of `PullListEntry` values — either `ByPublisher(publisherName)` or `BySeries(seriesId, seriesName, publisherName)` — plus picked-up and skipped marks by release week. `OfflineFirstPullListRepository` keeps the account's list on the device and queues each change (`PullListChange`) for the server, which keeps the list for every device (`POST /api/v1/pull-list/changes`). The rules an entry must meet (`PullListEntry.problem`) are the domain's, so the server checks the same ones the apps would.
+`PullListRepository` stores a list of `PullListEntry` values — either `ByPublisher` (everything from a publisher, less any `excludedSeries`) or `BySeries` (one series, optionally only `fromIssue` to `toIssue`, which is how a single issue is followed) — plus picked-up and skipped marks by release week. `OfflineFirstPullListRepository` keeps the account's list on the device and queues each change (`PullListChange`) for the server, which keeps the list for every device (`POST /api/v1/pull-list/changes`). The rules an entry must meet (`PullListEntry.problem`) are the domain's, so the server checks the same ones the apps would.
 
 The pull list is intended as a weekly shopping helper: compare it against the New Releases screen to see what you're missing.
 
@@ -179,28 +180,13 @@ Every page has the same bar, `LongboxNavigationBar` (`ui/navigation`, FEAT-53): 
 
 The logo goes home through `LongboxNavigator.goHome`, `nav.popBackStack(ContainersRoute, inclusive = false)`: it pops everything above the shelves without re-creating them.
 
-**Type annotation required:** `nav.popBackStack()` returns `Boolean`. Without an explicit type annotation, Kotlin infers the lambda as `() -> Boolean`, which does not satisfy `() -> Unit` and cascades into a wall of unrelated type errors at every call site. Always declare it as:
-
-```kotlin
-val goHome: () -> Unit = { nav.popBackStack(ContainersRoute, inclusive = false) }
-```
+`goHome` is a function with a block body, so it returns `Unit`. If you hold the same call in a property instead, declare the type, `val goHome: () -> Unit = { … }`: `popBackStack` returns `Boolean`, and Kotlin would infer `() -> Boolean`.
 
 ## Build notes
 
-### Ktor 3.x breaking change
+### Request URLs
 
-`HttpRequestBuilder.url(urlString: String)` was removed in Ktor 3.x. Inside a request builder block, replace it with `url.takeFrom(urlString)`. The extension is in `io.ktor.http` and needs an explicit import — the compiler's "unresolved reference" message will not suggest it:
-
-```kotlin
-import io.ktor.http.takeFrom
-
-// inside get(...) { ... }
-url.takeFrom("https://example.com/api/...")
-```
-
-### `compileCommonMainKotlinMetadata` failure
-
-The metadata compiler reports an unresolved reference on `androidx.lifecycle.viewmodel.compose`. This is a pre-existing KMP toolchain issue — the per-target compilations (`compileAndroidMain`, `compileKotlinDesktop`, `compileKotlinWasmJs`) all succeed. Don't route around it by moving that import; it will resolve itself as the KMP toolchain matures.
+The data repositories set a request's address with `url.takeFrom("$API_V1/…")` inside the request builder. It's an extension in `io.ktor.http` that needs its own import, `io.ktor.http.takeFrom`.
 
 ### Multiplatform tests
 
@@ -213,5 +199,3 @@ Use `kotlinx.coroutines.test.runTest` for all tests in `commonTest`. `runBlockin
 ## Pending
 
 - WorkManager job so Android drains the outbox when the app isn't in the foreground.
-- ProGuard rules for `kotlinx.serialization` in the release APK — see [SECURITY.md](SECURITY.md#known-gaps).
-- Optional Tailscale on the NAS for immediate sync while roaming (see [SYNOLOGY.md](SYNOLOGY.md)).

@@ -67,7 +67,7 @@ eBay's [API License Agreement](https://developer.ebay.com/develop/api-license-ag
      refuses to start until the file exists, so create it (even empty, which leaves Price Check off) first.
    - Run `docker compose up -d server`: a plain restart doesn't pick up new secrets or settings.
    - Running the server outside Docker, set `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` in its environment instead.
-5. **Check the log**: on start it says `eBay price check on: EbayConfig(clientId=…, clientSecret=***)`.
+5. **Check the log**: on start it says `marketplace: ebay`. Without both keys it says `marketplace: off`.
 
 No user tokens, RuName or redirect URL are needed: Browse API searches use an application token (client
 credentials grant, scope `https://api.ebay.com/oauth/api_scope`).
