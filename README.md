@@ -75,7 +75,7 @@ Longbox is a **physical comic book** collection management suite. It is designed
 **1. Add secrets.** Use one value per file, with no trailing newline:
 ```bash
 mkdir -p deploy/local/secrets && cd deploy/local/secrets
-printf '%s' 'any-db-password'   > db_password          # no colons or backslashes: they break the backup
+printf '%s' 'any-db-password'   > db_password
 printf '%s' 'your-metron-pass'  > metron_password
 printf '%s' 'GOCSPX-…'          > google_client_secret
 printf '%s' 'your-ebay-cert-id' > ebay_client_secret   # leave it empty to turn Price Check off

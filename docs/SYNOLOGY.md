@@ -78,14 +78,16 @@ Away from home, `/healthz` doesn't route, so the apps switch to the cached libra
 
 `backup` dumps the database when the stack starts and every 24 hours after that, one file a day, and deletes dumps over 30 days old.
 
-**Check that they work.** A dump that fails still leaves a file, usually an empty one, and replaces an earlier one from the same day. The first can fail because Postgres is still starting, and the next try is a day away. So after starting the stack, or restarting the NAS, take one by hand and look at its size:
+A dump that fails is tried again every 5 minutes, and never replaces one that worked. To take one now, before an update for example, and see that it works:
 
 ```bash
 cd /volume1/docker/longbox
 docker compose restart backup && sleep 30
-ls -l backups/                              # today's shouldn't be 0 bytes
-docker compose logs --since 1m backup       # and there should be no error here
+docker compose logs --since 1m backup       # says "Backed up to …"
+ls -l backups/
 ```
+
+**If you set this up in 2026,** your `docker-compose.yml` may have the older script, which could leave an empty dump in place of a good one. Watchtower updates the server, not that file: copy the current one over yours, keeping any changes you made, and run `docker compose up -d`.
 
 Keep copies off the NAS too, with Hyper Backup for example, along with `.env`, `integrations.yml` and `secrets/`, which aren't in the dump.
 

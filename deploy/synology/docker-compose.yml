@@ -57,9 +57,8 @@ services:
   backup:
     image: postgres:17-alpine
     restart: unless-stopped
-    depends_on: [db]
-    environment:
-      PGPASSFILE: /tmp/.pgpass
+    depends_on:
+      db: { condition: service_healthy }
     secrets: [db_password]
     volumes:
       - /volume1/docker/longbox/backups:/backups
@@ -67,11 +66,20 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        echo "db:5432:longbox:longbox:$$(cat /run/secrets/db_password)" > /tmp/.pgpass && chmod 600 /tmp/.pgpass
+        # The password goes to pg_dump as it is, so it can hold any character.
+        export PGPASSWORD="$$(cat /run/secrets/db_password)"
         while true; do
-          pg_dump -h db -U longbox -Fc longbox > /backups/longbox-$$(date +%F).dump
-          find /backups -name 'longbox-*.dump' -mtime +30 -delete
-          sleep 86400
+          # Dumped under another name and moved once it's whole, so a failed dump never replaces a good one.
+          rm -f /backups/longbox-*.dump.partial
+          dump="/backups/longbox-$$(date +%F).dump"
+          if pg_dump -h db -U longbox -Fc -f "$$dump.partial" longbox && mv "$$dump.partial" "$$dump"; then
+            echo "Backed up to $$dump"
+            find /backups -name 'longbox-*.dump' -mtime +30 -delete
+            sleep 86400
+          else
+            echo "Backup failed, and earlier ones are untouched. Trying again in 5 minutes." >&2
+            sleep 300
+          fi
         done
 
   # Polls GHCR hourly and restarts the server container when a new image lands.
