@@ -45,13 +45,18 @@ Longbox is a **physical comic book** collection management suite. It is designed
 
 These are the services Longbox intergrates with in order to scan, lookup, and manage comic books.
  
-1. **Metron** (Comic Book Catalog): Free account at [metron.cloud](https://metron.cloud). The server signs in with your username and password.
-2. **Google** (Authentication): Create one of type *Web application* in [Google Cloud Console](https://console.cloud.google.com). It covers every app. [docs/SIGN-IN.md](docs/SIGN-IN.md) has the steps. Your email goes in `ALLOWED_GOOGLE_EMAILS`.
-3. **ComicVine (Optional)** (Comic Book Catalog): Free account at [comicvine.gamespot.com/api](https://comicvine.gamespot.com/api/) for non-commercial use. The key shows as soon as you sign in. [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md#comicvine) explains its limits.
-4. **eBay (Optional)** (Pull List Purchase and Price Check): Free account at [developer.ebay.com](https://developer.ebay.com).
+1. **Metron** (Comic Book Catalog): Free account at [metron.cloud](https://metron.cloud).
+   * The server signs in with your username and password.
+3. **Google** (Authentication): Create one of type *Web application* in [Google Cloud Console](https://console.cloud.google.com).
+   * It covers every app. [docs/SIGN-IN.md](docs/SIGN-IN.md) has the steps.
+   * `<server address>/api/v1/auth/sign-in/google` as a redirect URI for each address you'll use (for example, local and NAS).
+   * Your email goes in `ALLOWED_GOOGLE_EMAILS`.
+5. **ComicVine (Optional)** (Comic Book Catalog): Free account at [comicvine.gamespot.com/api](https://comicvine.gamespot.com/api/) for non-commercial use.
+   * The key shows as soon as you sign in. [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md#comicvine) explains its limits.
+7. **eBay (Optional)** (Pull List Purchase and Price Check): Free account at [developer.ebay.com](https://developer.ebay.com).
    > ⏳ **Approval takes about 1 business day**, so sign up early. After that, create a production keyset and claim the account-deletion exemption. [docs/MARKETPLACE.md](docs/MARKETPLACE.md#getting-ebay-keys) has the steps.
-5. **JVM**: JDK 21 (Gradle won't download one for you) and Docker, for the local stack.
-6. **Android SDK**: Android Studio writes `sdk.dir=…` to `local.properties` for you.
+8. **JVM**: JDK 21 (Gradle won't download one for you) and Docker, for the local stack.
+9. **Android SDK**: Android Studio writes `sdk.dir=…` to `local.properties` for you.
  
 ### 💻 Local Server
 
@@ -126,18 +131,15 @@ Then run `chmod 700 secrets && chmod 644 secrets/*`. That keeps other NAS users 
  
 > 📘 Tailscale's [Synology guide](https://tailscale.com/kb/1131/synology) has screenshots and manual installs. Longbox only needs inbound connections to the NAS, so you can skip its "outbound connections" step. Away from Tailscale, the apps fall back to their offline cache and outbox.
 
-
-
-
-
-
-
-
-
-
-
+## 🤝 Contributing
  
-## 🗂️ Project layout
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short:
+ 
+- 🏛️ **Clean Architecture.** Keep dependencies pointing inward (`ui → presentation → domain ← data`). The ArchUnit tests check this on every build.
+- ✅ **Test coverage.** Every module keeps at least **95%** line coverage, and CI fails under it. Codecov's stricter overall number should stay at **93%** or more.
+- 🧹 **Formatting.** Run `./gradlew ktlintFormat` before you push.
+
+### 🗂️ Project layout
  
 | Path | What's there |
 |---|---|
@@ -153,9 +155,8 @@ Then run `chmod 700 secrets && chmod 644 secrets/*`. That keeps other NAS users 
 | `deploy/local` · `deploy/synology` | Docker Compose files and `integrations.yml` |
 | `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Signing in](docs/SIGN-IN.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Settings](docs/CONFIGURATION.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) · [Signing](docs/SIGNING.md) |
 | `scripts/` | Release, deploy and dev helpers (see [Scripts](#scripts)) |
-
  
-## 🧪 Running tests
+### 🧪 Running tests
  
 ```bash
 # Run all tests, then check each module's coverage
@@ -182,7 +183,7 @@ Then run `chmod 700 secrets && chmod 644 secrets/*`. That keeps other NAS users 
 >
 > 📖 [docs/TESTING.md](docs/TESTING.md) explains the strategy.
  
-## Formatting
+### Formatting
  
 Kotlin formatting is enforced by [ktlint](https://pinterest.github.io/ktlint/) with the rules in `.editorconfig`. It runs as part of `./gradlew build` (via `check`) and on every pull request, and any violation fails the build.
  
@@ -193,7 +194,7 @@ Kotlin formatting is enforced by [ktlint](https://pinterest.github.io/ktlint/) w
  
 Test conventions: test classes and files end in `Test`, test functions start with `test`, `@Test` sits on its own line, and tests aren't grouped with divider comments — the test names say what they cover.
  
-## Scripts
+### Scripts
  
 | Script | Platform | What it does |
 |---|---|---|
@@ -210,16 +211,8 @@ Test conventions: test classes and files end in `Test`, test functions start wit
 | `scripts/gen-icons.ps1 [-Source <path>]` | PowerShell | Generates Android launcher icons from a 512×512 source PNG, resizing to mdpi (48px), hdpi (72px), xhdpi (96px), xxhdpi (144px) and xxxhdpi (192px) using bicubic interpolation. Writes directly to `androidApp/src/main/res/mipmap-*/ic_launcher.png`. |
 | `scripts/gen-installer-art.sh` | Bash | Redraws the Windows installer's two bitmaps (`desktopApp/installer/*.bmp`) from the logo. Needs ImageMagick. |
  
-## 🤝 Contributing
- 
-See [CONTRIBUTING.md](CONTRIBUTING.md). In short:
- 
-- 🏛️ **Clean Architecture.** Keep dependencies pointing inward (`ui → presentation → domain ← data`). The ArchUnit tests check this on every build.
-- ✅ **Test coverage.** Every module keeps at least **95%** line coverage, and CI fails under it. Codecov's stricter overall number should stay at **93%** or more.
-- 🧹 **Formatting.** Run `./gradlew ktlintFormat` before you push.
-
 ## 📄 Licence
 
-Copyright © 2026 Guy Turner. Longbox's code is free software under the [GNU Affero General Public License](LICENSE), version 3 or later. You can run it, change it and share it. If you share it, or let others use a changed version over a network, offer them the source under the same licence.
+Copyright © 2026-2027 Guy Turner. Longbox's code is free software under the [GNU Affero General Public License](LICENSE), version 3 or later. You can run it, change it and share it. If you share it, or let others use a changed version over a network, offer them the source under the same licence.
 
 The licence doesn't cover what isn't Longbox's to give: the publishers' and characters' names and logos on container labels, the comic covers and data the apps show, and the *Scribble marker* font by Bearytypestudio.
