@@ -56,9 +56,11 @@ class ScanJourneyTest {
         val account = seed(scans = mapOf("Batman #1" to Longbox.BATMAN_UPC + "00111"), boxed = emptyMap())
         val camera = FakeCamera()
         app(phone(camera)) {
-            // Given: the scanner, checking rather than adding
+            // Given: the library on the phone, and the scanner, checking rather than adding
             signIn()
-            click("Long Box 1", substring = true)
+            clickDescribed("Menu")
+            click("Show All Comics")
+            waitForText("Longbox · 1")
             clickDescribed("Scan")
             click("Already In Collection?")
 

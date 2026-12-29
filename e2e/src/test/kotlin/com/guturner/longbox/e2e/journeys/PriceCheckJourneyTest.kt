@@ -22,7 +22,7 @@ class PriceCheckJourneyTest {
             signIn()
             clickDescribed("Menu")
             click("Show All Comics")
-            onAllNodes(hasText("Batman (2024)"))[0].performTouchInput { longClick() }
+            waitForText("Batman (2024)").performTouchInput { longClick() }
             waitForText("1 selected")
 
             // When: Price Check is chosen for it
