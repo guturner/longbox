@@ -18,7 +18,7 @@ Longbox keeps your collection in sync across Android, Windows, and the Web. Gene
  
 **Your data, your server.**
  
-- **It's your database.** Your collection lives in a [Postgres database](https://www.postgresql.org/) on a machine you control. While Google is used for authentication, there is no Longbox account and the application collects no analytics. [See a list of what data leaves Longbox here.](docs/SECURITY.md#what-leaves-your-network).
+- **It's your database.** Your collection lives in a [Postgres database](https://www.postgresql.org/) on a machine you control. While Google is used for authentication, there is no Longbox account and the application collects no analytics. [See a list of what data leaves Longbox here](docs/SECURITY.md#what-leaves-your-network).
 - **Only you get in.** Sign-in is through Google, but the server accepts only the accounts on your `ALLOWED_GOOGLE_EMAILS` list.
 - **Backed up daily.** The Docker setup takes a `pg_dump` every 24 hours and keeps 30 days of them. Here's [how to check and restore one](docs/SYNOLOGY.md#backups).
 - **No lock-in.** The comic book catalog comes from Metron under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.en), and the code is open source under the [AGPL](LICENSE).
@@ -36,13 +36,8 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | 🆕 | **New Releases** | This week's covers, streamed in publisher by publisher. |
 | 📋 | **Pull List** | Follow publishers, series or single issues. Long-press an issue → **Find on eBay**, preferred sellers first. |
 | 💲 | **Price Check** | Pick printing, cover, grade, raw or slabbed → live eBay listings, plus a link to what copies sold for on eBay. |
-| 📖 | **Comic pages** | Covers, release dates, and folding sections for the summary (from ComicVine, falling back to Metron), story arcs, credits, your copies, and pull list switches. Tap the pencil to give an issue your own title and issue number to sort and search by. |
-| 🗂️ | **Dividers** | Stand dividers between the comics in a box, in six colours, with a title handwritten on the tab. Long-press one to move it; each takes a comic's room. |
 | 🌈 | **Story arcs** | ComicVine's or Metron's arcs and events, or your own, shown on covers in colour. Your comics' arcs join your list by themselves; give any an alias to sort and search by. |
 | 🔌 | **Integrations** | Turn ComicVine and eBay on or off, or swap who does what, in one [`integrations.yml`](docs/INTEGRATIONS.md). |
-| ⏳ | **Tasks** | Every scan, sync, lookup and bulk move working in the background, one line each. Pause, resume or stop any of them. |
-| 📈 | **API Monitor** | Under Settings → Debug Tools: charts of your server's Metron, ComicVine and eBay usage against each limit, with the warn and block thresholds from `integrations.yml`. Metron and eBay report their own counts; ComicVine's are estimated. |
-| 🩺 | **Logs and debug dumps** | Also under Debug Tools: search the app's log, open an entry for its `curl` command and both bodies, or save the last hour of it, the API Monitor and the server's health as one `.zip`, without tokens or email addresses. |
  
 ## 🗂️ Project layout
  
