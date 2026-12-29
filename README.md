@@ -18,10 +18,10 @@ Longbox keeps your collection in sync across Android, Windows, and the Web. Gene
  
 **Your data, your server.**
  
-- **It's your database.** Your collection lives in Postgres on a machine you control. No Longbox account, no third-party analytics, and a [list of what does go out](docs/SECURITY.md#what-leaves-your-network).
+- **It's your database.** Your collection lives in a [Postgres database](https://www.postgresql.org/) on a machine you control. While Google is used for authentication, there is no Longbox account and the application collects no analytics. [See a list of what data leaves Longbox here.](docs/SECURITY.md#what-leaves-your-network).
 - **Only you get in.** Sign-in is through Google, but the server accepts only the accounts on your `ALLOWED_GOOGLE_EMAILS` list.
-- **Backed up daily.** The Synology setup takes a `pg_dump` every 24 hours and keeps 30 days of them. Here's [how to check and restore one](docs/SYNOLOGY.md#backups).
-- **No lock-in.** The comic book catalog comes from Metron under CC BY-SA 4.0, and the code is open source under the [AGPL](LICENSE).
+- **Backed up daily.** The Docker setup takes a `pg_dump` every 24 hours and keeps 30 days of them. Here's [how to check and restore one](docs/SYNOLOGY.md#backups).
+- **No lock-in.** The comic book catalog comes from Metron under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.en), and the code is open source under the [AGPL](LICENSE).
 - **Works offline.** Phones keep a cache and an outbox, so you're never stuck waiting on the server.
  
 ## ✨ What it does
