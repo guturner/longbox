@@ -9,7 +9,6 @@ import androidx.compose.ui.test.runComposeUiTest
 import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.usecases.LookupStoryArcInCatalogUseCase
 import com.guturner.longbox.domain.common.ApplicationError
-import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.StoryArcId
 import com.guturner.longbox.presentation.sorting.views.StoryArcViewModel
 import com.guturner.longbox.ui.FakeCatalog
@@ -26,7 +25,7 @@ import kotlin.test.assertEquals
 class StoryArcScreenTest {
 
     private val owls = StoryArc(StoryArcId(1), "Court of Owls", "Gotham's oldest secret.", null)
-    private val zeroYear = StoryArc(StoryArcId(2, IntegrationId.COMICVINE), "Zero Year", null, null)
+    private val zeroYear = StoryArc(StoryArcId(2), "Zero Year", null, null)
     private val catalog = FakeCatalog(arcs = listOf(owls, zeroYear))
     private var shownInLibrary = 0
 
@@ -41,7 +40,6 @@ class StoryArcScreenTest {
         // Given
         show(owls)
         awaitText("Gotham's oldest secret.").assertIsDisplayed()
-        onNodeWithText("Metron", substring = true).assertIsDisplayed()
 
         // When
         click("Show my issues in this event")
@@ -51,13 +49,12 @@ class StoryArcScreenTest {
     }
 
     @Test
-    fun testAComicVineArcCreditsComicVine() = runComposeUiTest {
+    fun testAnArcWithNoDescriptionSaysSo() = runComposeUiTest {
         // When
         show(zeroYear)
 
         // Then
         awaitText("No description yet.").assertIsDisplayed()
-        onNodeWithText("Comic Vine", substring = true).assertIsDisplayed()
     }
 
     @Test
