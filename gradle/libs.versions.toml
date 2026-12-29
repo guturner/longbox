@@ -17,8 +17,6 @@ androidx-activity = "1.11.0"      # check
 androidx-fragment = "1.8.9"
 camerax = "1.5.0"                 # check
 zxing = "3.5.3"                   # check
-credentials = "1.5.0"             # check
-googleid = "1.1.1"                # check
 flyway = "11.10.0"                # check
 postgres = "42.7.15"              # verified: repo1.maven.org maven-metadata (Dec 2026); 42.7.12+ fixes GHSA-98qh-xjc8-98pq, GHSA-j92g-9f8w-j867
 ktlint-cli = "1.8.0"              # verified: github.com/pinterest/ktlint/releases (latest stable)
@@ -92,9 +90,6 @@ camerax-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "ca
 camerax-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 camerax-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
-androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
-androidx-credentials-play = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
-googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleid" }
 
 flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
 flyway-postgres = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }

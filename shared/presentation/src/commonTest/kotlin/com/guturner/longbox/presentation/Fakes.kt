@@ -192,18 +192,24 @@ class FakeSessionRepository : SessionRepository {
     var signInError: ApplicationError? = null
     var restoreCount = 0
 
-    /** Who signed in: the ID token of the session that's open, or null. */
+    /** Set to have the server give no page to sign in on. */
+    var signInPageError: ApplicationError? = null
+
+    /** Who signed in: the address the browser came back to for the session that's open, or null. */
     var signedInWith: String? = null
 
     override suspend fun restoreSession(): Boolean {
         restoreCount++
         restoreGate?.await()
-        if (hasSavedSession) isSignedIn.value = true
+        isSignedIn.value = hasSavedSession
         return hasSavedSession
     }
-    override suspend fun signInWithGoogle(idToken: String): Result<Unit> {
+    override suspend fun startSignIn(returnTo: String): Result<String> =
+        signInPageError?.let { Result.Failure(it) } ?: Result.Success("https://longbox.test/sign-in?return_to=$returnTo")
+
+    override suspend fun finishSignIn(returnedTo: String): Result<Unit> {
         signInError?.let { return Result.Failure(it) }
-        signedInWith = idToken
+        signedInWith = returnedTo
         isSignedIn.value = true
         return Result.Success(Unit)
     }

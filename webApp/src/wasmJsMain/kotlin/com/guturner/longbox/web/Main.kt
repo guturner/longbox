@@ -1,5 +1,8 @@
 package com.guturner.longbox.web
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import com.guturner.longbox.data.common.entities.SessionTransport
@@ -19,12 +22,7 @@ import kotlinx.browser.localStorage
 import kotlinx.browser.window
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.await
 import kotlin.io.encoding.Base64
-import kotlin.js.Promise
-
-/** Defined in gis-bridge.js. */
-private external fun longboxGoogleSignIn(): Promise<JsString?>
 
 @JsFun("(s) => encodeURIComponent(s)")
 private external fun encodeUriComponent(s: String): String
@@ -73,7 +71,10 @@ fun main() {
         nowMillis = { nowMillis().toLong() },
     )
     val platform = object : PlatformServices {
-        override suspend fun requestGoogleIdToken(): String? = longboxGoogleSignIn().await<JsString?>()?.toString()
+        override suspend fun openSignIn(pageFor: suspend (returnTo: String) -> String?): String? {
+            pageFor("web")?.let { window.location.assign(it) }
+            return null // the page is left, and opened again with the answer in its address
+        }
         override val scanner: ScannerContent? = null
         override val environment = ClientEnvironment(platform = "Web", system = window.navigator.userAgent)
 
@@ -87,7 +88,12 @@ fun main() {
         // address must be absolute: Coil treats one without http(s) as a file path and never fetches it.
         override fun imageUrl(original: String) = "${window.location.origin}/api/v1/image?src=${encodeUriComponent(original)}"
     }
-    ComposeViewport(document.body!!) { LongboxApp(graph, platform) }
+    var signInReturnedTo by mutableStateOf(window.location.search.takeIf { "state=" in it })
+    // It only works once, so it shouldn't stay in the address bar to be reloaded or bookmarked.
+    if (signInReturnedTo != null) window.history.replaceState(null, "", window.location.pathname)
+    ComposeViewport(document.body!!) {
+        LongboxApp(graph, platform, signInReturnedTo = signInReturnedTo, onSignInReturnConsumed = { signInReturnedTo = null })
+    }
 }
 
 /** No tokens are stored here (cookies are HttpOnly); only the library cache and outbox. */

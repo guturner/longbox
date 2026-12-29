@@ -9,7 +9,6 @@ import com.guturner.longbox.e2e.Longbox
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
-import kotlin.test.assertTrue
 
 /** One comic, opened from its box: what Metron says about it, who made it, its arcs, and where it's kept. */
 @OptIn(ExperimentalTestApi::class)
@@ -173,13 +172,12 @@ class ComicJourneyTest {
             click("Add")
 
             // Then: it's kept for the account, on this comic
-            val arcs = eventuallyNow {
+            eventuallyNow<Any> {
                 runBlocking {
                     account.phone.userStoryArcRepository.refreshArcs()
                     account.phone.userStoryArcRepository.observeArcs().first()
-                }.takeIf { it.isNotEmpty() }
+                }.firstOrNull { it.name == "Night of the Owls" }
             }
-            assertTrue("Night of the Owls" in arcs.map { it.name })
         }
     }
 

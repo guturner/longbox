@@ -27,6 +27,13 @@ sealed interface SignInResult {
     data object NotAllowed : SignInResult
 }
 
+/** Who an ID token says someone is, if they may use this server. */
+sealed interface Identification {
+    data class Known(val user: AppUser) : Identification
+    data object InvalidToken : Identification
+    data object NotAllowed : Identification
+}
+
 /**
  * Opaque, random bearer tokens (256 bits from SecureRandom; OWASP asks for >= 64 bits of entropy)
  * stored as SHA-256 hashes. Short-lived access tokens plus rotating, single-use refresh tokens with
@@ -40,13 +47,21 @@ class TokenService(
 ) {
     private val random = SecureRandom()
 
-    suspend fun signInWithGoogle(idToken: String): SignInResult {
-        val identity = google.verify(idToken) ?: return SignInResult.InvalidToken
-        if (identity.email !in config.allowedEmails) return SignInResult.NotAllowed
-        val user = store.upsertUser(identity.subject, identity.email, identity.name)
-        // New token family per sign-in, i.e. a fresh session id after authentication (no fixation).
-        return SignInResult.Success(user, issue(user.id, UUID.randomUUID()))
+    /** Apps from before FIX-103 sign in with Google themselves, and send the ID token they got. */
+    suspend fun signInWithGoogle(idToken: String): SignInResult = when (val identity = identify(idToken)) {
+        Identification.InvalidToken -> SignInResult.InvalidToken
+        Identification.NotAllowed -> SignInResult.NotAllowed
+        is Identification.Known -> SignInResult.Success(identity.user, startSession(identity.user))
     }
+
+    suspend fun identify(idToken: String): Identification {
+        val identity = google.verify(idToken) ?: return Identification.InvalidToken
+        if (identity.email !in config.allowedEmails) return Identification.NotAllowed
+        return Identification.Known(store.upsertUser(identity.subject, identity.email, identity.name))
+    }
+
+    /** New token family per sign-in, i.e. a fresh session id after authentication (no fixation). */
+    suspend fun startSession(user: AppUser): IssuedTokens = issue(user.id, UUID.randomUUID())
 
     /**
      * Returns null for unknown, expired, revoked or replayed refresh tokens. A token presented again

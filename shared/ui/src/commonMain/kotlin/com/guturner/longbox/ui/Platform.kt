@@ -10,8 +10,17 @@ import com.guturner.longbox.ui.components.WindowControls
 
 /** What each app shell provides that the shared UI can't do itself. */
 interface PlatformServices {
-    /** Runs the platform's Google sign-in and returns an ID token, or null if cancelled. */
-    suspend fun requestGoogleIdToken(): String?
+    /**
+     * Has the user sign in, on a page in their browser (FIX-103). [pageFor] makes that page, given the address to send the
+     * browser back to; null means there's none, and it's been said why.
+     *
+     * Returns the address the browser came back to, or null when it didn't. Null too where the browser coming back opens
+     * the app by itself (Android, web): the shell then gives the address to [LongboxApp].
+     */
+    suspend fun openSignIn(pageFor: suspend (returnTo: String) -> String?): String?
+
+    /** Asks for whatever this platform wants before the app may reach [host], such as Android's home network permission. */
+    suspend fun prepareToReach(host: String) = Unit
 
     /** Camera scanner, if this platform has one (Android). Calls [onDetected] for each barcode read. */
     val scanner: ScannerContent?
@@ -48,9 +57,6 @@ interface PlatformServices {
 
     /** True on mobile (Android) where screen real estate is limited. Desktop/Web are false. */
     val isCompactLayout: Boolean get() = false
-
-    /** Desktop only: open the app settings dialog. Null on mobile/web. */
-    val onOpenSettings: (() -> Unit)? get() = null
 
     /**
      * Desktop only: the OS title bar is hidden and the app draws its own with these controls.

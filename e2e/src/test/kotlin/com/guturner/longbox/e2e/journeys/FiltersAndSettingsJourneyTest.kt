@@ -132,7 +132,7 @@ class FiltersAndSettingsJourneyTest {
     @Test
     fun testADebugDumpHasTheLogTheApiMonitorAndTheServersHealth() = Longbox.serve {
         seed()
-        val platform = TestPlatform(googleToken(Longbox.OWNER))
+        val platform = platformOf(Longbox.OWNER)
         app(platform) {
             // Given
             signIn()

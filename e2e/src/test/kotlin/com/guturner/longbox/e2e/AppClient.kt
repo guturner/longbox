@@ -48,7 +48,7 @@ class AppClient(
     val scanRepository: ComicBookScanRepository = offlineFirst
     val syncRepository: SyncRepository = offlineFirst
     val containerRepository: ContainerRepository = OfflineFirstContainerRepository(api, localStore, appScope, nowMillis = nowMillis)
-    val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport)
+    val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport, localStore)
     val pullList: PullListRepository = OfflineFirstPullListRepository(api, localStore, appScope)
     val preferredSellerRepository: PreferredSellerRepository = LongboxApiPreferredSellerRepository(api)
     val userStoryArcRepository: UserStoryArcRepository = OfflineFirstUserStoryArcRepository(api, localStore, appScope)

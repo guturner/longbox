@@ -79,7 +79,7 @@ fun Route.authRoutes(tokens: TokenService) {
     }
 }
 
-private suspend fun ApplicationCall.respondTokens(
+internal suspend fun ApplicationCall.respondTokens(
     tokens: IssuedTokens,
     asCookies: Boolean,
 ) {

@@ -24,8 +24,14 @@ import com.guturner.longbox.server.pulling.persistence.JdbcPullListStore
 import com.guturner.longbox.server.pulling.rest.pullListRoutes
 import com.guturner.longbox.server.pulling.services.PullListService
 import com.guturner.longbox.server.scanning.consumers.ScanComicBookConsumer
+import com.guturner.longbox.server.session.clients.google.GoogleOAuthClient
 import com.guturner.longbox.server.session.persistence.JdbcAuthStore
+import com.guturner.longbox.server.session.persistence.JdbcServerIdentityStore
+import com.guturner.longbox.server.session.rest.PublicAddress
 import com.guturner.longbox.server.session.rest.authRoutes
+import com.guturner.longbox.server.session.rest.browserSignInRoutes
+import com.guturner.longbox.server.session.services.BrowserSignInService
+import com.guturner.longbox.server.session.services.ServerIdentityService
 import com.guturner.longbox.server.session.services.TokenService
 import com.guturner.longbox.server.sorting.persistence.JdbcContainerStore
 import com.guturner.longbox.server.sorting.rest.containerRoutes
@@ -97,6 +103,9 @@ fun Application.module(
     val catalog = integrations.catalog
     val authStore = JdbcAuthStore(db)
     val tokens = TokenService(authStore, outside.googleIdentity(config.auth), config.auth, now = clock)
+    val googleClient = outside.googleHttp()
+    val browserSignIn = BrowserSignInService(tokens, GoogleOAuthClient(config.auth.googleClient, googleClient), now = clock)
+    if (!browserSignIn.isReady) log.warn("Nobody can sign in until GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set (docs/SIGN-IN.md)")
     val collectionStore = JdbcCollectionStore(db)
     val containerStore = JdbcContainerStore(db)
     val eventBus = AppEventBus()
@@ -145,6 +154,7 @@ fun Application.module(
         // The background jobs finish first (the API usage counts get a last flush), then the pool closes.
         runBlocking { background.coroutineContext.job.cancelAndJoin() }
         imageClient.close()
+        googleClient.close()
         db.close()
     }
 
@@ -205,6 +215,7 @@ fun Application.module(
             }
         }
         authRoutes(tokens)
+        browserSignInRoutes(browserSignIn, ServerIdentityService(JdbcServerIdentityStore(db)), PublicAddress(config.publicUrl, config.behindProxy))
         comicBookCollectionRoutes(collection, catalog, integrations.enrichComicBooks, integrations.findStoryArc)
         catalogSearchRoutes(catalog, integrations.searchStoryArcs)
         containerRoutes(containerService)

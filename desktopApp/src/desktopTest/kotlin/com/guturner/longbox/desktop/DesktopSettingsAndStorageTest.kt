@@ -1,12 +1,5 @@
 package com.guturner.longbox.desktop
 
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.runComposeUiTest
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.IOException
@@ -27,25 +20,20 @@ class DesktopSettingsAndStorageTest {
     }
 
     @Test
-    fun testWithNoSettingsYetTheServerIsThePlaceholder() {
-        // When
-        val config = DesktopConfig.load(dir)
+    fun testTheServerFromBeforeItWasChosenInTheAppIsCarriedOver() {
+        // Given
+        val file = File(dir, "longbox.properties")
 
-        // Then: Settings opens on its own for this
-        assertEquals(DesktopConfig(DEFAULT_SERVER_URL, "", ""), config)
-    }
-
-    @Test
-    fun testSettingsSurviveARestartAndKeepKeysThisVersionDoesNotKnow() {
-        // Given: a settings file with a key from another version
-        File(dir, "longbox.properties").writeText("theme=dark\n")
-
-        // When
-        DesktopConfig("https://nas.ts.net", "client.apps.googleusercontent.com", "GOCSPX-x").save(dir)
+        // Then: nothing on a fresh install, or while it was still the placeholder
+        assertNull(serverFromProperties(dir))
+        file.writeText("serverUrl=https\\://longbox.local\n")
+        assertNull(serverFromProperties(dir))
+        file.writeText("googleDesktopClientId=x\n")
+        assertNull(serverFromProperties(dir))
 
         // Then
-        assertEquals(DesktopConfig("https://nas.ts.net", "client.apps.googleusercontent.com", "GOCSPX-x"), DesktopConfig.load(dir))
-        assertTrue("theme=dark" in File(dir, "longbox.properties").readText())
+        file.writeText("serverUrl=https\\://nas.ts.net\ngoogleDesktopClientId=x\n")
+        assertEquals("https://nas.ts.net", serverFromProperties(dir))
     }
 
     @Test
@@ -116,39 +104,5 @@ class DesktopSettingsAndStorageTest {
         assertNull(fetchLatestRelease { throw IOException("offline") })
         assertNull(fetchLatestRelease { """{"message":"API rate limit exceeded"}""" })
         assertNull(parseRelease("""{"tag_name":"v1.0.0"}"""))
-    }
-
-    @OptIn(ExperimentalTestApi::class)
-    @Test
-    fun testSettingsSaveWhatWasTypedTrimmed() = runComposeUiTest {
-        // Given
-        var saved: DesktopConfig? = null
-        setContent { SettingsDialog(DesktopConfig(DEFAULT_SERVER_URL, "", ""), onSave = { saved = it }, onDismiss = {}) }
-
-        // When
-        onNodeWithText(DEFAULT_SERVER_URL).performTextClearance()
-        onNodeWithText("Server URL").performTextInput("https://nas.ts.net/")
-        onNodeWithText("Google OAuth Client ID").performTextInput(" client.apps.googleusercontent.com ")
-        onNodeWithText("Google OAuth Client Secret").performTextInput(" GOCSPX-x ")
-        onNodeWithText("Save & connect").performClick()
-
-        // Then
-        assertEquals(DesktopConfig("https://nas.ts.net", "client.apps.googleusercontent.com", "GOCSPX-x"), saved)
-    }
-
-    @OptIn(ExperimentalTestApi::class)
-    @Test
-    fun testSettingsCannotBeSavedWithoutAServer() = runComposeUiTest {
-        // Given
-        var dismissed = false
-        setContent { SettingsDialog(DesktopConfig(DEFAULT_SERVER_URL, "", ""), onSave = {}, onDismiss = { dismissed = true }) }
-
-        // When
-        onNodeWithText(DEFAULT_SERVER_URL).performTextClearance()
-        onNodeWithText("Cancel").performClick()
-
-        // Then
-        onNodeWithText("Save & connect").assertIsNotEnabled()
-        assertTrue(dismissed)
     }
 }

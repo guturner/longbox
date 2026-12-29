@@ -8,6 +8,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import com.guturner.longbox.ui.AppGraph
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -84,7 +87,8 @@ class RemoveFailedScansReceiver : BroadcastReceiver() {
         val pending = goAsync()
         app.appScope.launch {
             try {
-                app.graph.removeFailedLookups()
+                // The broadcast may have started the app, which then has yet to open.
+                app.device.state.filterIsInstance<AppGraph.OnDevice.State.Connected>().first().graph.removeFailedLookups()
             } finally {
                 pending.finish()
             }

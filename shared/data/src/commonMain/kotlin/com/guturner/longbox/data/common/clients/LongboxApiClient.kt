@@ -3,8 +3,9 @@ package com.guturner.longbox.data.common.clients
 import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.common.CSRF_HEADER
-import com.guturner.longbox.contract.session.dtos.GoogleSignInRequest
 import com.guturner.longbox.contract.session.dtos.RefreshRequest
+import com.guturner.longbox.contract.session.dtos.ServerInfoResponse
+import com.guturner.longbox.contract.session.dtos.SignInCodeRequest
 import com.guturner.longbox.contract.session.dtos.TokenResponse
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.entities.StoredTokens
@@ -198,9 +199,27 @@ class LongboxApiClient(
         cause: Exception,
     ) = callLog.logUnreadable(response, cause)
 
-    suspend fun signIn(request: GoogleSignInRequest): HttpResponse = callLog.send(plain) {
+    /** Asks the server which one it is, and whether it can sign people in (FIX-103). Never sends a session along. */
+    suspend fun serverInfo(): Result<ServerInfoResponse> {
+        val response = try {
+            callLog.send(plain) { url.takeFrom("$API_V1/server") }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            return Result.Failure(ApplicationError.Offline)
+        }
+        if (!response.status.isSuccess()) return Result.Failure(asError(response))
+        return try {
+            Result.Success(response.body())
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            // It answered, though not as Longbox does: a server from before FIX-103 sends its web page.
+            Result.Failure(ApplicationError.NotFound)
+        }
+    }
+
+    suspend fun signIn(request: SignInCodeRequest): HttpResponse = callLog.send(plain) {
         method = HttpMethod.Post
-        url.takeFrom("$API_V1/auth/google")
+        url.takeFrom("$API_V1/auth/sign-in")
         contentType(ContentType.Application.Json)
         setBody(request)
     }

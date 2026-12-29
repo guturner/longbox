@@ -9,7 +9,7 @@ How the tests sit on these rings is in [TESTING.md](TESTING.md).
 ```
                  ┌─────────────────────────── frameworks & drivers ───────────────────────────┐
                  │ androidApp   desktopApp   webApp           server (Ktor, Postgres, Metron)   │
-                 │   │ CameraX+ZXing │ loopback OAuth │ GIS     │ routes, JDBC, MetronClient   │
+                 │   │ CameraX+ZXing │ browser sign-in│ cookies │ routes, JDBC, MetronClient   │
                  │   └──────┬────────┴──────┬─────────┘         │                               │
                  │      :shared:ui (Compose MP screens, AppGraph = client composition root)    │
                  │          │                                    │                               │

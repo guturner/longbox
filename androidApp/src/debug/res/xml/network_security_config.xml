@@ -1,18 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug override: allows cleartext HTTP to the local dev server only.
-     Release builds use the main network_security_config.xml (HTTPS only). -->
+<!-- Debug override: also allows a server on the development machine, reached with `adb reverse tcp:8080 tcp:8080`. Google
+     signs people in over plain HTTP at localhost and nowhere else. Release builds use the main file (HTTPS only). -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-    <!-- LAN IP (direct WiFi) -->
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">192.168.1.236</domain>
-    </domain-config>
-    <!-- Tailscale IP — WireGuard-encrypted tunnel, so cleartext HTTP is safe -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">100.124.85.31</domain>
+        <domain includeSubdomains="false">localhost</domain>
     </domain-config>
 </network-security-config>

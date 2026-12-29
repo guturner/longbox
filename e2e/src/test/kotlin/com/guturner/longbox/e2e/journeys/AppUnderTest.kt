@@ -1,5 +1,6 @@
 package com.guturner.longbox.e2e.journeys
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import com.guturner.longbox.e2e.Longbox
 import com.guturner.longbox.presentation.debugging.constants.FileSaveResult
 import com.guturner.longbox.ui.FileSaver
 import com.guturner.longbox.ui.LongboxApp
+import com.guturner.longbox.ui.LongboxDeviceApp
 import com.guturner.longbox.ui.PlatformServices
 import com.guturner.longbox.ui.QrLabelOutput
 import com.guturner.longbox.ui.QrLabelOutputKind
@@ -55,14 +57,21 @@ import kotlinx.coroutines.test.setMain
  * [printed], and a camera only when given one ([scanner]), as on Android.
  */
 class TestPlatform(
-    private val googleToken: String,
+    /** The user's browser: given the page to sign in on, where it ends up. */
+    private val browser: suspend (page: String) -> String,
     override val scanner: ScannerContent? = null,
     override val isCompactLayout: Boolean = false,
 ) : PlatformServices {
     val printed = mutableListOf<String>()
-    var settingsOpened = false
 
-    override suspend fun requestGoogleIdToken(): String = googleToken
+    /** The machines the app was about to reach for the first time. */
+    val reached = mutableListOf<String>()
+
+    override suspend fun openSignIn(pageFor: suspend (returnTo: String) -> String?): String? = pageFor(Longbox.SIGNED_IN)?.let { browser(it) }
+
+    override suspend fun prepareToReach(host: String) {
+        reached += host
+    }
 
     override val supportsQrCode = true
 
@@ -103,27 +112,54 @@ class TestPlatform(
     }
 
     override val environment = ClientEnvironment(platform = "Test", appVersion = "1.0.0")
-
-    override val onOpenSettings: () -> Unit = { settingsOpened = true }
 }
 
 /**
  * Runs [journey] on the whole app, [LongboxApp] as a platform shell shows it, on a device signed in to nothing yet
  * and talking to [Longbox]'s real server. Use it within [Longbox.serve], so the server answers on its own threads.
  */
-@OptIn(ExperimentalTestApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalTestApi::class)
 fun Longbox.app(
-    platform: PlatformServices = TestPlatform(googleToken(Longbox.OWNER)),
+    platform: PlatformServices = platformOf(Longbox.OWNER),
     /** The container whose QR label was scanned to open the app, if one was. */
     scannedLabel: ContainerId? = null,
     journey: ComposeUiTest.() -> Unit,
 ) {
     val (graph, network) = appGraphDevice()
-    val shell = platform
-    // On the desktop, Main is Swing's thread, and the screens, view models and Navigation all run on it. Compose's
-    // test runner drives the screens from its own thread, so Main runs there too, where it's called from. Not a test
-    // dispatcher: Compose's test clock would drive its virtual time, and the apps' HTTP timeouts would fire at once.
-    Dispatchers.setMain(Dispatchers.Unconfined)
+    show(network, journey) {
+        var pending by remember { mutableStateOf(scannedLabel?.value) }
+        LongboxApp(graph, platform, pendingContainerId = pending, onContainerNavConsumed = { pending = null })
+    }
+}
+
+/** The app as it is on a device it was just installed on, as [app] runs one that already has a server (FIX-103). */
+@OptIn(ExperimentalTestApi::class)
+fun Longbox.freshlyInstalledApp(
+    platform: PlatformServices = platformOf(Longbox.OWNER),
+    journey: ComposeUiTest.() -> Unit,
+) {
+    val device = freshInstall()
+    show(network = null, journey) { LongboxDeviceApp(device, platform) }
+}
+
+/** A device whose user signs in as [account], in a browser that reaches this Longbox. */
+fun Longbox.platformOf(
+    account: String,
+    scanner: ScannerContent? = null,
+    isCompactLayout: Boolean = false,
+) = TestPlatform({ page -> browse(page, account) }, scanner, isCompactLayout)
+
+@OptIn(ExperimentalTestApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private fun show(
+    network: Longbox.Network?,
+    journey: ComposeUiTest.() -> Unit,
+    content: @Composable () -> Unit,
+) {
+    // On the desktop, Main is Swing's thread, and the screens, view models and Navigation all run on it; here it's
+    // JourneyMainDispatcher. Not a test dispatcher: Compose's test clock would drive its virtual time, and the apps'
+    // HTTP timeouts would fire at once.
+    JourneyMainDispatcher.start()
+    Dispatchers.setMain(JourneyMainDispatcher)
     try {
         // A tall desktop window, so a whole comic page fits without scrolling (as on a portrait monitor).
         runDesktopComposeUiTest(width = 1280, height = 2400) {
@@ -140,8 +176,7 @@ fun Longbox.app(
                         override val viewModelStore = viewModels
                     },
                 ) {
-                    var pending by remember { mutableStateOf(scannedLabel?.value) }
-                    LongboxApp(graph, shell, pendingContainerId = pending, onContainerNavConsumed = { pending = null })
+                    content()
                 }
             }
             val test = Thread.currentThread().stackTrace.map { it.methodName }.lastOrNull { it.startsWith("test") } ?: "journey"
@@ -153,7 +188,7 @@ fun Longbox.app(
                     val log = com.guturner.longbox.domain.logging.entities.AppLogger.logEntryFlow.value.takeLast(40).joinToString("\n") {
                         "${it.logLevel} ${it.tag}: ${it.message}"
                     }
-                    java.io.File("/tmp/longbox-traffic-$test.txt").writeText(network.traffic.joinToString("\n") + "\n--- app log\n" + log)
+                    java.io.File("/tmp/longbox-traffic-$test.txt").writeText(network?.traffic.orEmpty().joinToString("\n") + "\n--- app log\n" + log)
                 }
                 throw e
             }
@@ -164,6 +199,16 @@ fun Longbox.app(
     }
 }
 
+/** Waits until [condition] holds, running the app's work for Main meanwhile. */
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.waitUntilTrue(
+    timeoutMillis: Long,
+    condition: () -> Boolean,
+) = waitUntil(timeoutMillis = timeoutMillis) {
+    JourneyMainDispatcher.runPending()
+    condition()
+}
+
 /** Waits for the server and the app's background work, which the test clock doesn't track, to show [text]. */
 @OptIn(ExperimentalTestApi::class)
 fun ComposeUiTest.waitForText(
@@ -171,7 +216,7 @@ fun ComposeUiTest.waitForText(
     substring: Boolean = false,
     timeoutMillis: Long = 30_000,
 ): SemanticsNodeInteraction {
-    waitUntil(timeoutMillis = timeoutMillis) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
+    waitUntilTrue(timeoutMillis) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
     return onAllNodes(hasText(text, substring = substring))[0]
 }
 
@@ -181,7 +226,7 @@ fun ComposeUiTest.waitForDescription(
     substring: Boolean = false,
     timeoutMillis: Long = 30_000,
 ): SemanticsNodeInteraction {
-    waitUntil(timeoutMillis = timeoutMillis) { onAllNodes(hasContentDescription(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
+    waitUntilTrue(timeoutMillis) { onAllNodes(hasContentDescription(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
     return onAllNodes(hasContentDescription(text, substring = substring))[0]
 }
 
@@ -225,14 +270,14 @@ fun ComposeUiTest.waitForNoText(
     text: String,
     substring: Boolean = false,
     timeoutMillis: Long = 30_000,
-) = waitUntil(timeoutMillis = timeoutMillis) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isEmpty() }
+) = waitUntilTrue(timeoutMillis) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isEmpty() }
 
 /** Waits until nothing is described as [description]. */
 @OptIn(ExperimentalTestApi::class)
 fun ComposeUiTest.waitForNoDescription(
     description: String,
     timeoutMillis: Long = 30_000,
-) = waitUntil(timeoutMillis = timeoutMillis) { onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isEmpty() }
+) = waitUntilTrue(timeoutMillis) { onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isEmpty() }
 
 /** Signs in on the sign-in screen, and waits for the shelf. */
 @OptIn(ExperimentalTestApi::class)
@@ -242,7 +287,12 @@ fun ComposeUiTest.signIn() {
 }
 
 /** [com.guturner.longbox.e2e.eventually], from a journey's thread. */
-fun <T : Any> eventuallyNow(block: suspend () -> T?): T = runBlocking { com.guturner.longbox.e2e.eventually(block = block) }
+fun <T : Any> eventuallyNow(block: suspend () -> T?): T = runBlocking {
+    com.guturner.longbox.e2e.eventually {
+        JourneyMainDispatcher.runPending()
+        block()
+    }
+}
 
 /** Types [text] into the field of the dialog on top: the last text field showing, past the shelf's own search. */
 @OptIn(ExperimentalTestApi::class)

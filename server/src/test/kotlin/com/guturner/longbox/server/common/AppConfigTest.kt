@@ -164,7 +164,7 @@ class AppConfigTest {
         val noEmails = assertFailsWith<IllegalStateException> { AppConfig.fromEnvironment(minimal - "ALLOWED_GOOGLE_EMAILS") }
 
         // Then
-        assertEquals("GOOGLE_CLIENT_IDS is empty", noClients.message)
+        assertEquals("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET aren't both set, so nobody could sign in", noClients.message)
         assertEquals("ALLOWED_GOOGLE_EMAILS is empty; refusing to start an open server", noEmails.message)
     }
 
@@ -180,5 +180,38 @@ class AppConfigTest {
 
         // Then
         listOf("db-secret", "metron-secret", "ebay-secret", "cv-key").forEach { secret -> assertFalse(secret in logged, "$secret was logged") }
+    }
+
+    @Test
+    fun testTheServersOwnGoogleClientIsAllItNeedsToSignPeopleIn() {
+        // Given
+        val withoutOldClients = minimal - "GOOGLE_CLIENT_IDS"
+
+        // When
+        val config = AppConfig.fromEnvironment(withoutOldClients + mapOf("GOOGLE_CLIENT_ID" to "web-client", "GOOGLE_CLIENT_SECRET" to "GOCSPX-s3cret"))
+
+        // Then: tokens for that client are taken, and the secret stays out of the log
+        assertEquals(GoogleClientConfig("web-client", "GOCSPX-s3cret"), config.auth.googleClient)
+        assertEquals(listOf("web-client"), config.auth.googleClientIds)
+        assertFalse("GOCSPX-s3cret" in config.toString())
+    }
+
+    @Test
+    fun testAServerSetUpBeforeItNeededItsOwnGoogleClientStillStarts() {
+        // When: an update arrived, with the settings as they were, and then with half of the new ones
+        val before = AppConfig.fromEnvironment(minimal)
+        val half = AppConfig.fromEnvironment(minimal + ("GOOGLE_CLIENT_ID" to "web-client"))
+
+        // Then
+        assertNull(before.auth.googleClient)
+        assertNull(half.auth.googleClient)
+        assertEquals(listOf("android-client", "web-client"), before.auth.googleClientIds)
+    }
+
+    @Test
+    fun testThePublicAddressIsTakenAsGivenWithoutItsLastSlash() {
+        // Then
+        assertEquals("https://longbox.example.com", AppConfig.fromEnvironment(minimal + ("PUBLIC_URL" to "https://longbox.example.com/")).publicUrl)
+        assertNull(AppConfig.fromEnvironment(minimal + ("PUBLIC_URL" to " ")).publicUrl)
     }
 }

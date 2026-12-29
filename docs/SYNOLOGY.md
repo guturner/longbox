@@ -26,6 +26,7 @@ File Station or SSH:
   backups/           (nightly pg_dump; include in Hyper Backup)
   secrets/db_password       one line, random 32+ chars
   secrets/metron_password   your Metron password
+  secrets/google_client_secret  your Google client secret (SIGN-IN.md)
   docker-compose.yml        from deploy/synology/
   .env                      from deploy/synology/.env.example
 ```
@@ -46,11 +47,9 @@ HTTPS is required, not cosmetic: cookies are `Secure`, and Android blocks cleart
 
 ## 5. Configure the clients
 
-- **Android:** in `~/.gradle/gradle.properties`, set `longbox.serverUrl=https://longbox.<your-domain>` and `longbox.googleWebClientId=...`.
-- **Windows:** create `%LOCALAPPDATA%\Longbox\longbox.properties` with `serverUrl`, `googleDesktopClientId` and `googleDesktopClientSecret`.
-- **Web:** open `https://longbox.<your-domain>/`. The server serves it, and the `<meta name="google-client-id">` in `index.html` is your Web client id.
+Install the apps from the [latest release](https://github.com/guturner/longbox/releases/latest), and type your server's address when they ask: `longbox.<your-domain>`, or its `ts.net` name. For the web app, open that address.
 
-In Google Cloud Console, create three OAuth clients (Android, Desktop, Web) and list all three ids in `GOOGLE_CLIENT_IDS`.
+Signing in needs a Google client of your own on the server: see [SIGN-IN.md](SIGN-IN.md). To build the Android app with your server already filled in, set `longbox.serverUrl` in `~/.gradle/gradle.properties`.
 
 ## Roaming
 

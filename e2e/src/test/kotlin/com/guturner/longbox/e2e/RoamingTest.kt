@@ -231,7 +231,7 @@ class RoamingTest {
         phone.network.isHome = false
 
         // When
-        val result = phone.app.sessionRepository.signInWithGoogle(googleToken(OWNER))
+        val result = signIn(phone.app, OWNER)
 
         // Then
         assertEquals(Result.Failure(ApplicationError.Offline), result)
@@ -240,7 +240,7 @@ class RoamingTest {
     @Test
     fun testAnAccountOffTheAllowListCannotSignIn() = Longbox.run {
         // When
-        val result = roamingDevice(signIn = false).app.sessionRepository.signInWithGoogle(googleToken("stranger@example.com"))
+        val result = signIn(roamingDevice(signIn = false).app, "stranger@example.com")
 
         // Then
         assertEquals(Result.Failure(ApplicationError.Unauthorized), result)

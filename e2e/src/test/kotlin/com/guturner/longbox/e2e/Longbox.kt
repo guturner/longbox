@@ -11,18 +11,21 @@ import com.guturner.longbox.domain.common.IntegrationId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.monitoring.entities.ApiLimit
 import com.guturner.longbox.server.FakeEbay
+import com.guturner.longbox.server.FakeGoogleSignIn
 import com.guturner.longbox.server.FakeMetron
 import com.guturner.longbox.server.OutsideServices
 import com.guturner.longbox.server.TestDatabase
 import com.guturner.longbox.server.common.AppConfig
 import com.guturner.longbox.server.common.AuthConfig
 import com.guturner.longbox.server.common.EbayConfig
+import com.guturner.longbox.server.common.GoogleClientConfig
 import com.guturner.longbox.server.common.IntegrationsConfig
 import com.guturner.longbox.server.common.MetronConfig
 import com.guturner.longbox.server.common.ProviderSettings
 import com.guturner.longbox.server.module
 import com.guturner.longbox.server.session.entities.GoogleIdentityVerifier
 import com.guturner.longbox.server.session.entities.VerifiedGoogleUser
+import com.guturner.longbox.server.signInAt
 import com.guturner.longbox.ui.AppGraph
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -86,8 +89,29 @@ class Longbox(
             appScope = scope,
             nowMillis = System::currentTimeMillis,
         )
-        if (signIn) assertIs<Result.Success<Unit>>(graph.sessionRepository.signInWithGoogle(googleTokenFor(account)))
+        if (signIn) assertIs<Result.Success<Unit>>(signIn(graph, account))
         return Device(graph, network, tokens)
+    }
+
+    /** Signs [app] in to [account] with a browser at home, where the server is. */
+    suspend fun signIn(
+        app: AppClient,
+        account: String,
+    ): Result<Unit> = when (val page = app.sessionRepository.startSignIn(SIGNED_IN)) {
+        is Result.Failure -> page
+        is Result.Success -> app.sessionRepository.finishSignIn(server.signInAt(page.value, googleTokenFor(account)))
+    }
+
+    /** What a browser at home brings back from [page], once [account] has signed in on it. */
+    suspend fun browse(
+        page: String,
+        account: String,
+    ): String = server.signInAt(page, googleTokenFor(account))
+
+    /** An app that can be pointed at any server, on a device where it was just installed (FIX-103). */
+    fun freshInstall(): AppGraph.OnDevice {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it }
+        return AppGraph.OnDevice(Network(server).engine, MemoryTokenStore(), InMemoryKeyValueStore(), scope, { TODAY }, System::currentTimeMillis)
     }
 
     /** The whole app's composition root on a device that's signed in to nothing yet, for LongboxApp to show. */
@@ -151,11 +175,10 @@ class Longbox(
         val traffic = java.util.concurrent.CopyOnWriteArrayList<String>()
     }
 
-    fun googleToken(account: String) = googleTokenFor(account)
-
     fun close() = scopes.forEach { it.cancel() }
 
     companion object {
+        const val SIGNED_IN = "longbox://signed-in"
         const val OWNER = "guy@example.com"
         const val FRIEND = "friend@example.com"
         val TODAY = CalendarDate.parse("2026-12-20")!!
@@ -235,7 +258,12 @@ class Longbox(
                     IntegrationId.METRON to ProviderSettings(limits = listOf(ApiLimit("burst", 10_000, 60, warnAt = 9_000, blockAt = 10_000))),
                 ),
             ),
-            auth = AuthConfig(listOf("android-client"), listOf(OWNER, FRIEND), accessTokenTtlSeconds = accessTokenTtlSeconds),
+            auth = AuthConfig(
+                listOf("web-client"),
+                listOf(OWNER, FRIEND),
+                accessTokenTtlSeconds = accessTokenTtlSeconds,
+                googleClient = GoogleClientConfig("web-client", "web-secret"),
+            ),
             allowedWebOrigins = emptyList(),
             behindProxy = false,
         )
@@ -248,8 +276,10 @@ class Longbox(
             val metron = FakeMetron().apply { issues += CATALOG }
             val config = config(accessTokenTtlSeconds)
             val ebay = FakeEbay()
-            application { module(config, OutsideServices(googleIdentity = { google }, metronHttp = metron::httpClient, ebayHttp = ebay::httpClient)) }
-            val longbox = Longbox(client, "http://localhost", metron, ebay)
+            application {
+                module(config, OutsideServices({ google }, FakeGoogleSignIn()::httpClient, metronHttp = metron::httpClient, ebayHttp = ebay::httpClient))
+            }
+            val longbox = Longbox(createClient { followRedirects = false }, "http://localhost", metron, ebay)
             try {
                 longbox.test()
             } finally {
@@ -266,7 +296,7 @@ class Longbox(
             val config = config(15 * 60)
             val ebay = FakeEbay()
             val server = embeddedServer(Netty, port = 0, host = "127.0.0.1") {
-                module(config, OutsideServices(googleIdentity = { google }, metronHttp = metron::httpClient, ebayHttp = ebay::httpClient))
+                module(config, OutsideServices({ google }, FakeGoogleSignIn()::httpClient, metronHttp = metron::httpClient, ebayHttp = ebay::httpClient))
             }.start()
             val port = runBlocking { server.engine.resolvedConnectors().single().port }
             val http = HttpClient(OkHttp) { followRedirects = false }

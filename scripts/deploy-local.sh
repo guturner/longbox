@@ -4,7 +4,8 @@
 # Prerequisites:
 #   deploy/local/secrets/db_password      one line, any password
 #   deploy/local/secrets/metron_password  your Metron account password
-#   deploy/local/.env                     non-secret config (GOOGLE_CLIENT_IDS, etc.)
+#   deploy/local/secrets/google_client_secret  your Google OAuth client secret (docs/SIGN-IN.md)
+#   deploy/local/.env                     non-secret config (GOOGLE_CLIENT_ID, etc.)
 #
 # The compose file pins the image to longbox-server:local, which this script builds.
 set -euo pipefail
@@ -14,7 +15,7 @@ SECRETS_DIR="deploy/local/secrets"
 
 # ── preflight ────────────────────────────────────────────────────────────────
 missing=0
-for f in "$SECRETS_DIR/db_password" "$SECRETS_DIR/metron_password"; do
+for f in "$SECRETS_DIR/db_password" "$SECRETS_DIR/metron_password" "$SECRETS_DIR/google_client_secret"; do
     if [[ ! -f "$f" ]]; then
         echo "Missing: $f" >&2
         missing=1

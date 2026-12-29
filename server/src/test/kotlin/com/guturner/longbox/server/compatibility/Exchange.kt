@@ -70,7 +70,9 @@ object CurrentApps {
     /** On no list of Metron's, so it's linked by hand. */
     private const val UNKNOWN_UPC = "071486024989"
 
+    /** Signing in itself goes by way of a browser (BrowserSignInRoutesTest); apps from before FIX-103 sent an ID token. */
     private val session = listOf(
+        Exchange("GET", "$API_V1/server"),
         Exchange(
             "POST",
             "$API_V1/auth/google",

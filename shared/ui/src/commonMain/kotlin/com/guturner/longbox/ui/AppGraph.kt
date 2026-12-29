@@ -11,6 +11,7 @@ import com.guturner.longbox.data.collecting.repositories.OfflineFirstComicBookCo
 import com.guturner.longbox.data.common.clients.LongboxApiClient
 import com.guturner.longbox.data.common.entities.SessionTransport
 import com.guturner.longbox.data.common.stores.KeyValueStore
+import com.guturner.longbox.data.common.stores.TokenStore
 import com.guturner.longbox.data.debugging.repositories.LongboxApiServerDiagnosticsRepository
 import com.guturner.longbox.data.debugging.repositories.ZipDebugDumpRepository
 import com.guturner.longbox.data.marketplace.repositories.EbayMarketplaceLinks
@@ -18,6 +19,7 @@ import com.guturner.longbox.data.marketplace.repositories.LongboxApiMarketplaceR
 import com.guturner.longbox.data.marketplace.repositories.LongboxApiPreferredSellerRepository
 import com.guturner.longbox.data.monitoring.repositories.LongboxApiUsageRepository
 import com.guturner.longbox.data.pulling.repositories.OfflineFirstPullListRepository
+import com.guturner.longbox.data.session.repositories.KeyValueStoreServerConnectionRepository
 import com.guturner.longbox.data.session.repositories.LongboxApiSessionRepository
 import com.guturner.longbox.data.settings.repositories.KeyValueStoreDisplaySettingsRepository
 import com.guturner.longbox.data.sorting.repositories.OfflineFirstContainerRepository
@@ -63,9 +65,11 @@ import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseC
 import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.session.repositories.SessionRepository
 import com.guturner.longbox.domain.session.repositories.SyncRepository
+import com.guturner.longbox.domain.session.usecases.ConnectToServerUseCase
+import com.guturner.longbox.domain.session.usecases.FinishSignInUseCase
 import com.guturner.longbox.domain.session.usecases.RestoreSessionUseCase
-import com.guturner.longbox.domain.session.usecases.SignInWithGoogleUseCase
 import com.guturner.longbox.domain.session.usecases.SignOutUseCase
+import com.guturner.longbox.domain.session.usecases.StartSignInUseCase
 import com.guturner.longbox.domain.settings.usecases.ChangeDisplaySettingsUseCase
 import com.guturner.longbox.domain.sorting.entities.StoryArcAliases
 import com.guturner.longbox.domain.sorting.repositories.ContainerRepository
@@ -105,6 +109,7 @@ import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
 import com.guturner.longbox.presentation.scanning.views.ScanViewModel
+import com.guturner.longbox.presentation.session.views.ServerConnectionViewModel
 import com.guturner.longbox.presentation.session.views.SessionViewModel
 import com.guturner.longbox.presentation.settings.views.DisplaySettingsViewModel
 import com.guturner.longbox.presentation.sorting.views.ContainerViewModel
@@ -114,8 +119,15 @@ import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.presentation.tasking.views.TasksViewModel
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Client composition root (manual constructor injection). Each app module builds one of these
@@ -171,7 +183,7 @@ class AppGraph(
 
     /** The user's own titles and issue numbers for their comics, to sort and search by (FEAT-48). */
     private val saveComicBookAlias = SaveComicBookAliasUseCase(LongboxApiComicBookAliasRepository(api, offlineFirst))
-    private val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport)
+    private val sessionRepository: SessionRepository = LongboxApiSessionRepository(api, transport, localStore)
 
     private val viewComicBookCollection = ViewComicBookCollectionUseCase(collectionRepository)
     private val removeComicBookFromCollection = RemoveComicBookFromCollectionUseCase(collectionRepository)
@@ -242,7 +254,8 @@ class AppGraph(
     internal fun newSessionViewModel() = SessionViewModel(
         sessionRepository,
         RestoreSessionUseCase(sessionRepository),
-        SignInWithGoogleUseCase(sessionRepository),
+        StartSignInUseCase(sessionRepository),
+        FinishSignInUseCase(sessionRepository),
         SignOutUseCase(sessionRepository),
     )
 
@@ -352,4 +365,65 @@ class AppGraph(
     internal fun newStoryArcViewModel(id: StoryArcId) = StoryArcViewModel(id, lookupStoryArcInCatalog)
 
     internal fun newComicBookReleaseWeekViewModel() = ComicBookReleaseWeekViewModel(streamWeeklyReleases, collectionRepository, clock)
+
+    /**
+     * The app on a device that can be pointed at any server (Android and desktop, FIX-103): an [AppGraph] for the server in
+     * use, and a new one when that changes. The web app belongs to the server it came from, so it has just the one graph.
+     */
+    class OnDevice(
+        private val engine: HttpClientEngine,
+        private val tokens: TokenStore,
+        private val localStore: KeyValueStore,
+        private val appScope: CoroutineScope,
+        private val clock: Clock,
+        private val nowMillis: () -> Long,
+        /** The server to use when none has been chosen yet, if the shell knows one. */
+        presetServer: suspend () -> String? = { null },
+    ) {
+        sealed interface State {
+            data object Opening : State
+
+            /** A fresh install: there's nothing to show until the user says where their server is. */
+            data object NoServer : State
+
+            class Connected(
+                val graph: AppGraph,
+                val address: String,
+            ) : State
+        }
+
+        private val servers = KeyValueStoreServerConnectionRepository(engine, localStore, tokens, stopUsingServer = ::stopWork)
+        private val connectToServer = ConnectToServerUseCase(servers)
+        private val mutableState = MutableStateFlow<State>(State.Opening)
+        val state: StateFlow<State> = mutableState.asStateFlow()
+
+        /** The app for the server in use, or null while there's none. */
+        val graph: AppGraph? get() = (state.value as? State.Connected)?.graph
+
+        /** What the graph in use runs its background work in. */
+        private var work: Job? = null
+
+        init {
+            appScope.launch {
+                servers.load(presetServer())
+                servers.connection.collect { connection ->
+                    // Finish with the last graph first: two at once would write the same files.
+                    stopWork()
+                    mutableState.value = connection?.let { State.Connected(graphFor(it.address.url), it.address.url) } ?: State.NoServer
+                }
+            }
+        }
+
+        private suspend fun stopWork() {
+            work?.cancelAndJoin()
+        }
+
+        private fun graphFor(url: String): AppGraph {
+            val scope = CoroutineScope(appScope.coroutineContext + SupervisorJob(appScope.coroutineContext[Job]))
+            work = scope.coroutineContext[Job]
+            return AppGraph(engine, url, SessionTransport.Bearer(tokens), localStore, scope, clock, nowMillis)
+        }
+
+        internal fun newServerConnectionViewModel(currentAddress: String = "") = ServerConnectionViewModel(connectToServer, currentAddress)
+    }
 }

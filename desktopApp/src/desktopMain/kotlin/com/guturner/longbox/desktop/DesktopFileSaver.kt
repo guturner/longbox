@@ -10,7 +10,7 @@ import java.io.File
 import java.io.IOException
 
 /** Saves a file where the user picks in the system's save dialog (#155), which [choose] shows. */
-internal class DesktopFileSaver(private val choose: (fileName: String) -> File? = ::askWhereToSave) : FileSaver {
+internal class DesktopFileSaver(private val choose: (fileName: String) -> File? = { askWhereToSave(it) }) : FileSaver {
     override suspend fun save(
         fileName: String,
         bytes: ByteArray,
@@ -25,12 +25,15 @@ internal class DesktopFileSaver(private val choose: (fileName: String) -> File? 
     }
 }
 
-/** Opens at the Downloads folder; null when the user backs out. */
-private fun askWhereToSave(fileName: String): File? {
+/** Opens at the Downloads folder; null when the user backs out. [show] shows the dialog until they're done with it. */
+internal fun askWhereToSave(
+    fileName: String,
+    show: (FileDialog) -> Unit = { it.isVisible = true },
+): File? {
     val dialog = FileDialog(null as Frame?, "Save debug dump", FileDialog.SAVE).apply {
         File(System.getProperty("user.home"), "Downloads").takeIf { it.isDirectory }?.let { directory = it.path }
         file = fileName
-        isVisible = true // waits for the user
     }
+    show(dialog)
     return dialog.file?.let { File(dialog.directory, it) }
 }

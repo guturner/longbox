@@ -54,6 +54,7 @@ import com.guturner.longbox.presentation.marketplace.views.PreferredSellersViewM
 import com.guturner.longbox.ui.ThemeMode
 import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.rainbowFor
+import com.guturner.longbox.ui.session.ServerChoice
 
 /**
  * App-wide settings (FEAT-13), each in a section that opens and closes: cover size, marketplace (FEAT-42), theme and
@@ -70,6 +71,8 @@ internal fun AppSettingsDialog(
     preferredSellers: PreferredSellersViewModel? = null,
     /** Null leaves the Debug Tools section out. */
     debugTools: DebugTools? = null,
+    /** Null leaves the Server section out: the web app belongs to the server it came from (FIX-103). */
+    server: ServerChoice? = null,
 ) {
     var open by remember { mutableStateOf<SettingsSection?>(null) }
     val toggle: (SettingsSection) -> Unit = { section -> open = if (open == section) null else section }
@@ -97,6 +100,13 @@ internal fun AppSettingsDialog(
                         Choice(mode.label, selected = themeMode == mode) { onThemeModeChange(mode) }
                     }
                 }
+                if (server != null) {
+                    HorizontalDivider()
+                    Section(SettingsSection.SERVER, open == SettingsSection.SERVER, toggle) {
+                        Text(server.address, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = server.onChange) { Text("Change server") }
+                    }
+                }
                 if (debugTools != null) {
                     HorizontalDivider()
                     Section(SettingsSection.DEBUG_TOOLS, open == SettingsSection.DEBUG_TOOLS, toggle) {
@@ -112,6 +122,7 @@ internal enum class SettingsSection(val title: String) {
     COVER_SIZE("Cover Size"),
     MARKETPLACE("Marketplace"),
     THEME("Theme"),
+    SERVER("Server"),
     DEBUG_TOOLS("Debug Tools"),
 }
 

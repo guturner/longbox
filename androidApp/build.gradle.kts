@@ -8,7 +8,7 @@ plugins {
     alias(libs.plugins.kover)
 }
 
-// local.properties is gitignored — safe place for the dev machine's LAN IP.
+// local.properties is gitignored: a safe place for this machine's own settings.
 val localProps = Properties().also { props ->
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
 }
@@ -37,8 +37,9 @@ android {
         versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = System.getenv("ANDROID_VERSION_NAME") ?: "0.1.0"
 
-        // Not secrets: OAuth client ids are public identifiers (RFC 8252 §8.5).
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${providers.gradleProperty("longbox.googleWebClientId").getOrElse("")}\"")
+        // The server a build starts out with, for building your own. Releases have none: the app asks (FIX-103).
+        val presetServer = localProps.getProperty("longbox.serverUrl") ?: providers.gradleProperty("longbox.serverUrl").orNull
+        buildConfigField("String", "LONGBOX_SERVER_URL", "\"${presetServer.orEmpty()}\"")
     }
 
     buildFeatures {
@@ -47,15 +48,7 @@ android {
     }
 
     buildTypes {
-        // Debug always targets the local dev server. URL comes from local.properties
-        // (longbox.serverUrl) so each dev machine can set its own LAN IP without touching VCS.
-        debug {
-            val localUrl = localProps.getProperty("longbox.serverUrl", "http://192.168.1.236:8080")
-            buildConfigField("String", "LONGBOX_SERVER_URL", "\"$localUrl\"")
-        }
-        // Release always targets production — hard-coded so test data can never reach prod.
         release {
-            buildConfigField("String", "LONGBOX_SERVER_URL", "\"https://oraclenas.tailb0675e.ts.net\"")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             if (System.getenv("ANDROID_KEYSTORE_PATH") != null && System.getenv("ANDROID_KEYSTORE_PASSWORD") != null) {
@@ -125,10 +118,6 @@ dependencies {
     implementation(libs.camerax.view)
     // ZXing reads the EAN-5 add-on; ML Kit's barcode API does not list add-ons among its formats.
     implementation(libs.zxing.core)
-
-    implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play)
-    implementation(libs.googleid)
 
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.robolectric)
