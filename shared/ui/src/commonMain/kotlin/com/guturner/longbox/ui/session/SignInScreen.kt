@@ -2,15 +2,17 @@ package com.guturner.longbox.ui.session
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +21,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,7 +56,7 @@ fun SignInScreen(
             contentDescription = "Longbox",
             modifier = Modifier.size(160.dp),
         )
-        Text("Your comic collection, on every screen.", color = MaterialTheme.colorScheme.onBackground)
+        Text("Your comic collection on any device.", color = MaterialTheme.colorScheme.onBackground)
         Button(
             onClick = {
                 // The browser tab may have been closed, so pressing it again starts over.
@@ -62,9 +67,31 @@ fun SignInScreen(
             Text("Sign in with Google")
         }
         message?.let { Text(it.text, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-        if (server != null) {
-            Text(server.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = server.onChange) { Text("Change server") }
-        }
+        if (server != null) ServerLine(server)
+    }
+}
+
+/** The server in use; its address is a link to changing it (#234). */
+@Composable
+private fun ServerLine(server: ServerChoice) {
+    val style = MaterialTheme.typography.bodySmall
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val underline = MaterialTheme.colorScheme.primary
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Longbox Server:", style = style, color = color)
+        Text(
+            server.address,
+            style = style,
+            color = color,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .minimumInteractiveComponentSize()
+                .clickable(onClickLabel = "Change server", role = Role.Button, onClick = server.onChange)
+                // Drawn rather than a text decoration, which would take the text's color instead of the theme's purple.
+                .drawBehind {
+                    val y = size.height - 0.5.dp.toPx()
+                    drawLine(underline, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+                },
+        )
     }
 }

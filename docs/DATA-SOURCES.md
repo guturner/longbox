@@ -7,7 +7,7 @@
 - **Fields we use:** `store_date` (release date), `cover_date`, `desc` (summary), `image` (Cover A), `variants[]` (name, upc, image), `arcs[]` (events and crossovers), `credits[]` (the credit `id` is the **creator** id, per `CreditReadSerializer`), creator `desc` (bio) and `image`.
 - **Weekly releases:** `store_date_range_after/before` plus `publisher_name` (icontains).
 - **Limits:** 20 requests/minute burst and 5,000/day sustained (`DEFAULT_THROTTLE_RATES` in Metron's settings). The server paces itself at 18/min and 4,500/day and honours `Retry-After`.
-- **Licence:** Metron's site content is **CC BY-SA 4.0**, so every screen that shows its data carries an attribution line (`MetronAttribution`). Cover images belong to their publishers; this is a private, personal collection app, so don't republish them.
+- **Licence:** Metron's site content is **CC BY-SA 4.0**, which asks for attribution. The apps credit it under Settings → About (#234), rather than on every screen, and so does the README. Cover images belong to their publishers; this is a private, personal collection app, so don't republish them.
 - **Cost:** $0. Metron accepts donations through OpenCollective if you want to support it.
 
 ### Publisher names

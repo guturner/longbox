@@ -92,13 +92,8 @@ internal fun ChangeServerDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Change server") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("If your server has a new address, type it here. Your library stays as it is.")
-                AddressField(state, viewModel::setAddress, connect)
-            }
-        },
+        title = { Text("Set Longbox Server") },
+        text = { AddressField(state, viewModel::setAddress, connect) },
         confirmButton = { TextButton(onClick = connect, enabled = !state.isConnecting) { Text(if (state.isConnecting) "Connecting…" else "Connect") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

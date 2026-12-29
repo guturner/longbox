@@ -34,7 +34,6 @@ import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewM
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.CoverSize
-import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.navigation.LongboxNavigationBar
 import com.guturner.longbox.ui.navigation.NavigationActions
 
@@ -125,8 +124,6 @@ internal fun ReleasesScreen(
                     }
                 }
             }
-
-            MetronAttribution(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
     }
 }

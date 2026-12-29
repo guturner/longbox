@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -195,8 +195,8 @@ private fun DuplicateDialog(
     )
 }
 
-/** The Manual UPC Lookup dialog's least width: room for "Add to Collection" and "Already In Collection?" side by side. */
-internal val MANUAL_LOOKUP_MIN_WIDTH = 440.dp
+/** The Manual UPC Lookup dialog's width: room for "Add to Collection" and "Already In Collection?" side by side. */
+internal val MANUAL_LOOKUP_WIDTH = 440.dp
 
 /**
  * Typed UPC entry for platforms without a camera (Windows, web) and for damaged barcodes.
@@ -213,8 +213,9 @@ fun ManualEntryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        // Wide enough for both mode buttons on one line (FEAT-35); a narrower screen still caps it.
-        modifier = Modifier.widthIn(min = MANUAL_LOOKUP_MIN_WIDTH),
+        // Wide enough for both mode buttons on one line (FEAT-35); a narrower screen still caps it. The fields fill
+        // it, so they're the same length and end where the buttons do (#234).
+        modifier = Modifier.width(MANUAL_LOOKUP_WIDTH),
         title = { Text("Manual UPC Lookup") },
         confirmButton = {
             Button(onClick = { viewModel.onDetected(upc.trim(), addOn.trim().ifEmpty { null }) }) {
@@ -228,16 +229,18 @@ fun ManualEntryDialog(
                 OutlinedTextField(
                     upc,
                     { upc = it.filter(Char::isDigit).take(17) },
-                    label = { Text("UPC (12 digits, or 11 as printed before 1987)") },
+                    label = { Text("UPC (11 or 12 digits)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     addOn,
                     { addOn = it.filter(Char::isDigit).take(5) },
-                    label = { Text("Small 5- or 2-digit code") },
+                    label = { Text("2- or 5-digit Code") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (state.mode == ScanMode.CHECK) {
                     state.ownership?.let { OwnershipResult(it, viewModel::addCheckedComic) }

@@ -76,7 +76,7 @@ fun main() {
             return null // the page is left, and opened again with the answer in its address
         }
         override val scanner: ScannerContent? = null
-        override val environment = ClientEnvironment(platform = "Web", system = window.navigator.userAgent)
+        override val environment = ClientEnvironment(platform = "Web", appVersion = APP_VERSION, system = window.navigator.userAgent)
 
         // The browser saves it, asking where or not as the user has set it, and doesn't say how that went.
         override val fileSaver = FileSaver { fileName, bytes ->

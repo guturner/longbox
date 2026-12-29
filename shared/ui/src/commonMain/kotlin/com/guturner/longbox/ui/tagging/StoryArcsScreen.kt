@@ -45,7 +45,6 @@ import com.guturner.longbox.presentation.tagging.states.UserStoryArcRow
 import com.guturner.longbox.presentation.tagging.views.StoryArcBuilderViewModel
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.components.CenteredMessage
-import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.navigation.LongboxNavigationBar
 import com.guturner.longbox.ui.navigation.NavigationActions
 
@@ -122,7 +121,6 @@ internal fun StoryArcsScreen(
                     }
                 }
             }
-            MetronAttribution(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
     }
 

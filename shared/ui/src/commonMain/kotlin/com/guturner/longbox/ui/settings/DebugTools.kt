@@ -39,8 +39,8 @@ internal fun DebugToolButtons(tools: DebugTools) {
             DebugDumpState.Failed -> "Couldn't save the debug dump" to MaterialTheme.colorScheme.error
 
             DebugDumpState.Idle, DebugDumpState.Working ->
-                "Saves the last hour of logs and API usage, and the server's health, as a .zip. Sign-in tokens and email " +
-                    "addresses are left out; your comics and box names aren't." to MaterialTheme.colorScheme.onSurfaceVariant
+                "A Debug Dump will generate a .zip file with your Longbox server's health, the last 60 minutes of Longbox logs, " +
+                    "and your current API usage metrics. Sign-in tokens are scrubbed." to MaterialTheme.colorScheme.onSurfaceVariant
         }
         Text(message, style = MaterialTheme.typography.bodySmall, color = color)
     }

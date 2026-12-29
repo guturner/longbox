@@ -107,25 +107,3 @@ fun RainbowStripe(
         }
     }
 }
-
-/** Metron's data is CC BY-SA 4.0, which requires attribution wherever it is shown. */
-@Composable
-fun MetronAttribution(modifier: Modifier = Modifier) {
-    Text(
-        "Comic data from Metron (metron.cloud), CC BY-SA 4.0",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-        modifier = modifier,
-    )
-}
-
-/** Where summaries and story arcs can come from, on the pages that show them (FEAT-45). */
-@Composable
-fun ComicVineAttribution(modifier: Modifier = Modifier) {
-    Text(
-        "Summaries and story arcs may come from Comic Vine (comicvine.gamespot.com)",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-        modifier = modifier,
-    )
-}

@@ -57,8 +57,8 @@ import com.guturner.longbox.ui.rainbowFor
 import com.guturner.longbox.ui.session.ServerChoice
 
 /**
- * App-wide settings (FEAT-13), each in a section that opens and closes: cover size, marketplace (FEAT-42), theme and
- * debug tools (#155).
+ * App-wide settings (FEAT-13), each in a section that opens and closes: cover size, marketplace (FEAT-42), theme,
+ * debug tools (#155) and what this app is (#234).
  */
 @Composable
 internal fun AppSettingsDialog(
@@ -113,6 +113,8 @@ internal fun AppSettingsDialog(
                         DebugToolButtons(debugTools)
                     }
                 }
+                HorizontalDivider()
+                Section(SettingsSection.ABOUT, open == SettingsSection.ABOUT, toggle) { About() }
             }
         },
     )
@@ -124,6 +126,7 @@ internal enum class SettingsSection(val title: String) {
     THEME("Theme"),
     SERVER("Server"),
     DEBUG_TOOLS("Debug Tools"),
+    ABOUT("About"),
 }
 
 /** A heading that opens and closes its section; opening one closes the others. */
@@ -166,8 +169,7 @@ private fun PreferredSellers(viewModel: PreferredSellersViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     Text("Preferred eBay sellers", style = MaterialTheme.typography.labelLarge)
     Text(
-        "Find on eBay (pull list) opens the first of these sellers, in this order, who has the issue, and searches " +
-            "every seller only when none of them does. Drag the handle to reorder.",
+        "Searching for a Pull List issue on eBay will prioritize these sellers in this order. Drag the handle on the left to reorder.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
