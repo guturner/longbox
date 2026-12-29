@@ -38,54 +38,43 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | 💲 | **Price Check** | Pick printing, cover, grade, raw or slabbed → live eBay listings, plus a link to what copies sold for on eBay. |
 | 🌈 | **Story arcs** | ComicVine's or Metron's arcs and events, or your own, shown on covers in colour. Your comics' arcs join your list by themselves; give any an alias to sort and search by. |
 | 🔌 | **Integrations** | Turn ComicVine and eBay on or off, or swap who does what, in one [`integrations.yml`](docs/INTEGRATIONS.md). |
- 
-## 🗂️ Project layout
- 
-| Path | What's there |
-|---|---|
-| `shared/domain` | Entities, use cases, repository interfaces (pure Kotlin) |
-| `shared/contract` | HTTP DTOs and mappers |
-| `shared/data` | API client, offline cache and outbox |
-| `shared/presentation` | ViewModels |
-| `shared/ui` | Compose Multiplatform screens |
-| `shared/testing` | Fakes and contracts the client modules' tests share |
-| `androidApp` · `desktopApp` · `webApp` | App entry points |
-| `server` | Ktor server, Postgres, and the Metron, ComicVine and eBay clients |
-| `architecture` · `e2e` | Tests only: the Clean Architecture rules, and the apps against the whole server |
-| `deploy/local` · `deploy/synology` | Docker Compose files and `integrations.yml` |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Signing in](docs/SIGN-IN.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Settings](docs/CONFIGURATION.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) · [Signing](docs/SIGNING.md) |
-| `scripts/` | Release, deploy and dev helpers (see [Scripts](#scripts)) |
- 
-## 🧰 Prerequisites
- 
-1. **Metron account**: free at [metron.cloud](https://metron.cloud). The server signs in with your username and password.
-2. **A Google OAuth client**: create one of type *Web application* in [Google Cloud Console](https://console.cloud.google.com). It covers every app. [docs/SIGN-IN.md](docs/SIGN-IN.md) has the steps. Your email goes in `ALLOWED_GOOGLE_EMAILS`.
-3. **eBay developer account** (optional, for Price Check and Find on eBay preferred sellers): sign up at [developer.ebay.com](https://developer.ebay.com).
-   > ⏳ **Approval takes about 1 business day**, so sign up early. After that, create a production keyset and claim the account-deletion exemption. [docs/MARKETPLACE.md](docs/MARKETPLACE.md#getting-ebay-keys) has the steps.
-4. **ComicVine API key** (optional, for issue summaries and story arcs): free at [comicvine.gamespot.com/api](https://comicvine.gamespot.com/api/) for non-commercial use. The key shows as soon as you sign in. [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md#comicvine) explains its limits.
-5. **To build it yourself**: JDK 21 (Gradle won't download one for you) and Docker, for the local stack.
-6. **Android SDK**, also for building: Android Studio writes `sdk.dir=…` to `local.properties` for you. Command-line builds need it too.
- 
+
 ## 🚀 Running Longbox
+
+### 🧰 Prerequisites
+
+These are the services Longbox intergrates with in order to scan, lookup, and manage comic books.
  
-### 💻 Local
+1. **Metron** (Comic Book Catalog): Free account at [metron.cloud](https://metron.cloud). The server signs in with your username and password.
+2. **Google** (Authentication): Create one of type *Web application* in [Google Cloud Console](https://console.cloud.google.com). It covers every app. [docs/SIGN-IN.md](docs/SIGN-IN.md) has the steps. Your email goes in `ALLOWED_GOOGLE_EMAILS`.
+3. **ComicVine (Optional)** (Comic Book Catalog): Free account at [comicvine.gamespot.com/api](https://comicvine.gamespot.com/api/) for non-commercial use. The key shows as soon as you sign in. [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md#comicvine) explains its limits.
+4. **eBay (Optional)** (Pull List Purchase and Price Check): Free account at [developer.ebay.com](https://developer.ebay.com).
+   > ⏳ **Approval takes about 1 business day**, so sign up early. After that, create a production keyset and claim the account-deletion exemption. [docs/MARKETPLACE.md](docs/MARKETPLACE.md#getting-ebay-keys) has the steps.
+5. **JVM**: JDK 21 (Gradle won't download one for you) and Docker, for the local stack.
+6. **Android SDK**: Android Studio writes `sdk.dir=…` to `local.properties` for you.
+ 
+### 💻 Local Server
+
+Typically for development of new features or bug fixes.
  
 **1. Add secrets.** Use one value per file, with no trailing newline:
 ```bash
 mkdir -p deploy/local/secrets && cd deploy/local/secrets
-printf '%s' 'any-db-password'   > db_password
-printf '%s' 'your-metron-pass'  > metron_password
-printf '%s' 'GOCSPX-…'          > google_client_secret
-printf '%s' 'your-ebay-cert-id' > ebay_client_secret   # leave it empty to turn Price Check off
-printf '%s' 'your-comicvine-key' > comicvine_api_key   # leave it empty to use Metron only
+printf '%s' 'your-postgres-db-password'   > db_password
+printf '%s' 'your-metron-password'        > metron_password
+printf '%s' 'your-google-client-secret'   > google_client_secret
+printf '%s' 'your-ebay-client-secret'     > ebay_client_secret  # leave it empty to turn Price Check off
+printf '%s' 'your-comicvine-api-key'      > comicvine_api_key   # leave it empty to use Metron only
 cd -
 ```
  
-**2. Add settings.** Copy [`deploy/synology/.env.example`](deploy/synology/.env.example) to `deploy/local/.env`, fill it in, and add `BEHIND_PROXY=false`. [`deploy/local/integrations.yml`](deploy/local/integrations.yml) already puts ComicVine first with Metron to fall back on; change it to suit ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
+**2. Add settings.**
+- Copy [`deploy/synology/.env.example`](deploy/synology/.env.example) to `deploy/local/.env`, fill it in, and add `BEHIND_PROXY=false`.
+- [`deploy/local/integrations.yml`](deploy/local/integrations.yml) already puts ComicVine first with Metron to fall back on; change it to suit ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
  
 **3. Start it.**
 ```bash
-./scripts/deploy-local.sh      # builds everything, then starts Postgres and the server
+./scripts/deploy-local.sh # builds everything, then starts Postgres and the server
 ```
 The server is now at **http://localhost:8080**. If it doesn't load, see `docker compose -f deploy/local/docker-compose.yml logs server`.
 
@@ -136,6 +125,35 @@ Then run `chmod 700 secrets && chmod 644 secrets/*`. That keeps other NAS users 
 6. Add the `ts.net` address to your Google client's redirect URIs ([docs/SIGN-IN.md](docs/SIGN-IN.md)), and give it to the apps under ⚙️ → **Server** → **Change server**. Your library stays as it is.
  
 > 📘 Tailscale's [Synology guide](https://tailscale.com/kb/1131/synology) has screenshots and manual installs. Longbox only needs inbound connections to the NAS, so you can skip its "outbound connections" step. Away from Tailscale, the apps fall back to their offline cache and outbox.
+
+
+
+
+
+
+
+
+
+
+
+ 
+## 🗂️ Project layout
+ 
+| Path | What's there |
+|---|---|
+| `shared/domain` | Entities, use cases, repository interfaces (pure Kotlin) |
+| `shared/contract` | HTTP DTOs and mappers |
+| `shared/data` | API client, offline cache and outbox |
+| `shared/presentation` | ViewModels |
+| `shared/ui` | Compose Multiplatform screens |
+| `shared/testing` | Fakes and contracts the client modules' tests share |
+| `androidApp` · `desktopApp` · `webApp` | App entry points |
+| `server` | Ktor server, Postgres, and the Metron, ComicVine and eBay clients |
+| `architecture` · `e2e` | Tests only: the Clean Architecture rules, and the apps against the whole server |
+| `deploy/local` · `deploy/synology` | Docker Compose files and `integrations.yml` |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Signing in](docs/SIGN-IN.md) · [Data sources](docs/DATA-SOURCES.md) · [Integrations](docs/INTEGRATIONS.md) · [Settings](docs/CONFIGURATION.md) · [Marketplace](docs/MARKETPLACE.md) · [Synology](docs/SYNOLOGY.md) · [Signing](docs/SIGNING.md) |
+| `scripts/` | Release, deploy and dev helpers (see [Scripts](#scripts)) |
+
  
 ## 🧪 Running tests
  
