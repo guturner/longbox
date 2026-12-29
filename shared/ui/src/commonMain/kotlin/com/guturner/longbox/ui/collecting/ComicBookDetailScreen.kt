@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -43,10 +42,8 @@ import com.guturner.longbox.presentation.collecting.views.ComicBookDetailViewMod
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.tagging.views.UserStoryArcsViewModel
 import com.guturner.longbox.ui.components.CenteredMessage
-import com.guturner.longbox.ui.components.ComicVineAttribution
 import com.guturner.longbox.ui.components.CoverImage
 import com.guturner.longbox.ui.components.LinkedByHandBadge
-import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.navigation.LongboxNavigationBar
 import com.guturner.longbox.ui.navigation.NavigationActions
 import com.guturner.longbox.ui.sorting.MoveToContainerSheet
@@ -139,10 +136,6 @@ internal fun ComicBookDetailScreen(
                 tracking?.let { pullList ->
                     PullListSection(c.value, pullList, onTrackSeries = viewModel::setSeriesTracked, onTrackIssue = viewModel::setIssueTracked)
                 }
-
-                HorizontalDivider()
-                MetronAttribution()
-                ComicVineAttribution()
             }
         }
     }

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -16,9 +17,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.dp
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.Result
+import com.guturner.longbox.domain.debugging.entities.ClientEnvironment
 import com.guturner.longbox.domain.debugging.entities.DebugDump
 import com.guturner.longbox.domain.debugging.entities.DebugDumpArchive
 import com.guturner.longbox.domain.debugging.repositories.DebugDumpRepository
@@ -99,6 +102,9 @@ class AppSettingsDialogTest {
         waitForIdle()
 
         // Then: Marketplace open, Cover Size closed
+        onNodeWithText(
+            "Searching for a Pull List issue on eBay will prioritize these sellers in this order. Drag the handle on the left to reorder.",
+        ).assertExists()
         onNodeWithText("1. tfaw").assertIsDisplayed()
         onNodeWithText("2. mycomicshop").assertIsDisplayed()
         onNodeWithText(CoverSize.LARGE.label).assertDoesNotExist()
@@ -228,6 +234,10 @@ class AppSettingsDialogTest {
         assertTrue(onNodeWithText("Debug Tools").getUnclippedBoundsInRoot().top > onNodeWithText("Theme").getUnclippedBoundsInRoot().top)
         onNodeWithText("Debug Tools").performClick()
         waitForIdle()
+        onNodeWithText(
+            "A Debug Dump will generate a .zip file with your Longbox server's health, the last 60 minutes of Longbox logs, " +
+                "and your current API usage metrics. Sign-in tokens are scrubbed.",
+        ).assertExists()
 
         // When
         onNodeWithText("API Monitor").performClick()
@@ -245,6 +255,28 @@ class AppSettingsDialogTest {
 
         // Then
         awaitText("Couldn't save the debug dump")
+    }
+
+    @Test
+    fun testAboutComesLastWithTheVersionAndCredits() = runComposeUiTest {
+        // Given
+        val platform = object : PlatformServices by FakePlatform() {
+            override val environment = ClientEnvironment(platform = "Test", appVersion = "1.2.3")
+        }
+        setContent { CompositionLocalProvider(LocalPlatform provides platform) { dialog()() } }
+        assertTrue(onNodeWithText("About").getUnclippedBoundsInRoot().top > onNodeWithText("Theme").getUnclippedBoundsInRoot().top)
+
+        // When
+        onNodeWithText("About").performClick()
+        waitForIdle()
+
+        // Then
+        onNodeWithText("Longbox Version: 1.2.3").assertExists()
+        val credits = onNodeWithText("CC BY-SA 4.0: Metron, ComicVine").fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertEquals(
+            listOf("https://metron.cloud", "https://comicvine.gamespot.com"),
+            credits.getLinkAnnotations(0, credits.length).map { (it.item as LinkAnnotation.Url).url },
+        )
     }
 
     @Test

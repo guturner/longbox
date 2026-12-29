@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -32,6 +33,7 @@ import com.guturner.longbox.ui.scanning.ScanScreen
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The camera scanner and typed lookup with the real view model; the camera reads whatever its buttons say. */
 @OptIn(ExperimentalTestApi::class)
@@ -146,7 +148,7 @@ class ScanScreenTest {
         // Given
         val viewModel = viewModel()
         setContent { ManualEntryDialog(viewModel, onDismiss = { closes++ }) }
-        val (code, addOn) = "UPC (12 digits, or 11 as printed before 1987)" to "Small 5- or 2-digit code"
+        val (code, addOn) = "UPC (11 or 12 digits)" to "2- or 5-digit Code"
 
         // When: digits only are kept
         onNodeWithText(code).performTextInput("7-61941-38549-5")
@@ -168,6 +170,24 @@ class ScanScreenTest {
     }
 
     @Test
+    fun testTheTypedLookupsFieldsAndButtonsLineUp() = runComposeUiTest {
+        // Given
+        val viewModel = viewModel()
+
+        // When
+        setContent { ManualEntryDialog(viewModel, onDismiss = {}) }
+
+        // Then: both fields are as long as each other, and Add ends where they do
+        val upc = onNodeWithText("UPC (11 or 12 digits)").getUnclippedBoundsInRoot()
+        val addOn = onNodeWithText("2- or 5-digit Code").getUnclippedBoundsInRoot()
+        val add = onNodeWithText("Add").getUnclippedBoundsInRoot()
+        assertEquals(upc.left.value, addOn.left.value, absoluteTolerance = 1f)
+        assertEquals(upc.right.value, addOn.right.value, absoluteTolerance = 1f)
+        assertEquals(upc.right.value, add.right.value, absoluteTolerance = 1f)
+        assertTrue(add.top >= addOn.bottom)
+    }
+
+    @Test
     fun testTypingABarcodeOfAComicInTheLibraryAsksFirst() = runComposeUiTest {
         // Given
         library.containers.value = emptyList()
@@ -175,7 +195,7 @@ class ScanScreenTest {
         setContent { ManualEntryDialog(viewModel, onDismiss = {}) }
 
         // When
-        onNodeWithText("UPC (12 digits, or 11 as printed before 1987)").performTextInput(batman.scannedBarcode)
+        onNodeWithText("UPC (11 or 12 digits)").performTextInput(batman.scannedBarcode)
         click("Add")
 
         // Then

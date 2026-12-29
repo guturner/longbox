@@ -87,7 +87,6 @@ import com.guturner.longbox.ui.components.CoverSize
 import com.guturner.longbox.ui.components.LinkedByHandBadge
 import com.guturner.longbox.ui.components.ManualLookupColor
 import com.guturner.longbox.ui.components.ManualLookupIcon
-import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.PendingCover
 import com.guturner.longbox.ui.components.PendingScanStatus
 import com.guturner.longbox.ui.components.ScanButton
@@ -486,7 +485,6 @@ internal fun ComicBookCollectionScreen(
                     )
                 }
             }
-            MetronAttribution(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
     }
 

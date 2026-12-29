@@ -69,8 +69,9 @@ class SignInScreenTest {
 
         // Then: and it may be the wrong server
         awaitText("Not invited: app://back?guy").assertIsDisplayed()
-        onNodeWithText("https://nas.example").assertIsDisplayed()
-        click("Change server")
+        onNodeWithText("Longbox Server:").assertIsDisplayed()
+        onNodeWithText("Change server").assertDoesNotExist()
+        click("https://nas.example")
         assertTrue(changing)
     }
 
@@ -103,6 +104,9 @@ class SignInScreenTest {
         val viewModel = ServerConnectionViewModel(ConnectToServerUseCase(servers), home.url)
         var dismissed = 0
         setContent { CompositionLocalProvider(LocalPlatform provides platform) { ChangeServerDialog(viewModel, onDismiss = { dismissed++ }) } }
+
+        // Then
+        onNodeWithText("Set Longbox Server").assertIsDisplayed()
 
         // When / Then: thinking better of it leaves everything
         typeAddress("friend.example")

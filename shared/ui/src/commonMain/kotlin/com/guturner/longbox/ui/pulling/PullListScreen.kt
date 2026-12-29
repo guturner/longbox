@@ -54,7 +54,6 @@ import com.guturner.longbox.ui.components.BigActionButtonSize
 import com.guturner.longbox.ui.components.COVER_ASPECT
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
-import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.components.ScanButton
 import com.guturner.longbox.ui.navigation.LongboxNavigationBar
 import com.guturner.longbox.ui.navigation.NavigationActions
@@ -235,8 +234,6 @@ internal fun PullListScreen(
                     }
                 }
             }
-
-            MetronAttribution(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
     }
 

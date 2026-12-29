@@ -22,7 +22,6 @@ import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.crediting.views.CreatorViewModel
 import com.guturner.longbox.ui.components.CenteredMessage
 import com.guturner.longbox.ui.components.CoverImage
-import com.guturner.longbox.ui.components.MetronAttribution
 import com.guturner.longbox.ui.navigation.LongboxNavigationBar
 import com.guturner.longbox.ui.navigation.NavigationActions
 
@@ -61,7 +60,6 @@ internal fun CreatorScreen(
                     Button(onClick = onShowAsWriter) { Text("My books they wrote") }
                     OutlinedButton(onClick = onShowAsArtist) { Text("…drew") }
                 }
-                MetronAttribution()
             }
         }
     }

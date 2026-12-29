@@ -34,6 +34,7 @@ class FirstLaunchJourneyTest {
             click("Connect")
 
             // Then: the same server, so still signed in
+            waitForNoText("Set Longbox Server")
             waitForNoText("Change server")
             waitForDescription("Add container")
             clickDescribed("Settings")
