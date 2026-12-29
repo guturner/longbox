@@ -11,7 +11,10 @@
  
 Longbox keeps your collection in sync across Android, Windows, and the Web. Generate and print QR codes to attach to your boxes in the real world, scan them with the app, and then scan comic book barcodes to fill your digital collection.
  
-![Longbox Devices](docs/img/gif_longbox_devices.gif)
+<p align="center">
+  <img src="docs/images/longbox-promo.gif" width="100%"
+       alt="Longbox running on the web, Windows and Android, showing comic shelves, new releases and issue details">
+</p>
  
 **Your data, your server.**
  
