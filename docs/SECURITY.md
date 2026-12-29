@@ -19,7 +19,7 @@ No best practice here is assumed: each control below names the standard it imple
 |---|---|---|
 | Server-issued **opaque** tokens of 256 random bits from `SecureRandom`. | `TokenService.kt` | OWASP Session Management Cheat Sheet: at least 64 bits of entropy from a CSPRNG ([cheatsheetseries.owasp.org](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)) |
 | Only **SHA-256 hashes** of tokens are stored, so a DB leak ≠ session leak. | `V1__init.sql` | same cheat sheet (protect session IDs at rest) |
-| 15-minute access tokens plus **rotating, single-use refresh tokens with replay detection**. Reusing a refresh token more than 30 seconds after its first use revokes the whole token family; within that, it's taken as one client's parallel requests and refreshed (FIX-66). | `TokenService.refresh` | RFC 9700 §2.2.2 / §4.14: *refresh tokens for public clients MUST be sender-constrained or use refresh token rotation* |
+| 15-minute access tokens plus **rotating, single-use refresh tokens with replay detection**. Reusing a refresh token more than 30 seconds after its first use revokes the whole token family; within that, it's taken as one client's parallel requests and refreshed, so a stolen token used in those seconds isn't caught (FIX-66). | `TokenService.refresh` | RFC 9700 §2.2.2 / §4.14: *refresh tokens for public clients MUST be sender-constrained or use refresh token rotation* |
 | New token family on every sign-in (no session fixation). | `TokenService.startSession` | OWASP Session Mgmt: renew the session ID after a privilege level change (authentication) |
 | Web: tokens live only in **`Secure; HttpOnly; SameSite=Strict`** cookies with narrow `Path`s; JS never sees them. | `AuthRoutes.kt` | OWASP Session Mgmt (Secure and HttpOnly *mandatory*; SameSite=Strict preferred) |
 | CSRF: cookie-authenticated unsafe requests must carry `X-Longbox-Client`; CORS is closed by default. | `Security.kt` | OWASP CSRF Prevention Cheat Sheet, *custom request headers* defence ([cheatsheetseries.owasp.org](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)) |
@@ -48,6 +48,17 @@ No best practice here is assumed: each control below names the standard it imple
 | An app's `X-Request-Id` is only taken up if it's letters, digits and dashes, 64 at most, so it can't forge a log line. | OWASP Logging Cheat Sheet (log injection) |
 | Android cleartext traffic disabled (`network_security_config.xml`). Debug builds allow it to `localhost` only, for `adb reverse`. | MASVS-NETWORK |
 
+## What leaves your network
+
+| To | From | What, and when |
+|---|---|---|
+| Google | the server and your browser | Signing in |
+| Metron | the server | Barcodes, searches, weekly releases and issues, under your Metron account |
+| ComicVine, if you gave it a key | the server | The issues in your collection, and the ones and arcs you look up |
+| eBay, if you gave it keys | the server | Price checks and preferred seller lookups. **Find on eBay** opens eBay in your browser |
+| Metron's, ComicVine's and eBay's image hosts | the Android and Windows apps | Covers and listing photos, so they see that device's address. The web app gets them through the server |
+| GitHub | the Android and Windows apps | A check for a newer release. It says nothing about you or your collection |
+
 ## Containers on the NAS
 
 The `server` container in `deploy/synology/docker-compose.yml` follows the OWASP Docker Security Cheat Sheet ([cheatsheetseries.owasp.org](https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html)):
@@ -68,5 +79,7 @@ The `server` container in `deploy/synology/docker-compose.yml` follows the OWASP
 - **The other containers aren't hardened as `server` is.** `db`, `backup` and `watchtower` keep their images' default user, capabilities and writable filesystem. Watchtower also mounts the Docker socket, which its updates need, and which RULE #1 advises against: whoever controls that container controls the NAS's Docker.
 
 - **Watchtower is no longer maintained.** `containrrr/watchtower` was [archived in December 2025](https://github.com/containrrr/watchtower/releases), so it gets no more fixes, security ones included. Longbox still uses it to update the server. To do without it, remove `watchtower` from the compose file and update by hand with `docker compose pull server && docker compose up -d server`.
+
+- **Limits by address can be dodged behind a proxy.** With `BEHIND_PROXY` on, the default, the server takes a caller's address from the first entry in `X-Forwarded-For`. A caller can put that there itself, unless the proxy replaces the header rather than adding to it. That only gets round the sign-in rate limits: signing in still takes an allow-listed Google account. Set `BEHIND_PROXY=false` when there's no proxy.
 
 - **No overall limit on a request's size.** Fields are checked once a body is read, but nothing caps the body itself. The sign-in endpoints read one before knowing who's asking, though at most 10 a minute per address, or 40 for browser sign-in; everything else needs an allow-listed account first.

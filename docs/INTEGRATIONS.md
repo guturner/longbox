@@ -1,7 +1,7 @@
 # Integrations (FEAT-45)
 
 Longbox gets its comic data from outside services. **`integrations.yml`** decides which service does each job,
-so you can switch providers with a one-line change and turn any of them off.
+so you can switch providers with a one-line change, and turn off any but Metron, which the catalog needs.
 
 | Provider | Jobs it can do | Key |
 |---|---|---|
@@ -28,13 +28,13 @@ capabilities:
 
 - **Order matters.** The first provider in a list with an answer wins. With `[comicvine, metron]`, an issue
   ComicVine knows nothing about shows Metron's summary.
-- **An empty list (`[]`) switches a job off.** A list of only `[comicvine]` shows nothing until ComicVine
+- **An empty list (`[]`) switches a job off**, except `catalog`, which the server won't start without. A list of only `[comicvine]` shows nothing until ComicVine
   answers, so keep Metron last to fall back on.
 - **A job you leave out keeps its default**: Metron for everything, eBay for `marketplace`.
 - **A provider without its key is skipped**, with a warning in the log, the same as `enabled: false`.
 - **Mistakes stop the server** with a message naming them, such as an unknown provider or one listed for a
   job it can't do.
-- **No file at all** works as Longbox did before FEAT-45: Metron for everything.
+- **No file at all** works as Longbox did before FEAT-45: Metron for everything, and eBay for `marketplace`.
 
 The server reads the file named by `INTEGRATIONS_FILE`. Both Docker Compose setups mount `integrations.yml`
 from beside the compose file, at `/app/integrations.yml`. Restart the server after editing it.
@@ -90,8 +90,8 @@ arc searches each count separately). It also blocks clients that send bursts. Lo
 
 1. Sign in, or create a free account, at <https://comicvine.gamespot.com/api/>. The page shows your key.
 2. Write it, with no trailing newline, to `deploy/local/secrets/comicvine_api_key` (locally) or
-   `/volume1/docker/longbox/secrets/comicvine_api_key` (on the NAS), then `chmod 600` it.
-3. Run `docker compose up -d server`. A plain restart doesn't pick up new secrets.
+   `/volume1/docker/longbox/secrets/comicvine_api_key` (on the NAS).
+3. Run `docker compose up -d --force-recreate server`. Without `--force-recreate`, Compose doesn't notice that a secret has changed.
 4. Check the log: it lists each job's providers, such as `storyArcs: comicvine, metron`.
 
 Running the server outside Docker, set `COMICVINE_API_KEY_FILE` (or `COMICVINE_API_KEY`) and
@@ -145,7 +145,7 @@ answered since the restart; until then the monitor shows Longbox's.
 4. **Its wiring in `Integrations.build`**, which builds it when it's enabled and has its key, with
    `rateLimiterFor(limits(id))` as its limiter, and adds it to the monitored providers.
    `build` still names its providers one by one, so add yours to `available`, `detailsFor`, `arcCatalogs`, `arcLookups`
-   and `marketplace` too, wherever its jobs come in.
+   and `marketplace` too, wherever its jobs come in, and its `CredentialGuard` to `guards`, so debug dumps can say its key was refused.
 5. **For the API Monitor**, the client calls `ApiUsageRecorder.record` for each request it meant to send. If the
    provider says how much is spent (headers or a usage API), the client implements `ProviderUsageReporter` too;
    otherwise the monitor estimates from the counts. Its limits go in its `integrations.yml` block, like any other.
