@@ -25,7 +25,7 @@ Longbox has one service, `server`, and three clients that must work without it. 
 Where it departs from the original, on purpose:
 
 - **The domain keeps its own tests.** It isn't an implementation detail of the server: the phone runs the same rules offline. A business rule tested through an entity's or use case's public API is behaviour, not structure.
-- **Service tests keep their fakes.** They hold the rules with the most cases (limits, naming, retries), and their fakes are proven (below). Measured in December 2026, a service test took about 3 ms and a route test on the whole server about 160 ms, so moving the 187 of them would add some 30 seconds to every run for little: the route tests already prove the wiring and the SQL.
+- **Service tests keep their fakes.** They hold the rules with the most cases (limits, naming, retries), and their fakes are proven (below). Measured in December 2026, a service test took about 3 ms and a route test on the whole server about 160 ms, so moving the 190 or so of them would add some 30 seconds to every run for little: the route tests already prove the wiring and the SQL.
 - **`e2e` stays.** Spotify avoids tests that need another team's system. Here both ends are ours and ship together, and offline sync, the riskiest thing Longbox does, only exists between them.
 - **Contract tests fill the gap honeycombs leave.** A stand-in is only as good as its likeness to the real thing, so each kind has something to hold it to it.
 

@@ -23,7 +23,7 @@ publisher; an unsigned MSI starts from nothing every time.
 | Option | Cost | Notes |
 |---|---|---|
 | [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/quickstart) | $9.99 a month | What `release.yml` uses. Individuals in the US and Canada only. |
-| [SignPath Foundation](https://signpath.org/terms) | Free | For projects with an OSI-approved licence, so Longbox needs a `LICENSE` file first. The publisher shown is SignPath Foundation. |
+| [SignPath Foundation](https://signpath.org/terms) | Free | For projects whose every component has an OSI-approved licence. Longbox's code does (the AGPL), but the publisher logos and the font it bundles don't come under it, so those would have to be settled first. The publisher shown is SignPath Foundation. |
 | Microsoft Store, as an MSIX | Free | No warnings, as Microsoft signs it. Needs an MSIX package, which Longbox doesn't build. |
 
 ### Setting up Azure Artifact Signing

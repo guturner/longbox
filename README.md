@@ -17,8 +17,8 @@ Longbox keeps your collection in sync across Android, Windows, and the Web. Gene
  
 - **It's your database.** Everything lives in Postgres on a machine you control. No Longbox account, no third-party analytics.
 - **Only you get in.** Sign-in is through Google, but the server accepts only the accounts on your `ALLOWED_GOOGLE_EMAILS` list.
-- **Backed up nightly.** The Synology setup takes a nightly `pg_dump`, a standard file any Postgres can restore.
-- **No lock-in.** The comic book catalog comes from Metron under CC BY-SA 4.0, and the code is open-source.
+- **Backed up daily.** The Synology setup takes a `pg_dump` every 24 hours and keeps 30 days of them. `pg_restore` loads one into Postgres 17 or newer.
+- **No lock-in.** The comic book catalog comes from Metron under CC BY-SA 4.0, and the code is open source under the [AGPL](LICENSE).
 - **Works offline.** Phones keep a cache and an outbox, so you're never stuck waiting on the server.
  
 ## ✨ What it does
@@ -32,7 +32,7 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | 🔍 | **Search** | Filter your collection in any view. `writer CONTAINS king`, `year >= 2020`, or plain words, with autocomplete. |
 | 🆕 | **New Releases** | This week's covers, streamed in publisher by publisher. |
 | 📋 | **Pull List** | Follow publishers, series or single issues. Long-press an issue → **Find on eBay**, preferred sellers first. |
-| 💲 | **Price Check** | Pick printing, cover, grade, raw or slabbed → live eBay listings plus recent sales. |
+| 💲 | **Price Check** | Pick printing, cover, grade, raw or slabbed → live eBay listings, plus a link to what copies sold for on eBay. |
 | 📖 | **Comic pages** | Covers, release dates, and folding sections for the summary (from ComicVine, falling back to Metron), story arcs, credits, your copies, and pull list switches. Tap the pencil to give an issue your own title and issue number to sort and search by. |
 | 🗂️ | **Dividers** | Stand dividers between the comics in a box, in six colours, with a title handwritten on the tab. Long-press one to move it; each takes a comic's room. |
 | 🌈 | **Story arcs** | ComicVine's or Metron's arcs and events, or your own, shown on covers in colour. Your comics' arcs join your list by themselves; give any an alias to sort and search by. |
@@ -65,7 +65,8 @@ Longbox is a **physical comic book** collection management suite. It is designed
 3. **eBay developer account** (optional, for Price Check and Find on eBay preferred sellers): sign up at [developer.ebay.com](https://developer.ebay.com).
    > ⏳ **Approval takes about 1 business day**, so sign up early. After that, create a production keyset and claim the account-deletion exemption. [docs/MARKETPLACE.md](docs/MARKETPLACE.md#getting-ebay-keys) has the steps.
 4. **ComicVine API key** (optional, for issue summaries and story arcs): free at [comicvine.gamespot.com/api](https://comicvine.gamespot.com/api/) for non-commercial use. The key shows as soon as you sign in. [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md#comicvine) explains its limits.
-5. **Android SDK**: Android Studio writes `sdk.dir=…` to `local.properties` for you. Command-line builds need it too.
+5. **To build it yourself**: JDK 21 (Gradle won't download one for you) and Docker, for the local stack.
+6. **Android SDK**, also for building: Android Studio writes `sdk.dir=…` to `local.properties` for you. Command-line builds need it too.
  
 ## 🚀 Running Longbox
  
@@ -98,7 +99,7 @@ The server is now at **http://localhost:8080**.
 | 🖥️ Desktop | `./gradlew :desktopApp:run`, then type `localhost:8080` as the server |
 | 📱 Android phone or emulator | Run a debug build, then `adb reverse tcp:8080 tcp:8080` and type `localhost:8080` as the server |
  
-> 💡 For faster server changes, run `./gradlew :server:run` (or from IntelliJ) against your own Postgres. It reads only environment variables (see [`server/.env.example`](server/.env.example)). To serve the web app from it too, build it with `./gradlew :webApp:wasmJsBrowserDistribution` and set `WEB_DIST_DIR` to the full path of `webApp/build/dist/wasmJs/productionExecutable`. Add `COMICVINE_API_KEY_FILE` and `INTEGRATIONS_FILE=deploy/local/integrations.yml` for ComicVine.
+> 💡 For faster server changes, run `./gradlew :server:run` (or from IntelliJ) against your own Postgres. It reads only environment variables (see [`server/.env.example`](server/.env.example)). To serve the web app from it too, build it with `./gradlew :webApp:wasmJsBrowserDistribution` and set `WEB_DIST_DIR` to the full path of `webApp/build/dist/wasmJs/productionExecutable`. For ComicVine, add `COMICVINE_API_KEY_FILE` and set `INTEGRATIONS_FILE` to the full path of `deploy/local/integrations.yml`. Use full paths for all three: Gradle runs the server from `server/`, not the repo's root.
 >
 > Stop the stack: `docker compose -f deploy/local/docker-compose.yml down`
  
@@ -119,7 +120,7 @@ backups/                    ← empty, for nightly backups
 ```
 Then run `chmod 600 secrets/*`.
  
-**2. Start it.** In Container Manager, go to **Project → Create**, choose that folder, and use the existing compose file. It pulls the server from GHCR, and Watchtower keeps it up to date. Backups run nightly to `backups/`.
+**2. Start it.** In Container Manager, go to **Project → Create**, choose that folder, and use the existing compose file. It pulls the server from GHCR, and Watchtower keeps it up to date. Backups go to `backups/` every 24 hours, starting when the stack does.
  
 **3. Add HTTPS.** In **Control Panel → Login Portal → Advanced → Reverse Proxy**, forward `https://longbox.<your-domain>` to `http://localhost:8080`, and add a certificate for that hostname.
  
@@ -178,7 +179,7 @@ Test conventions: test classes and files end in `Test`, test functions start wit
  
 | Script | Platform | What it does |
 |---|---|---|
-| `scripts/deploy-local.sh` | Bash | Builds the server fat jar and web Wasm distribution, builds a `longbox-server:local` Docker image, and starts the full local stack (`db` + `server`) via `deploy/local/docker-compose.yml`. Verifies that secrets exist before building. |
+| `scripts/deploy-local.sh` | Bash | Builds the server fat jar and web Wasm distribution, builds a `longbox-server:local` Docker image, and starts the full local stack (`db`, `server` and `backup`) via `deploy/local/docker-compose.yml`. Checks for `.env` and the three required secrets before building; the eBay and ComicVine ones must exist too, even empty, or Compose won't start. |
 | `scripts/synology-package.sh [version]` | Bash | Builds the server fat jar and web distribution, builds a versioned Docker image, and saves it as `longbox-server-<version>.tar.gz` for import into Synology Container Manager. If no version argument is given, the latest git tag is used (falling back to `dev`). |
 | `scripts/release.sh <version>` | Bash | Creates an annotated git tag (`v<version>`) and pushes it to origin, triggering the GitHub Actions release workflow. [Record the release's requests](CONTRIBUTING.md#when-you-release) first. Example: `./scripts/release.sh 0.3.0` |
 | `scripts/release.ps1 -Version <version>` | PowerShell | Same as `release.sh` but for Windows. Example: `.\scripts\release.ps1 -Version 0.3.0` |
@@ -186,6 +187,7 @@ Test conventions: test classes and files end in `Test`, test functions start wit
 | `scripts/db-console.sh` | Bash | Opens a `psql` shell inside the running local Docker stack (`deploy/local/docker-compose.yml`). Requires the stack to be up. |
 | `scripts/metron-publishers.py [name …]` | Python | Lists Metron's publishers with their ids, as entries for `ComicBookPublishers`. Needs `requests`, and your Metron account in `METRON_USERNAME` and `METRON_PASSWORD`. |
 | `scripts/metron-drift.py [--issue <id>]` | Python | Checks that Metron still answers the way Longbox and its tests expect ([docs](docs/DATA-SOURCES.md#checking-for-drift)). Needs your Metron account, as above. |
+| `scripts/ebay-drift.py [--search <words>] [--sandbox]` | Python | The same for eBay ([docs](docs/MARKETPLACE.md#checking-for-drift)). Needs your eBay keys in `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`. |
 | `scripts/lock-all-dependencies.init.gradle.kts` | Gradle init script | Writes the lockfiles the vulnerability scan reads (see [CONTRIBUTING.md](CONTRIBUTING.md#%EF%B8%8F-vulnerable-dependencies)). |
 | `scripts/gen-icons.ps1 [-Source <path>]` | PowerShell | Generates Android launcher icons from a 512×512 source PNG, resizing to mdpi (48px), hdpi (72px), xhdpi (96px), xxhdpi (144px) and xxxhdpi (192px) using bicubic interpolation. Writes directly to `androidApp/src/main/res/mipmap-*/ic_launcher.png`. |
 | `scripts/gen-installer-art.sh` | Bash | Redraws the Windows installer's two bitmaps (`desktopApp/installer/*.bmp`) from the logo. Needs ImageMagick. |
@@ -197,4 +199,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). In short:
 - 🏛️ **Clean Architecture.** Keep dependencies pointing inward (`ui → presentation → domain ← data`). The ArchUnit tests check this on every build.
 - ✅ **Test coverage.** Every module keeps at least **95%** line coverage, and CI fails under it. Codecov's stricter overall number should stay at **93%** or more.
 - 🧹 **Formatting.** Run `./gradlew ktlintFormat` before you push.
- 
+
+## 📄 Licence
+
+Copyright © 2026 Guy Turner. Longbox's code is free software under the [GNU Affero General Public License](LICENSE), version 3 or later. You can run it, change it and share it. If you share it, or let others use a changed version over a network, offer them the source under the same licence.
+
+The licence doesn't cover what isn't Longbox's to give: the publishers' and characters' names and logos on container labels, the comic covers and data the apps show, and the *Scribble marker* font by Bearytypestudio.

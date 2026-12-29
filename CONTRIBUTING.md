@@ -22,7 +22,7 @@ Longbox follows a negotiated reading of Clean Architecture, organised package-by
 - Dependencies point inward only, and features don't depend on each other in cycles.
 - Domain repositories are interfaces whose names end in `Repository`, and use cases end in `UseCase`.
 - Server routes go through services. They never touch `persistence` or `clients` directly.
-- API clients (Metron, eBay) are reached only through domain interfaces.
+- API clients (Metron, ComicVine, eBay) are reached only through domain interfaces.
 - Tests use fakes, not mocks; every fake store, and every fake of a client repository with a contract, passes the same
   contract as the real one; and route tests run the whole server.
 
@@ -179,3 +179,4 @@ If a vulnerability really doesn't apply, add it to `osv-scanner.toml` with a rea
 2. Prefix commits with the issue tag, like `[FEAT-42] …`.
 3. Before you push, run `./gradlew build :architecture:test`.
 4. Never commit secrets: `.env` files and `secrets/` folders are git-ignored for a reason.
+5. What you contribute is licensed as Longbox is, under the [AGPL](LICENSE), version 3 or later.

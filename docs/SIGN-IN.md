@@ -42,7 +42,8 @@ Until then, the web and Android apps had Longbox's author's own client id built 
 |---|---|
 | Google: `redirect_uri_mismatch` | The address in the error isn't among the client's redirect URIs. Add it exactly as shown. |
 | Google: access blocked, not a test user | The consent screen is in *Testing*. Add the account, or publish it. |
-| "This server isn't set up for signing in yet" | `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is missing, or Google refused them. The server's log says which. It asks Google again only after a restart. |
+| The server stops at once: "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET aren't both set" | One is missing, and there's no `GOOGLE_CLIENT_IDS` from before FIX-103 to go on with. |
+| "This server isn't set up for signing in yet" | `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is missing while `GOOGLE_CLIENT_IDS` is set, or Google refused them. The server's log says which. It asks Google again only after a restart. |
 | "That Google account isn't allowed on this server" | The account isn't in `ALLOWED_GOOGLE_EMAILS`. |
 | "This sign-in link has expired" | It took over 10 minutes, or the server restarted meanwhile. Start again from the app. |
 
