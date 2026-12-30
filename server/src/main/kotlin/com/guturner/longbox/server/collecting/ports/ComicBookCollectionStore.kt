@@ -46,6 +46,19 @@ interface ComicBookCollectionStore {
         clientMutationId: String?,
         mergeSameCode: Boolean = true,
     ): Pair<UUID, Boolean>
+
+    /**
+     * Adds the catalog issue [issueId], which must be cached, to the collection with no barcode, already filed
+     * (FEAT-55). Returns (entryId, isCopyIncrement) as [insertPending] does: it's another copy when the user already
+     * has the issue without a barcode, while a copy they scanned stays an entry of its own. A [clientMutationId] seen
+     * before is a replay here too.
+     */
+    suspend fun insertWithoutBarcode(
+        userId: UUID,
+        issueId: Long,
+        addedAt: Instant,
+        clientMutationId: String?,
+    ): Pair<UUID, Boolean>
     suspend fun ping(): Boolean
     suspend fun delete(
         userId: UUID,

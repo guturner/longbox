@@ -119,6 +119,9 @@ data class ComicBookBarcode(
             }
         }
 
+        /** A [code] kept with a copy as a barcode; null when it isn't one, or the copy has none (FEAT-55). */
+        fun parseOrNull(code: String?): ComicBookBarcode? = code?.let { (parse(it) as? ComicBookBarcodeParseResult.Valid)?.barcode }
+
         /** GS1 mod-10 check digit for UPC-A: odd positions x3, even positions x1. */
         fun hasValidCheckDigit(upc: String): Boolean {
             if (upc.length != 12 || upc.any { !it.isDigit() }) return false

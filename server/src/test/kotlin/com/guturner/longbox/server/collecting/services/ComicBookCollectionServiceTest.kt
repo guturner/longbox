@@ -40,6 +40,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ComicBookCollectionServiceTest {
@@ -779,5 +780,71 @@ class ComicBookCollectionServiceTest {
         // Then
         assertEquals(Result.Failure(ApplicationError.NotFound), result)
         assertEquals(ComicBookAlias.NONE, store.copiesOf(otherUserId, 42).single().alias)
+    }
+
+    @Test
+    fun testAddWithoutBarcodeFilesTheComicWhereAskedAndAnnouncesIt() = runTest {
+        // Given: a comic from before barcodes (FEAT-55)
+        catalog.comicBooks += Fixtures.comicBook(42)
+        val box = containerStore.givenContainer(userId, "Long Box 1", ContainerKind.LONG_BOX)
+
+        // When
+        val result = buildService(containerStore).addWithoutBarcode(userId, comicId = 42, targetContainerId = box.uuid)
+
+        // Then: in the box, with nothing left to look up
+        val entry = assertIs<Result.Success<ComicBookCollectionEntry>>(result).value
+        assertNull(entry.scannedBarcode)
+        assertEquals(ComicBookId(42), entry.comicBook?.id)
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_BOX, entry.state)
+        assertEquals(box.id, entry.containerId)
+        assertEquals(now.toEpochMilli(), entry.addedAtEpochMillis)
+        val event = assertIs<ComicBookCollectionEntryEvent.AddedWithoutBarcode>(events.recorded.single())
+        assertEquals(42L, event.comicId)
+    }
+
+    @Test
+    fun testAddWithoutBarcodeAgainIsAnotherCopyWhereTheFirstIs() = runTest {
+        // Given
+        catalog.comicBooks += Fixtures.comicBook(42)
+        val first = containerStore.givenContainer(userId, "Long Box 1", ContainerKind.LONG_BOX)
+        val second = containerStore.givenContainer(userId, "Long Box 2", ContainerKind.LONG_BOX)
+        val service = buildService(containerStore)
+        service.addWithoutBarcode(userId, comicId = 42, targetContainerId = first.uuid)
+
+        // When
+        val result = service.addWithoutBarcode(userId, comicId = 42, targetContainerId = second.uuid)
+
+        // Then
+        val entry = assertIs<Result.Success<ComicBookCollectionEntry>>(result).value
+        assertEquals(2, entry.copyCount)
+        assertEquals(first.id, entry.containerId)
+        assertEquals(2, assertIs<ComicBookCollectionEntryEvent.CopyRescanned>(events.recorded.last()).newCopyCount)
+    }
+
+    @Test
+    fun testAddWithoutBarcodeIsRefusedForAnUnknownComicOrABadId() = runTest {
+        // Given
+        val service = buildService()
+
+        // When / Then
+        assertEquals(ApplicationError.NotFound, assertIs<Result.Failure>(service.addWithoutBarcode(userId, comicId = 42)).error)
+        catalog.comicBooks += Fixtures.comicBook(42)
+        val badId = assertIs<Result.Failure>(service.addWithoutBarcode(userId, comicId = 42, clientMutationId = "not an id!"))
+        assertIs<ApplicationError.InvalidInput>(badId.error)
+        assertTrue(store.rows.isEmpty())
+    }
+
+    @Test
+    fun testACopyWithoutABarcodeCantBeLinkedOrUnlinked() = runTest {
+        // Given
+        catalog.comicBooks += Fixtures.comicBook(42)
+        val service = buildService()
+        val id = UUID.fromString(assertIs<Result.Success<ComicBookCollectionEntry>>(service.addWithoutBarcode(userId, comicId = 42)).value.id.value)
+
+        // When / Then: it stays as it is, and no link is kept
+        assertIs<ApplicationError.InvalidInput>(assertIs<Result.Failure>(service.linkByHand(userId, id, comicId = 42)).error)
+        assertIs<ApplicationError.InvalidInput>(assertIs<Result.Failure>(service.unlinkByHand(userId, id)).error)
+        assertEquals(ComicBookId(42), store.find(userId, id)?.comicBook?.id)
+        assertTrue(store.barcodeLinks.isEmpty())
     }
 }

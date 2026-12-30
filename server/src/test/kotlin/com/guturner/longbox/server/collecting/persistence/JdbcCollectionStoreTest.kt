@@ -10,15 +10,19 @@ import com.guturner.longbox.server.collecting.ports.ComicBookCollectionStore
 import com.guturner.longbox.server.collecting.ports.ComicBookCollectionStoreContract
 import com.guturner.longbox.server.collecting.ports.QueuedScan
 import com.guturner.longbox.server.common.Database
+import com.guturner.longbox.server.common.prepare
+import com.guturner.longbox.server.common.update
 import com.guturner.longbox.server.entryRow
 import com.guturner.longbox.server.givenCachedBarcode
 import com.guturner.longbox.server.givenCatalogIssue
 import kotlinx.coroutines.test.runTest
+import java.sql.SQLException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -233,5 +237,33 @@ class JdbcCollectionStoreTest : ComicBookCollectionStoreContract<JdbcStores>(::J
 
         // Then
         assertEquals(entryId, store.claimNextDue(later, maxNotFoundRetries = 3)?.entryId)
+    }
+
+    @Test
+    fun testACopyWithoutABarcodeIsNeverQueuedForALookup() = runTest {
+        // Given (FEAT-55)
+        db.givenCatalogIssue(Fixtures.comicBook(id = 7))
+        store.insertWithoutBarcode(owner, 7, addedAt, clientMutationId = null)
+
+        // When / Then: the scan worker, which needs a code, never gets it
+        assertNull(store.claimNextDue(later, maxNotFoundRetries = 3))
+    }
+
+    @Test
+    fun testOnlyAKnownComicCanDoWithoutABarcode() = runTest {
+        // Given
+        db.givenCatalogIssue(Fixtures.comicBook(id = 7))
+        suspend fun insert(
+            issueId: Long?,
+            status: String,
+        ) = db.transaction {
+            prepare("insert into collection_entry (id, user_id, issue_id, status) values (gen_random_uuid(), ?, ?, ?)", owner, issueId, status).update()
+        }
+
+        // When / Then: with neither, or still to be looked up, there would be no telling what it is
+        assertFailsWith<SQLException> { insert(issueId = null, status = "IN_STACK") }
+        assertFailsWith<SQLException> { insert(issueId = 7, status = "PENDING") }
+        assertFailsWith<SQLException> { insert(issueId = 7, status = "LOOKUP_FAILED") }
+        assertEquals(1, insert(issueId = 7, status = "IN_BOX"))
     }
 }

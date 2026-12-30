@@ -11,7 +11,11 @@ import com.guturner.longbox.domain.tagging.entities.UserStoryArcRef
  */
 data class ComicBookCollectionEntry(
     val id: ComicBookCollectionEntryId,
-    val scannedBarcode: String,
+    /**
+     * The barcode as scanned or typed in; null for a comic added by its title and number, such as one from before
+     * barcodes (FEAT-55). A copy without one always has its [comicBook], since that's how it was added.
+     */
+    val scannedBarcode: String?,
     val state: ComicBookCollectionEntryLifecycleState,
     val comicBook: ComicBook?,
     /** Name of the cover this copy has, when the barcode identifies a variant. */
@@ -35,8 +39,8 @@ data class ComicBookCollectionEntry(
     /** Still waiting on the catalog, with the lookup held until it's resumed (FEAT-52). */
     val isLookupPaused: Boolean = false,
 ) {
-    /** The catalog's own barcode for the comic, when it differs from the one scanned (FIX-93). */
-    val catalogBarcode: String? get() = comicBook?.upc?.takeIf { it != scannedBarcode }
+    /** The catalog's own barcode for the comic, when it differs from the one scanned (FIX-93); null when none was. */
+    val catalogBarcode: String? get() = comicBook?.upc?.takeIf { scannedBarcode != null && it != scannedBarcode }
 
     /**
      * The title this copy sorts by under its alias (FEAT-48): the user's own for the issue, else the series' sort

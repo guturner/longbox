@@ -43,7 +43,7 @@ class ComicBookCollectionFabsTest {
 
         // When
         val divider = button("Add divider").getUnclippedBoundsInRoot()
-        val manual = button("Manual UPC Lookup").getUnclippedBoundsInRoot()
+        val manual = button("Manual Lookup").getUnclippedBoundsInRoot()
         val scan = button("Scan").getUnclippedBoundsInRoot()
 
         // Then
@@ -61,7 +61,7 @@ class ComicBookCollectionFabsTest {
 
         // When
         val divider = button("Add divider").getUnclippedBoundsInRoot()
-        val manual = button("Manual UPC Lookup").getUnclippedBoundsInRoot()
+        val manual = button("Manual Lookup").getUnclippedBoundsInRoot()
         val scan = button("Scan").getUnclippedBoundsInRoot()
 
         // Then
@@ -77,7 +77,7 @@ class ComicBookCollectionFabsTest {
         // Then
         assertEquals(86.dp, BigActionButtonSize)
         assertEquals(43.dp, BigActionIconSize)
-        listOf("Add divider", "Manual UPC Lookup", "Scan").forEach { description ->
+        listOf("Add divider", "Manual Lookup", "Scan").forEach { description ->
             button(description).assertWidthIsEqualTo(BigActionButtonSize)
             button(description).assertHeightIsEqualTo(BigActionButtonSize)
             icon(description).assertWidthIsEqualTo(BigActionIconSize)
@@ -98,7 +98,7 @@ class ComicBookCollectionFabsTest {
 
         // When
         onNodeWithContentDescription("Add divider").performClick()
-        onNodeWithContentDescription("Manual UPC Lookup").performClick()
+        onNodeWithContentDescription("Manual Lookup").performClick()
         onNodeWithContentDescription("Scan").performClick()
 
         // Then
@@ -113,7 +113,7 @@ class ComicBookCollectionFabsTest {
         // Then
         onNodeWithContentDescription("Scan").assertIsDisplayed()
         onNodeWithContentDescription("Add divider").assertDoesNotExist()
-        onNodeWithContentDescription("Manual UPC Lookup").assertDoesNotExist()
+        onNodeWithContentDescription("Manual Lookup").assertDoesNotExist()
     }
 
     @Test

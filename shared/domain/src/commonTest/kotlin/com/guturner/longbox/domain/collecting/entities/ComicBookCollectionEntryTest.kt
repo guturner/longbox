@@ -43,4 +43,16 @@ class ComicBookCollectionEntryTest {
         // Then
         assertFalse(entry.isLinkedByHand)
     }
+
+    @Test
+    fun testCatalogBarcodeIsNullForACopyWithoutABarcode() {
+        // Given: added by its title, though the catalog lists a barcode for the issue (FEAT-55)
+        val comic = Fixtures.comicBook(1, Fixtures.batmanComicBookSeries, "1").copy(upc = "76194134182900111")
+
+        // When
+        val entry = Fixtures.comicBookCollectionEntry(comic, addedAtMillis = 1L).copy(scannedBarcode = null)
+
+        // Then: there's no scan for it to differ from
+        assertNull(entry.catalogBarcode)
+    }
 }

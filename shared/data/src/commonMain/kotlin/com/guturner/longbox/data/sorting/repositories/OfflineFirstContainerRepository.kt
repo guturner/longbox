@@ -494,7 +494,7 @@ class OfflineFirstContainerRepository(
                 Result.Success(
                     ComicBookCollectionEntry(
                         id = comicBookCollectionEntryId,
-                        scannedBarcode = "",
+                        scannedBarcode = null,
                         state = ComicBookCollectionEntryLifecycleState.IN_STACK,
                         comicBook = null,
                         ownedCoverName = null,

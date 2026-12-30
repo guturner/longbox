@@ -336,7 +336,7 @@ private fun LinkedByHandNotice(
                 "Metron didn't recognise this copy's barcode, so you chose the issue. Its data needs fixing on Metron.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            Text("Scanned: ${copy.scannedBarcode}", style = MaterialTheme.typography.labelSmall)
+            Text("Scanned: ${copy.scannedBarcode ?: "no barcode"}", style = MaterialTheme.typography.labelSmall)
             Text("Metron lists: ${copy.comicBook?.upc ?: "no barcode"}", style = MaterialTheme.typography.labelSmall)
             onUnlink?.let { unlink -> TextButton(onClick = { unlink(copy) }) { Text("Unlink") } }
         }

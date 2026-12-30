@@ -246,4 +246,15 @@ class ComicBookCollectionQueryFilterTest {
         assertEquals(listOf(Facet(batman.id, "Batman", 2), Facet(robin.id, "Robin", 2)), facets.characters)
         assertTrue(ComicBookCollectionFacets.EMPTY.characters.isEmpty())
     }
+
+    @Test
+    fun testTextFindsAComicWithoutABarcode() {
+        // Given (FEAT-55)
+        val copy = comicBookCollectionEntry(comicBook(1, batmanComicBookSeries, "1"), addedAtMillis = 1L).copy(scannedBarcode = null)
+
+        // When / Then
+        assertTrue(ComicBookCollectionQueryFilter(text = "batman").matches(copy))
+        assertFalse(ComicBookCollectionQueryFilter(text = "null").matches(copy))
+        assertFalse(ComicBookCollectionQueryFilter(text = "7596").matches(copy.copy(comicBook = null)))
+    }
 }

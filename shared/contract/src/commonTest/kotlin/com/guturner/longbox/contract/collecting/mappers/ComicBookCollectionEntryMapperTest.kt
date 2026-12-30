@@ -297,4 +297,24 @@ class ComicBookCollectionEntryMapperTest {
         assertNull(dto.alias)
         assertEquals(ComicBookAlias.NONE, ComicBookCollectionEntryMapper.asComicBookCollectionEntry(dto)?.alias)
     }
+
+    @Test
+    fun testACopyWithoutABarcodeIsEmptyTextOnTheWire() {
+        // Given: added by title (FEAT-55)
+        val entry = ComicBookCollectionEntry(
+            id = ComicBookCollectionEntryId("100"),
+            scannedBarcode = null,
+            state = ComicBookCollectionEntryLifecycleState.IN_STACK,
+            comicBook = comicBook,
+            ownedCoverName = null,
+            addedAtEpochMillis = 1L,
+        )
+
+        // When
+        val dto = ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(entry)
+
+        // Then: apps from before FEAT-55 can't read a null here, and this one gets it back as none
+        assertEquals("", dto.scannedBarcode)
+        assertNull(ComicBookCollectionEntryMapper.asComicBookCollectionEntry(dto)?.scannedBarcode)
+    }
 }

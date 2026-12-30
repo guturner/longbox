@@ -75,7 +75,7 @@ import com.guturner.longbox.ui.pulling.PullListScanScreen
 import com.guturner.longbox.ui.pulling.PullListScreen
 import com.guturner.longbox.ui.pulling.ReleasesScreen
 import com.guturner.longbox.ui.scanning.BarcodeFormatPicker
-import com.guturner.longbox.ui.scanning.ManualEntryDialog
+import com.guturner.longbox.ui.scanning.ManualLookupDialog
 import com.guturner.longbox.ui.scanning.ScanScreen
 import com.guturner.longbox.ui.session.ServerChoice
 import com.guturner.longbox.ui.session.SignInScreen
@@ -216,7 +216,10 @@ private fun SignedInApp(
     // Activity/window-scoped: the library, comic detail and arcs screens share the arcs list (FEAT-33).
     val storyArcsVm: UserStoryArcsViewModel = viewModel { graph.newUserStoryArcsViewModel() }
     val manualScan: ScanViewModel = viewModel(key = "manual-scan") { graph.newScanViewModel() }
-    var showManualEntry by remember { mutableStateOf(false) }
+    var showManualLookup by remember { mutableStateOf(false) }
+
+    /** Each opening of Manual Lookup starts its title search afresh, for the container it's opened in (FEAT-55). */
+    var manualLookupOpenings by remember { mutableIntStateOf(0) }
     var activeContainer by remember { mutableStateOf<Container?>(null) }
 
     /** The copy Price Check is open for, and when it opened (FEAT-42). */
@@ -318,7 +321,10 @@ private fun SignedInApp(
                 navigation = navigation,
                 onOpenComic = { nav.navigate(ComicRoute(it.value)) },
                 onScan = platform.scanner?.let { { nav.navigate(ScanRoute(check = false, containerId = activeContainer?.id?.value)) } },
-                onAddManually = { showManualEntry = true },
+                onAddManually = {
+                    manualLookupOpenings++
+                    showManualLookup = true
+                },
                 coverSize = coverSize,
                 containers = containersState.containers,
                 syncingContainerIds = containersState.syncingContainerIds,
@@ -474,7 +480,10 @@ private fun SignedInApp(
         }
     }
 
-    if (showManualEntry) ManualEntryDialog(manualScan, onDismiss = { showManualEntry = false })
+    if (showManualLookup) {
+        val catalogLookup = viewModel(key = "manual-catalog-lookup-$manualLookupOpenings") { graph.newManualCatalogLookupViewModel(activeContainer?.id) }
+        ManualLookupDialog(manualScan, catalogLookup, onDismiss = { showManualLookup = false })
+    }
 
     if (showSettings) {
         val sellers = viewModel(key = "preferred-sellers-$settingsOpenings") { graph.newPreferredSellersViewModel() }

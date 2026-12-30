@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -31,7 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.common.ContainerId
@@ -127,7 +124,7 @@ private fun ContainerPicker(
 }
 
 @Composable
-private fun ModeToggle(
+internal fun ModeToggle(
     mode: ScanMode,
     onMode: (ScanMode) -> Unit,
 ) {
@@ -161,7 +158,7 @@ fun OwnershipResult(
 }
 
 @Composable
-private fun DuplicateDialog(
+internal fun DuplicateDialog(
     dup: DuplicateScan,
     onConfirm: () -> Unit,
     onMove: () -> Unit,
@@ -193,65 +190,4 @@ private fun DuplicateDialog(
             }
         },
     )
-}
-
-/** The Manual UPC Lookup dialog's width: room for "Add to Collection" and "Already In Collection?" side by side. */
-internal val MANUAL_LOOKUP_WIDTH = 440.dp
-
-/**
- * Typed UPC entry for platforms without a camera (Windows, web) and for damaged barcodes.
- * Same two modes as the camera.
- */
-@Composable
-fun ManualEntryDialog(
-    viewModel: ScanViewModel,
-    onDismiss: () -> Unit,
-) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    var upc by remember { mutableStateOf("") }
-    var addOn by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        // Wide enough for both mode buttons on one line (FEAT-35); a narrower screen still caps it. The fields fill
-        // it, so they're the same length and end where the buttons do (#234).
-        modifier = Modifier.width(MANUAL_LOOKUP_WIDTH),
-        title = { Text("Manual UPC Lookup") },
-        confirmButton = {
-            Button(onClick = { viewModel.onDetected(upc.trim(), addOn.trim().ifEmpty { null }) }) {
-                Text(if (state.mode == ScanMode.ADD) "Add" else "Check")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ModeToggle(state.mode, viewModel::setMode)
-                OutlinedTextField(
-                    upc,
-                    { upc = it.filter(Char::isDigit).take(17) },
-                    label = { Text("UPC (11 or 12 digits)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    addOn,
-                    { addOn = it.filter(Char::isDigit).take(5) },
-                    label = { Text("2- or 5-digit Code") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (state.mode == ScanMode.CHECK) {
-                    state.ownership?.let { OwnershipResult(it, viewModel::addCheckedComic) }
-                } else {
-                    state.recent.firstOrNull()?.let { Text(it.message.text) }
-                }
-            }
-        },
-    )
-
-    state.duplicatePending?.let { dup ->
-        DuplicateDialog(dup, onConfirm = viewModel::confirmAddCopy, onMove = viewModel::confirmMoveToContainer, onDismiss = viewModel::dismissDuplicate)
-    }
 }

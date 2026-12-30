@@ -108,7 +108,7 @@ import org.jetbrains.compose.resources.painterResource
 
 /**
  * A container's big floating buttons on the right, top to bottom: a new divider in front of the page showing
- * (FEAT-47), Manual UPC Lookup (FEAT-53), and Scan (FIX-96), so the thumb rests on Scan. A null callback leaves its
+ * (FEAT-47), Manual Lookup (FEAT-53), and Scan (FIX-96), so the thumb rests on Scan. A null callback leaves its
  * button out. Where the window is too short to stack them, as on a phone held sideways, they stand in a row.
  */
 @Composable
@@ -129,7 +129,7 @@ internal fun ComicBookCollectionFabs(
         if (onAddManually != null) {
             BigActionButton(
                 icon = rememberVectorPainter(ManualLookupIcon),
-                description = "Manual UPC Lookup",
+                description = "Manual Lookup",
                 containerColor = ManualLookupColor,
                 onClick = onAddManually,
             )
@@ -707,8 +707,8 @@ internal fun ComicBookDiagnosticsDialog(
         title = { Text("Still Processing") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                DiagRow("Barcode", entry.scannedBarcode)
-                DiagRow("Digits", entry.scannedBarcode.length.toString())
+                DiagRow("Barcode", entry.scannedBarcode ?: "None")
+                entry.scannedBarcode?.let { DiagRow("Digits", it.length.toString()) }
                 DiagRow(
                     "Status",
                     when (entry.state) {

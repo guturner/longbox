@@ -6,6 +6,7 @@ import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookAliasRepository
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogRepository
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCatalogSearchRepository
+import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCollectionAddRepository
 import com.guturner.longbox.data.collecting.repositories.LongboxApiComicBookCollectionLinkRepository
 import com.guturner.longbox.data.collecting.repositories.OfflineFirstComicBookCollectionRepository
 import com.guturner.longbox.data.common.clients.LongboxApiClient
@@ -32,6 +33,7 @@ import com.guturner.longbox.domain.collecting.entities.ComicBookCollectionEntry
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
+import com.guturner.longbox.domain.collecting.usecases.AddComicBookToCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.LinkComicBookUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookCreatorInCatalogUseCase
 import com.guturner.longbox.domain.collecting.usecases.LookupComicBookInCatalogUseCase
@@ -108,6 +110,7 @@ import com.guturner.longbox.presentation.pulling.views.ComicBookReleaseWeekViewM
 import com.guturner.longbox.presentation.pulling.views.PullListBuilderViewModel
 import com.guturner.longbox.presentation.pulling.views.PullListViewModel
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
+import com.guturner.longbox.presentation.scanning.views.ManualCatalogLookupViewModel
 import com.guturner.longbox.presentation.scanning.views.ScanViewModel
 import com.guturner.longbox.presentation.session.views.ServerConnectionViewModel
 import com.guturner.longbox.presentation.session.views.SessionViewModel
@@ -173,6 +176,9 @@ class AppGraph(
 
     /** Scans Metron couldn't match, linked to their comic by hand (FIX-93). */
     private val collectionLinkRepository: ComicBookCollectionLinkRepository = LongboxApiComicBookCollectionLinkRepository(api, offlineFirst)
+
+    /** Comics added by title and number, with no barcode (FEAT-55). */
+    private val addComicBookToCollection = AddComicBookToCollectionUseCase(LongboxApiComicBookCollectionAddRepository(api, offlineFirst))
 
     /** The server's outside API usage, for the API Monitor (FEAT-40). */
     private val apiUsageRepository: ApiUsageRepository = LongboxApiUsageRepository(api)
@@ -339,6 +345,15 @@ class AppGraph(
         initialContainerId,
         checkContainerRoom,
         moveComicBookToContainerUseCase = moveComicBookToContainer,
+    )
+
+    /** Manual Lookup by title, for comics with no barcode (FEAT-55); they go in [targetContainerId]. */
+    internal fun newManualCatalogLookupViewModel(targetContainerId: ContainerId? = null) = ManualCatalogLookupViewModel(
+        catalogSearchRepository,
+        collectionRepository,
+        addComicBookToCollection,
+        checkContainerRoom,
+        targetContainerId,
     )
 
     internal fun newComicBookDetailViewModel(id: ComicBookId) = ComicBookDetailViewModel(

@@ -6,6 +6,7 @@ import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionAddRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionLinkRepository
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.common.CalendarDate
@@ -13,6 +14,7 @@ import com.guturner.longbox.domain.common.ComicBookCollectionEntryId
 import com.guturner.longbox.domain.common.ComicBookCreatorId
 import com.guturner.longbox.domain.common.ComicBookId
 import com.guturner.longbox.domain.common.ComicBookSeriesId
+import com.guturner.longbox.domain.common.ContainerId
 import com.guturner.longbox.domain.common.PublisherId
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.common.StoryArcId
@@ -244,6 +246,25 @@ class FakeComicBookCollectionLinkRepository : ComicBookCollectionLinkRepository 
     override suspend fun unlinkComicBookCollectionEntry(entryId: ComicBookCollectionEntryId): Result<Unit> {
         error?.let { return Result.Failure(it) }
         links -= entryId
+        return Result.Success(Unit)
+    }
+}
+
+/** Comics added without a barcode (FEAT-55), and where each was to go. Set [error] to make every add fail. */
+class FakeComicBookCollectionAddRepository : ComicBookCollectionAddRepository {
+    val added = mutableListOf<Pair<ComicBookId, ContainerId?>>()
+    var error: ApplicationError? = null
+
+    /** When set, adds wait on it, so a test can look at the state mid-add. */
+    var gate: CompletableDeferred<Unit>? = null
+
+    override suspend fun addComicBook(
+        comicBookId: ComicBookId,
+        targetContainerId: ContainerId?,
+    ): Result<Unit> {
+        gate?.await()
+        error?.let { return Result.Failure(it) }
+        added += comicBookId to targetContainerId
         return Result.Success(Unit)
     }
 }

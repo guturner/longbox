@@ -60,6 +60,13 @@ The NAS is only reachable at home (or over a VPN like Tailscale). Each client fo
 - **Conflicts:** none in practice. Adds are append-only and deletes target server ids, and the server stays the source of truth.
 - **Why no Kafka or SQS:** the queue has to be reachable when *nothing else is*. A broker on the NAS is offline when you are, and SQS needs an internet connection the comic shop basement may not have. The server-side lookup queue lives in Postgres (`FOR UPDATE SKIP LOCKED`), so the stack needs no broker.
 
+### Adding without a barcode
+
+A comic with no barcode is found in the catalog by its series and number, which needs the server, so adding it does too
+(FEAT-55): `POST /api/v1/collection/comics` rather than the outbox. It still carries a `clientMutationId`, and trying again
+after a failure sends the same one. `ComicBookCollectionEntry.scannedBarcode` is null for these, so anything that reads
+it has to allow for that.
+
 ### "Already In Collection?" (In Roaming Mode)
 
 `CheckComicBookOwnershipUseCase` runs only against the cached library plus the outbox. Because the barcode encodes series (UPC) and issue/cover/printing (supplement), it can tell apart *you own this exact copy*, *you own this issue but a different cover/printing*, and *not owned*. A 1976–1993 newsstand code names only a month, so a match on one is a fourth case: *you may own this* ([why](DATA-SOURCES.md#barcode-format)). Tapping **I bought it** queues an add that syncs when you get home.
