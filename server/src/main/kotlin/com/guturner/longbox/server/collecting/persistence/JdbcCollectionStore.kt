@@ -159,14 +159,7 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
         clientMutationId: String?,
         mergeSameCode: Boolean,
     ): Pair<UUID, Boolean> = db.transaction {
-        if (clientMutationId != null) {
-            prepare("select id from collection_entry where user_id = ? and client_mutation_id = ?", userId, clientMutationId)
-                .querySingle { it.getObject("id", UUID::class.java) }
-                ?.let { return@transaction it to false }
-            prepare("select entry_id, is_copy from collection_rescan where user_id = ? and client_mutation_id = ?", userId, clientMutationId)
-                .querySingle { it.getObject("entry_id", UUID::class.java) to it.getBoolean("is_copy") }
-                ?.let { return@transaction it }
-        }
+        alreadyDone(userId, clientMutationId)?.let { return@transaction it }
         val existing = if (!mergeSameCode) {
             null
         } else {
@@ -179,15 +172,7 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
         if (existing != null) {
             val (existingId, existingStatus) = existing
             val isRetry = existingStatus == "LOOKUP_FAILED"
-            if (clientMutationId != null) {
-                prepare(
-                    "insert into collection_rescan (user_id, client_mutation_id, entry_id, is_copy) values (?, ?, ?, ?)",
-                    userId,
-                    clientMutationId,
-                    existingId,
-                    !isRetry,
-                ).update()
-            }
+            rememberRescan(userId, clientMutationId, existingId, isCopy = !isRetry)
             if (isRetry) {
                 // Reset so the ScanWorker picks it up again on the next poll.
                 prepare(
@@ -218,6 +203,62 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
             clientMutationId,
         ).update()
         id to false
+    }
+
+    override suspend fun insertWithoutBarcode(
+        userId: UUID,
+        issueId: Long,
+        addedAt: Instant,
+        clientMutationId: String?,
+    ): Pair<UUID, Boolean> = db.transaction {
+        alreadyDone(userId, clientMutationId)?.let { return@transaction it }
+        val newId = UUID.randomUUID()
+        // One statement, so the same comic added from two devices at once is two copies, not a clash.
+        val id = prepare(
+            """
+            insert into collection_entry (id, user_id, issue_id, status, added_at, client_mutation_id)
+            values (?, ?, ?, 'IN_STACK', ?, ?)
+            on conflict (user_id, issue_id) where scanned_code is null do update set copy_count = collection_entry.copy_count + 1
+            returning id
+            """.trimIndent(),
+            newId,
+            userId,
+            issueId,
+            addedAt,
+            clientMutationId,
+        ).querySingle { it.getObject("id", UUID::class.java) } ?: error("insert returned no row")
+        val isCopy = id != newId
+        if (isCopy) rememberRescan(userId, clientMutationId, id, isCopy = true)
+        id to isCopy
+    }
+
+    /** What the change [clientMutationId] did the first time, or null when it's new: the entry, and whether it added a copy. */
+    private fun Connection.alreadyDone(
+        userId: UUID,
+        clientMutationId: String?,
+    ): Pair<UUID, Boolean>? {
+        if (clientMutationId == null) return null
+        return prepare("select id from collection_entry where user_id = ? and client_mutation_id = ?", userId, clientMutationId)
+            .querySingle { it.getObject("id", UUID::class.java) to false }
+            ?: prepare("select entry_id, is_copy from collection_rescan where user_id = ? and client_mutation_id = ?", userId, clientMutationId)
+                .querySingle { it.getObject("entry_id", UUID::class.java) to it.getBoolean("is_copy") }
+    }
+
+    /** Keeps [clientMutationId] for a change that made no entry of its own, for [alreadyDone]. */
+    private fun Connection.rememberRescan(
+        userId: UUID,
+        clientMutationId: String?,
+        entryId: UUID,
+        isCopy: Boolean,
+    ) {
+        if (clientMutationId == null) return
+        prepare(
+            "insert into collection_rescan (user_id, client_mutation_id, entry_id, is_copy) values (?, ?, ?, ?)",
+            userId,
+            clientMutationId,
+            entryId,
+            isCopy,
+        ).update()
     }
 
     override suspend fun ping(): Boolean = runCatching {
@@ -386,6 +427,7 @@ class JdbcCollectionStore(private val db: Database) : ComicBookCollectionStore {
         prepare("update collection_entry set $change where user_id = ? and id = ? and status = 'PENDING'", userId, entryId).update() == 1
     }
 
+    /** The barcode of [entryId]; null when it isn't the user's, or has none (FEAT-55), so no link can hang on it. */
     private fun Connection.scannedCode(
         userId: UUID,
         entryId: UUID,

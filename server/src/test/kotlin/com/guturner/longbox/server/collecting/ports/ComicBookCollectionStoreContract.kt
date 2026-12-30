@@ -602,6 +602,71 @@ abstract class ComicBookCollectionStoreContract<S : Stores>(private val newStore
         assertTrue(store.copiesOf(owner, 8).isEmpty())
     }
 
+    @Test
+    fun testInsertWithoutBarcodeFilesTheComicAtOnce() = runTest {
+        // Given
+        stores.givenCatalogIssue(Fixtures.comicBook(id = 7))
+
+        // When
+        val (entryId, isCopy) = store.insertWithoutBarcode(owner, issueId = 7, addedAt, clientMutationId = null)
+
+        // Then
+        assertFalse(isCopy)
+        val entry = assertNotNull(store.find(owner, entryId))
+        assertNull(entry.scannedBarcode)
+        assertEquals(ComicBookId(7), entry.comicBook?.id)
+        assertEquals(ComicBookCollectionEntryLifecycleState.IN_STACK, entry.state)
+        assertEquals(addedAt.toEpochMilli(), entry.addedAtEpochMillis)
+        assertFalse(entry.isLinkedByHand)
+        assertEquals(listOf(entry), store.list(owner))
+        assertEquals(listOf(entry), store.copiesOf(owner, 7))
+        assertNull(store.find(stranger, entryId))
+    }
+
+    @Test
+    fun testInsertWithoutBarcodeAgainIsAnotherCopyOfThatIssueOnly() = runTest {
+        // Given: two issues without a barcode, neither to be taken for the other, and one of them scanned as well
+        listOf(7L, 8L).forEach { stores.givenCatalogIssue(Fixtures.comicBook(id = it)) }
+        val (first, _) = store.insertWithoutBarcode(owner, 7, addedAt, clientMutationId = null)
+        val (other, _) = store.insertWithoutBarcode(owner, 8, addedAt, clientMutationId = null)
+        val scanned = givenCopy(owner, 7)
+
+        // When
+        val again = store.insertWithoutBarcode(owner, 7, addedAt, clientMutationId = null)
+        val strangers = store.insertWithoutBarcode(stranger, 7, addedAt, clientMutationId = null)
+
+        // Then
+        assertEquals(first to true, again)
+        assertFalse(strangers.second)
+        assertEquals(listOf(2, 1, 1), listOf(first, other, scanned).map { store.find(owner, it)?.copyCount })
+    }
+
+    @Test
+    fun testInsertWithoutBarcodeReplayedChangesNothing() = runTest {
+        // Given: one that made the entry, and one that added a copy
+        stores.givenCatalogIssue(Fixtures.comicBook(id = 7))
+        val made = store.insertWithoutBarcode(owner, 7, addedAt, clientMutationId = "m-1")
+        val copied = store.insertWithoutBarcode(owner, 7, addedAt, clientMutationId = "m-2")
+
+        // When / Then
+        assertEquals(made, store.insertWithoutBarcode(owner, 7, addedAt, clientMutationId = "m-1"))
+        assertEquals(copied, store.insertWithoutBarcode(owner, 7, addedAt, clientMutationId = "m-2"))
+        assertEquals(2, store.find(owner, made.first)?.copyCount)
+    }
+
+    @Test
+    fun testACopyWithoutABarcodeHasNoLookupOrLinkToChange() = runTest {
+        // Given
+        stores.givenCatalogIssue(Fixtures.comicBook(id = 7))
+        val (entryId, _) = store.insertWithoutBarcode(owner, 7, addedAt, clientMutationId = null)
+
+        // When / Then
+        CatalogLookupAction.entries.forEach { assertFalse(store.controlLookup(owner, entryId, it), it.name) }
+        assertNull(store.linkByHand(owner, entryId, issueId = 7, ownedCoverName = null))
+        assertNull(store.unlinkByHand(owner, entryId))
+        assertEquals(ComicBookId(7), store.find(owner, entryId)?.comicBook?.id)
+    }
+
     private companion object {
         const val BARCODE = "761941385480"
         const val OTHER_BARCODE = "75960609558200111"

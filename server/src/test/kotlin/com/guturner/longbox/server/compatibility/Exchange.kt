@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.compatibility
 
+import com.guturner.longbox.contract.collecting.dtos.AddComicBookRequest
 import com.guturner.longbox.contract.collecting.dtos.CatalogLookupRequest
 import com.guturner.longbox.contract.collecting.dtos.ComicBookAliasDto
 import com.guturner.longbox.contract.collecting.dtos.LinkEntryRequest
@@ -98,6 +99,7 @@ object CurrentApps {
         Exchange("PUT", "$COLLECTION/{unmatched}/link", body(LinkEntryRequest(COMIC_ID))),
         Exchange("DELETE", "$COLLECTION/{unmatched}/link"),
         Exchange("PUT", "$COLLECTION/comics/$COMIC_ID/alias", body(ComicBookAliasDto("Batman: Absolute", "0.5"))),
+        Exchange("POST", "$COLLECTION/comics", body(AddComicBookRequest(COMIC_ID, "add-1", targetContainerId = "{box}"))),
     )
 
     private val catalog = listOf(

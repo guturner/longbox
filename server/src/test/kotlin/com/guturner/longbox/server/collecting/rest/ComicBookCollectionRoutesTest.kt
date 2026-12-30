@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.collecting.rest
 
+import com.guturner.longbox.contract.collecting.dtos.AddComicBookRequest
 import com.guturner.longbox.contract.collecting.dtos.CatalogLookupRequest
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
 import com.guturner.longbox.contract.collecting.dtos.ComicBookAliasDto
@@ -11,6 +12,7 @@ import com.guturner.longbox.contract.common.API_V1
 import com.guturner.longbox.contract.common.ApplicationErrorDto
 import com.guturner.longbox.contract.crediting.dtos.ComicBookCreatorDto
 import com.guturner.longbox.contract.scanning.dtos.ScanRequest
+import com.guturner.longbox.contract.sorting.dtos.MoveComicBookCollectionEntryToContainerRequest
 import com.guturner.longbox.contract.sorting.dtos.StoryArcDto
 import com.guturner.longbox.contract.sorting.dtos.StoryArcRefDto
 import com.guturner.longbox.domain.common.ComicBookBarcodeError
@@ -26,7 +28,9 @@ import com.guturner.longbox.server.common.ComicVineConfig
 import com.guturner.longbox.server.common.IntegrationsConfig
 import com.guturner.longbox.server.common.prepare
 import com.guturner.longbox.server.common.update
+import com.guturner.longbox.server.givenContainer
 import com.guturner.longbox.server.jsonBody
+import com.guturner.longbox.server.library
 import com.guturner.longbox.server.libraryOnceLookedUp
 import com.guturner.longbox.server.longboxServer
 import com.guturner.longbox.server.scan
@@ -481,6 +485,58 @@ class ComicBookCollectionRoutesTest {
 
         // When / Then
         listOf("comics", "creators", "arcs").forEach { assertEquals(HttpStatusCode.NotFound, client.get("$API_V1/$it/not-a-number").status, it) }
+    }
+
+    @Test
+    fun testAComicFromBeforeBarcodesIsAddedToABox() = longboxServer {
+        // Given: Metron has no barcode for it either (FEAT-55)
+        metron.issues += FakeMetron.Issue(77, upc = "", series = "Conan the Barbarian", number = "1", storeDate = "1970-10-01", publisher = "Marvel")
+        val client = signedIn()
+        val box = client.givenContainer("Long Box 1", "LONG_BOX")
+        suspend fun add(mutationId: String) =
+            client.post("$API_V1/collection/comics") { jsonBody(AddComicBookRequest(77, mutationId, targetContainerId = box.id)) }
+
+        // When: sent twice, as when the first answer is lost, and then another copy
+        val added = add("add-1")
+        add("add-1")
+        val another = add("add-2")
+
+        // Then
+        assertEquals(HttpStatusCode.Created, added.status)
+        val entry = added.body<ComicBookCollectionEntryDto>()
+        assertEquals("Conan the Barbarian", entry.comicBook?.series?.name)
+        assertNull(entry.comicBook?.upc)
+        assertEquals("IN_BOX", entry.state)
+        assertEquals(box.id, entry.containerId)
+        assertEquals(entry.id to 2, another.body<ComicBookCollectionEntryDto>().let { it.id to it.copyCount })
+        assertEquals(listOf(entry.id to 2), client.library().map { it.id to it.copyCount })
+        // Apps from before FEAT-55 fail to read the whole collection over a null here
+        assertTrue("\"scannedCode\":\"\"" in client.get("$API_V1/collection").bodyAsText())
+    }
+
+    @Test
+    fun testAComicWithoutABarcodeGoesInAndOutOfABoxAndIsRemoved() = longboxServer {
+        // Given (FEAT-55)
+        metron.issues += absoluteBatman
+        val client = signedIn()
+        val box = client.givenContainer("Long Box 1", "LONG_BOX")
+        val id = client.post("$API_V1/collection/comics") { jsonBody(AddComicBookRequest(42)) }.body<ComicBookCollectionEntryDto>().id
+
+        // When / Then
+        client.post("$API_V1/containers/${box.id}/entries") { jsonBody(MoveComicBookCollectionEntryToContainerRequest(id)) }
+        assertEquals("IN_BOX" to "", client.library().single().let { it.state to it.scannedBarcode })
+        assertEquals(HttpStatusCode.NoContent, client.delete("$API_V1/containers/${box.id}/entries/$id").status)
+        assertEquals("IN_STACK", client.library().single().state)
+        assertEquals(HttpStatusCode.BadRequest, client.delete("$API_V1/collection/$id/link").status)
+        assertEquals(HttpStatusCode.NoContent, client.delete("$API_V1/collection/$id").status)
+        assertTrue(client.library().isEmpty())
+    }
+
+    @Test
+    fun testAddingAComicTheCatalogDoesntHaveIsNotFound() = longboxServer {
+        // When / Then
+        assertEquals(HttpStatusCode.NotFound, signedIn().post("$API_V1/collection/comics") { jsonBody(AddComicBookRequest(404)) }.status)
+        assertEquals(HttpStatusCode.Unauthorized, jsonClient().post("$API_V1/collection/comics") { jsonBody(AddComicBookRequest(42)) }.status)
     }
 
     private companion object {

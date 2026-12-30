@@ -47,6 +47,9 @@ class OfflineFirstComicBookCollectionRepositoryTest {
     private var serverContainerId: String? = null
     private var scansPosted = 0
 
+    /** Copies the server has besides the scan's. */
+    private var others = emptyList<ComicBookCollectionEntryDto>()
+
     private val engine = MockEngine { request -> server(request) }
 
     private fun newRepo() = OfflineFirstComicBookCollectionRepository(
@@ -194,6 +197,26 @@ class OfflineFirstComicBookCollectionRepositoryTest {
         scope.coroutineContext.cancelChildren()
     }
 
+    @Test
+    fun testAScanIsNotTakenForAComicWithoutABarcode() = runTest {
+        // Given: two comics added by title, which the server sends with no code (FEAT-55)
+        others =
+            listOf("a", "b").map { ComicBookCollectionEntryDto(it, scannedBarcode = "", state = "IN_BOX", addedAtEpochMillis = 0, containerId = "other-box") }
+        serverContainerId = "box"
+        val repo = newRepo()
+        repo.syncNow()
+
+        // When
+        repo.queueComicBookScan(barcode, ContainerId("box"))
+        repo.syncNow()
+
+        // Then: an entry of its own, and the others unchanged
+        assertEquals(0, repo.state.value.pendingChanges)
+        val entries = repo.observeComicBookCollectionEntries().first()
+        assertEquals(listOf(barcode.fullBarcode, null, null), entries.map { it.scannedBarcode })
+        assertEquals(listOf(1, 1, 1), entries.map { it.copyCount })
+    }
+
     private fun MockRequestHandleScope.server(request: HttpRequestData): HttpResponseData {
         val path = request.url.encodedPath
         return when {
@@ -206,7 +229,7 @@ class OfflineFirstComicBookCollectionRepositoryTest {
 
             request.method == HttpMethod.Get && path == "$API_V1/collection" -> {
                 val entries = if (scansPosted > 0) listOf(entry()) else emptyList()
-                respond(json.encodeToString(CollectionResponse.serializer(), CollectionResponse(entries)), HttpStatusCode.OK, jsonHeaders)
+                respond(json.encodeToString(CollectionResponse.serializer(), CollectionResponse(entries + others)), HttpStatusCode.OK, jsonHeaders)
             }
 
             else -> respond("", HttpStatusCode.NotFound)

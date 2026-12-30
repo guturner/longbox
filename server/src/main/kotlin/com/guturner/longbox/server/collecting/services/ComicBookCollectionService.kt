@@ -67,13 +67,7 @@ class ComicBookCollectionService(
             is ComicBookBarcodeParseResult.Invalid -> return Result.Failure(ApplicationError.InvalidBarcode(parsed.error))
             is ComicBookBarcodeParseResult.Valid -> parsed.barcode
         }
-        // Abuse ceiling (OWASP API4:2023 unrestricted resource consumption); generous for a box-scanning session.
-        if (store.countToday(userId, now().minus(Duration.ofDays(1))) >= MAX_SCANS_PER_DAY) {
-            return Result.Failure(ApplicationError.RateLimited(retryAfterSeconds = 3_600))
-        }
-        if (clientMutationId != null && (clientMutationId.length > 64 || !clientMutationId.all { it.isLetterOrDigit() || it == '-' })) {
-            return Result.Failure(ApplicationError.InvalidInput("Invalid clientMutationId."))
-        }
+        refusalToAdd(userId, clientMutationId)?.let { return Result.Failure(it) }
         // Keep the time it was scanned in the shop, not the time the phone got home; reject clock nonsense.
         val addedAt = scannedAtEpochMillis?.let(Instant::ofEpochMilli)
             ?.takeIf { it.isBefore(now().plusSeconds(300)) && it.isAfter(now().minus(Duration.ofDays(365))) }
@@ -88,12 +82,68 @@ class ComicBookCollectionService(
             events.publish(ComicBookCollectionEntryEvent.Scanned(id, now(), barcode.fullBarcode))
             worker.wakeUp()
         }
-        // Atomically assign the container requested by the client (best-effort: scan succeeds even if the
-        // container id is invalid or doesn't belong to this user — the entry just lands unorganised).
-        // A copy of a filed comic stays with it; one of an unfiled comic is filed, or the device would re-send it forever.
-        val isFiledAlready = isCopyIncrement && entry?.containerId != null
-        if (!isFiledAlready && targetContainerId != null) fileScan(userId, id, targetContainerId)
+        fileNewCopy(userId, id, targetContainerId, isFiledAlready = isCopyIncrement && entry?.containerId != null)
         return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.Unexpected("insert failed"))
+    }
+
+    /**
+     * Adds the catalog's comic [comicId], found by its title and number, with no barcode (FEAT-55). There's nothing to
+     * look up later, so it's filed at once, in [targetContainerId] as a scan would be.
+     */
+    suspend fun addWithoutBarcode(
+        userId: UUID,
+        comicId: Long,
+        clientMutationId: String? = null,
+        targetContainerId: UUID? = null,
+    ): Result<ComicBookCollectionEntry> {
+        val catalog = catalog ?: return Result.Failure(ApplicationError.Unexpected("Adding from the catalog isn't set up"))
+        refusalToAdd(userId, clientMutationId)?.let { return Result.Failure(it) }
+        // Fetching it also caches it, which the entry needs: it shows the cached comic.
+        val comic = when (val found = catalog.findComicBookById(ComicBookId(comicId))) {
+            is Result.Failure -> return found
+            is Result.Success -> found.value
+        }
+        val (id, isCopyIncrement) = store.insertWithoutBarcode(userId, comic.id.value, now(), clientMutationId)
+        val entry = store.find(userId, id)
+        events.publish(
+            if (isCopyIncrement) {
+                ComicBookCollectionEntryEvent.CopyRescanned(id, now(), entry?.copyCount ?: 1)
+            } else {
+                ComicBookCollectionEntryEvent.AddedWithoutBarcode(id, now(), comic.id.value)
+            },
+        )
+        fileNewCopy(userId, id, targetContainerId, isFiledAlready = isCopyIncrement && entry?.containerId != null)
+        // Its title is known already, so it counts toward the name of the container it went into.
+        containerContents?.entryChanged(id)
+        return store.find(userId, id)?.let { Result.Success(it) } ?: Result.Failure(ApplicationError.Unexpected("insert failed"))
+    }
+
+    /** Why [userId] can't add anything now, or not with this [clientMutationId]; null when they can. */
+    private suspend fun refusalToAdd(
+        userId: UUID,
+        clientMutationId: String?,
+    ): ApplicationError? = when {
+        // Abuse ceiling (OWASP API4:2023 unrestricted resource consumption); generous for a box-scanning session.
+        store.countToday(userId, now().minus(Duration.ofDays(1))) >= MAX_SCANS_PER_DAY -> ApplicationError.RateLimited(retryAfterSeconds = 3_600)
+
+        clientMutationId != null && (clientMutationId.length > 64 || !clientMutationId.all { it.isLetterOrDigit() || it == '-' }) ->
+            ApplicationError.InvalidInput("Invalid clientMutationId.")
+
+        else -> null
+    }
+
+    /**
+     * Files a copy just added in the container the client asked for (best effort: it's added even if the container id is
+     * invalid or doesn't belong to this user, and just lands unorganised). A copy of a filed comic stays with it; one of
+     * an unfiled comic is filed, or the device would re-send it forever.
+     */
+    private suspend fun fileNewCopy(
+        userId: UUID,
+        entryId: UUID,
+        targetContainerId: UUID?,
+        isFiledAlready: Boolean,
+    ) {
+        if (!isFiledAlready && targetContainerId != null) fileScan(userId, entryId, targetContainerId)
     }
 
     /**
@@ -136,6 +186,7 @@ class ComicBookCollectionService(
         comicId: Long,
     ): Result<ComicBookCollectionEntry> {
         val entry = store.find(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
+        if (entry.scannedBarcode == null) return Result.Failure(ApplicationError.InvalidInput("This copy has no barcode to link."))
         if (entry.comicBook != null && !entry.isLinkedByHand) {
             return Result.Failure(ApplicationError.InvalidInput("The catalog already matched this copy's barcode."))
         }
@@ -145,7 +196,7 @@ class ComicBookCollectionService(
             is Result.Failure -> return found
             is Result.Success -> found.value
         }
-        val barcode = (ComicBookBarcode.parse(entry.scannedBarcode) as? ComicBookBarcodeParseResult.Valid)?.barcode
+        val barcode = ComicBookBarcode.parseOrNull(entry.scannedBarcode)
         val ownedCoverName = barcode?.let { ResolveBarcodeUseCase.resolved(comic, it).ownedCoverName }
         // A newsstand code's link is this copy's alone: the same code's other copies may be other years' (FIX-101).
         val everyCopy = barcode?.isPeriodical != true
@@ -164,7 +215,8 @@ class ComicBookCollectionService(
         id: UUID,
     ): Result<ComicBookCollectionEntry> {
         val entry = store.find(userId, id) ?: return Result.Failure(ApplicationError.NotFound)
-        val everyCopy = (ComicBookBarcode.parse(entry.scannedBarcode) as? ComicBookBarcodeParseResult.Valid)?.barcode?.isPeriodical != true
+        if (entry.scannedBarcode == null) return Result.Failure(ApplicationError.InvalidInput("This copy has no barcode to unlink."))
+        val everyCopy = ComicBookBarcode.parseOrNull(entry.scannedBarcode)?.isPeriodical != true
         val requeued = store.unlinkByHand(userId, id, everyCopy) ?: return Result.Failure(ApplicationError.NotFound)
         requeued.forEach { containerContents?.entryChanged(it) }
         if (requeued.isNotEmpty()) worker.wakeUp()

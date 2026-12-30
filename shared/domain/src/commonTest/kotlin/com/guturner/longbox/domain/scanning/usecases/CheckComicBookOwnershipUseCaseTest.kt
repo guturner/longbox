@@ -28,12 +28,12 @@ class CheckComicBookOwnershipUseCaseTest {
     )
 
     private fun owned(
-        barcode: String,
+        barcode: String?,
         comicBook: ComicBook?,
         cover: String? = null,
         state: ComicBookCollectionEntryLifecycleState = ComicBookCollectionEntryLifecycleState.IN_STACK,
     ) = ComicBookCollectionEntry(
-        ComicBookCollectionEntryId(barcode),
+        ComicBookCollectionEntryId(barcode ?: "no-barcode"),
         barcode,
         state,
         comicBook,
@@ -138,5 +138,18 @@ class CheckComicBookOwnershipUseCaseTest {
         assertIs<ComicBookOwnership.OwnIssueDifferentCover>(check(upc, "00111"))
         assertIs<ComicBookOwnership.NotOwned>(check(upc, null))
         assertIs<ComicBookOwnership.NotOwned>(check(upc, "00211"))
+    }
+
+    @Test
+    fun testACopyWithoutABarcodeIsFoundByTheCatalogsBarcode() = runTest {
+        // Given: both added by title, one from before barcodes (FEAT-55)
+        val beforeBarcodes = comicBook(10, absoluteBatmanComicBookSeries, "7")
+        val check = CheckComicBookOwnershipUseCase(FakeComicBookCollectionRepository(listOf(owned(null, beforeBarcodes), owned(null, issue1))))
+
+        // When / Then
+        assertEquals(listOf(issue1), assertIs<ComicBookOwnership.Owned>(check(upc, "00111")).copies.map { it.comicBook })
+        assertIs<ComicBookOwnership.OwnIssueDifferentCover>(check(upc, "00121"))
+        assertIs<ComicBookOwnership.NotOwned>(check(upc, "00711"))
+        assertIs<ComicBookOwnership.NotOwned>(check(upc, null))
     }
 }

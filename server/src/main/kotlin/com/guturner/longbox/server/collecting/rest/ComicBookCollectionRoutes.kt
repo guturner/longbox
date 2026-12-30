@@ -1,5 +1,6 @@
 package com.guturner.longbox.server.collecting.rest
 
+import com.guturner.longbox.contract.collecting.dtos.AddComicBookRequest
 import com.guturner.longbox.contract.collecting.dtos.CatalogLookupRequest
 import com.guturner.longbox.contract.collecting.dtos.CollectionResponse
 import com.guturner.longbox.contract.collecting.dtos.ComicBookAliasDto
@@ -74,6 +75,21 @@ fun Route.comicBookCollectionRoutes(
                     )
                     when (result) {
                         is Result.Success -> call.respond(HttpStatusCode.Accepted, ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(result.value))
+                        is Result.Failure -> call.respondError(result.error)
+                    }
+                }
+
+                // A comic found in the catalog by its title and number, with no barcode to scan (FEAT-55).
+                post("comics") {
+                    val request = call.receive<AddComicBookRequest>()
+                    val result = collection.addWithoutBarcode(
+                        userId = call.userId(),
+                        comicId = request.comicId,
+                        clientMutationId = request.clientMutationId,
+                        targetContainerId = request.targetContainerId?.let(::uuidOrNull),
+                    )
+                    when (result) {
+                        is Result.Success -> call.respond(HttpStatusCode.Created, ComicBookCollectionEntryMapper.asComicBookCollectionEntryDto(result.value))
                         is Result.Failure -> call.respondError(result.error)
                     }
                 }

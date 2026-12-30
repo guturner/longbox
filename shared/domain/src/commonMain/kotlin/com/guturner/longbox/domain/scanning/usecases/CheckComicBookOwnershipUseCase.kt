@@ -43,9 +43,9 @@ class CheckComicBookOwnershipUseCase(private val comicBookCollectionRepository: 
         return if (sameIssue.isNotEmpty()) ComicBookOwnership.OwnIssueDifferentCover(sameIssue, barcode) else ComicBookOwnership.NotOwned(barcode)
     }
 
-    /** The code that was scanned for this copy, plus the catalog's codes for the cover it is. */
+    /** The code that was scanned for this copy, if one was (FEAT-55), plus the catalog's codes for the cover it is. */
     private fun ComicBookCollectionEntry.knownCodes(): Set<String> = buildSet {
-        add(scannedBarcode)
+        scannedBarcode?.let(::add)
         val comicBook = comicBook ?: return@buildSet
         if (ownedCoverName == null) {
             comicBook.coverA.upc?.let(::add)

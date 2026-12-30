@@ -7,6 +7,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class ComicBookCollectionEntryDto(
     val id: String,
+    /**
+     * Empty, never missing or null, for a comic added without a barcode (FEAT-55): apps from before then need text here,
+     * and couldn't read the whole collection without it.
+     */
     @SerialName("scannedCode") val scannedBarcode: String,
     @SerialName("status") val state: String, // PENDING | IN_STACK | LOOKUP_FAILED | IN_BOX | DELETED
     @SerialName("comic") val comicBook: ComicBookDto? = null,
@@ -38,6 +42,17 @@ data class ComicBookAliasDto(
 /** `PUT /api/v1/collection/{entryId}/link`: files the copy, and every copy with its barcode, as [comicId] (FIX-93). */
 @Serializable
 data class LinkEntryRequest(val comicId: Long)
+
+/**
+ * `POST /api/v1/collection/comics`: adds the catalog's comic [comicId], with no barcode (FEAT-55). [clientMutationId]
+ * and [targetContainerId] work as a scan's do.
+ */
+@Serializable
+data class AddComicBookRequest(
+    val comicId: Long,
+    val clientMutationId: String? = null,
+    val targetContainerId: String? = null,
+)
 
 /**
  * `PUT /api/v1/collection/{entryId}/lookup`: pauses, resumes or stops a scan's catalog lookup (FEAT-52), answering the

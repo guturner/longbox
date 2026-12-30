@@ -39,7 +39,7 @@ object Fixtures {
     /** A freshly scanned entry: pending, not yet looked up or sorted. */
     fun comicBookCollectionEntry(
         id: UUID,
-        scannedBarcode: String = "75960609558200111",
+        scannedBarcode: String? = "75960609558200111",
         state: ComicBookCollectionEntryLifecycleState = ComicBookCollectionEntryLifecycleState.PENDING,
         addedAt: Instant = Instant.EPOCH,
     ) = ComicBookCollectionEntry(

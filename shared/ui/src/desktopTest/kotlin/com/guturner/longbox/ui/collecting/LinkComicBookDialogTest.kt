@@ -36,6 +36,7 @@ import com.guturner.longbox.presentation.collecting.views.LinkComicBookViewModel
 import com.guturner.longbox.presentation.common.Loadable
 import com.guturner.longbox.presentation.common.UiMessage
 import com.guturner.longbox.ui.collecting.LinkComicBookDialog
+import com.guturner.longbox.ui.components.ISSUE_CANDIDATE_TAG
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -171,7 +172,7 @@ class LinkComicBookDialogTest {
         show(issueStep)
 
         // When
-        onNodeWithTag(LINK_CANDIDATE_TAG).performClick()
+        onNodeWithTag(ISSUE_CANDIDATE_TAG).performClick()
         onNodeWithText("Find").performClick()
         onNodeWithText("Back").performClick()
 
@@ -245,8 +246,8 @@ class LinkComicBookDialogTest {
         onNodeWithText("Search titles…").performTextInput("bat")
         waitUntil { onAllNodesWithText("Batman (2016)").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("Batman (2016)").performClick()
-        waitUntil { onAllNodesWithTag(LINK_CANDIDATE_TAG).fetchSemanticsNodes().isNotEmpty() }
-        onNodeWithTag(LINK_CANDIDATE_TAG).performClick()
+        waitUntil { onAllNodesWithTag(ISSUE_CANDIDATE_TAG).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag(ISSUE_CANDIDATE_TAG).performClick()
         waitUntil { calls.isNotEmpty() }
 
         // Then

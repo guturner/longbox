@@ -16,6 +16,7 @@ import com.guturner.longbox.domain.collecting.entities.StoryArc
 import com.guturner.longbox.domain.collecting.entities.StoryArcRef
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearchRepository
+import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionAddRepository
 import com.guturner.longbox.domain.collecting.repositories.ComicBookCollectionRepository
 import com.guturner.longbox.domain.collecting.usecases.RefreshComicBookCollectionUseCase
 import com.guturner.longbox.domain.collecting.usecases.RemoveComicBookFromCollectionUseCase
@@ -81,6 +82,7 @@ internal class FakeLibrary(
 ) : ComicBookCollectionRepository,
     ContainerRepository,
     ComicBookScanRepository,
+    ComicBookCollectionAddRepository,
     AsyncTaskRunnerRepository {
 
     val comics = MutableStateFlow(comics)
@@ -89,6 +91,9 @@ internal class FakeLibrary(
     private val slots = MutableStateFlow(containers.map<Container, String?> { it.id.value })
     private var dividersAdded = 0
     var failure: ApplicationError? = null
+
+    /** What the catalog has of the comics added without a barcode (FEAT-55). */
+    var catalog: List<ComicBook> = emptyList()
 
     val sync = FakeSync()
 
@@ -154,6 +159,20 @@ internal class FakeLibrary(
         )
         comics.update { it.withScan(entry, barcode) }
         if (targetContainerId != null && comics.value.any { it.id == entry.id }) file(entry.id, targetContainerId) else entry
+    }
+
+    override suspend fun addComicBook(
+        comicBookId: ComicBookId,
+        targetContainerId: ContainerId?,
+    ): Result<Unit> = unlessFailing {
+        val owned = comics.value.firstOrNull { it.scannedBarcode == null && it.comicBook?.id == comicBookId }
+        if (owned != null) {
+            comics.update { all -> all.map { if (it.id == owned.id) it.copy(copyCount = it.copyCount + 1) else it } }
+        } else {
+            val entry = copyOf(catalog.single { it.id == comicBookId }, id = "added-${comics.value.size}", barcode = null)
+            comics.update { it + entry }
+            targetContainerId?.let { file(entry.id, it) }
+        }
     }
 
     override suspend fun <T, R> runEach(
@@ -382,7 +401,7 @@ internal fun copyOf(
     comicBook: ComicBook?,
     id: String = comicBook?.displayTitle ?: "scan",
     container: Container? = null,
-    barcode: String = "75960609558200111",
+    barcode: String? = "75960609558200111",
     state: ComicBookCollectionEntryLifecycleState =
         if (comicBook == null) ComicBookCollectionEntryLifecycleState.PENDING else ComicBookCollectionEntryLifecycleState.IN_STACK,
 ) = ComicBookCollectionEntry(
@@ -425,24 +444,32 @@ internal fun ComposeUiTest.click(text: String) {
 internal fun ComposeUiTest.await(condition: () -> Boolean) = waitUntil(timeoutMillis = 5_000, condition = condition)
 
 /** Metron's search, finding whatever names contain the words typed; set [failure] to have it fail. */
-internal class FakeCatalogSearch(private val arcs: List<StoryArcRef> = emptyList()) : ComicBookCatalogSearchRepository {
+internal class FakeCatalogSearch(
+    private val arcs: List<StoryArcRef> = emptyList(),
+    /** Issues it knows, with their publishers and series. */
+    private val issues: List<ComicBook> = emptyList(),
+) : ComicBookCatalogSearchRepository {
     var failure: ApplicationError? = null
 
     private fun <T> found(all: List<T>): Result<List<T>> = failure?.let { Result.Failure(it) } ?: Result.Success(all)
 
-    override suspend fun searchPublishers(query: String): Result<List<ComicBookPublisher>> = found(emptyList())
+    override suspend fun searchPublishers(query: String): Result<List<ComicBookPublisher>> =
+        found(issues.map { it.publisher }.distinct().filter { it.name.contains(query, ignoreCase = true) })
 
     override suspend fun searchSeries(
         query: String,
         publisherId: PublisherId?,
-    ): Result<List<ComicBookSeriesSummary>> = found(emptyList())
+    ): Result<List<ComicBookSeriesSummary>> = found(
+        issues.filter { it.series.name.contains(query, ignoreCase = true) && (publisherId == null || it.publisher.id == publisherId) }
+            .map { ComicBookSeriesSummary(it.series.id, it.series.displayName, it.publisher) }.distinct(),
+    )
 
     override suspend fun searchStoryArcs(query: String): Result<List<StoryArcRef>> = found(arcs.filter { it.name.contains(query, ignoreCase = true) })
 
     override suspend fun searchIssues(
         seriesId: ComicBookSeriesId,
         issueNumber: String,
-    ): Result<List<ComicBook>> = found(emptyList())
+    ): Result<List<ComicBook>> = found(issues.filter { it.series.id == seriesId && it.issueNumber.raw == issueNumber })
 
     override suspend fun searchIssuesByBarcode(barcode: String): Result<List<ComicBook>> = found(emptyList())
 }

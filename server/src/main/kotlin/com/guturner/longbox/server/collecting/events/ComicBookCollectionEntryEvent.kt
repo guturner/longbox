@@ -13,6 +13,13 @@ sealed interface ComicBookCollectionEntryEvent {
         val code: String,
     ) : ComicBookCollectionEntryEvent
 
+    /** Added from the catalog by title and number, with no barcode and so nothing to look up (FEAT-55). */
+    data class AddedWithoutBarcode(
+        override val entryId: UUID,
+        override val occurredAt: Instant,
+        val comicId: Long,
+    ) : ComicBookCollectionEntryEvent
+
     data class LookupSucceeded(
         override val entryId: UUID,
         override val occurredAt: Instant,

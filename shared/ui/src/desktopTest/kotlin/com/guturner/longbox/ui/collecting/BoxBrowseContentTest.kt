@@ -134,7 +134,7 @@ class BoxBrowseContentTest {
     fun testAScanStillOnTheDeviceHasNothingToLookAtYet() = runComposeUiTest {
         // Given
         showBox(BoxItem.Comic(saved))
-        onNodeWithText(saved.scannedBarcode, substring = true).assertExists()
+        onNodeWithText(saved.scannedBarcode.orEmpty(), substring = true).assertExists()
 
         // When
         press()

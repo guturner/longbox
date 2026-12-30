@@ -172,7 +172,7 @@ class ShelfJourneyTest {
             // Given: inside a box
             signIn()
             click("Long Box 1", substring = true)
-            waitForDescription("Manual UPC Lookup")
+            waitForDescription("Manual Lookup")
 
             // When: the pull list is opened from there, and picked again while it shows
             clickDescribed("Menu")
@@ -186,16 +186,16 @@ class ShelfJourneyTest {
             waitForText("Cover Size")
             click("Close")
             clickDescribed("Back")
-            waitForDescription("Manual UPC Lookup")
+            waitForDescription("Manual Lookup")
             waitForText("Long Box 1")
 
             // When: every comic is shown from inside the box
             clickDescribed("Menu")
             click("Show All Comics")
 
-            // Then: the whole library, where Manual UPC Lookup has no box to add to
+            // Then: the whole library, where Manual Lookup has no box to add to
             waitForText("Longbox · 3")
-            waitForNoDescription("Manual UPC Lookup")
+            waitForNoDescription("Manual Lookup")
         }
     }
 

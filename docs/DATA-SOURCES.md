@@ -65,6 +65,25 @@ Copies linked by hand carry a **warning badge** in the corner of their cover, wh
 
 The server stores links in `barcode_link` (per user and barcode), and `collection_entry.linked_by_hand` marks each copy filed that way. The API is `PUT`/`DELETE /api/v1/collection/{entryId}/link` and `GET /api/v1/catalog/issues?seriesId=&number=`.
 
+### Comics with no barcode (FEAT-55)
+
+Comics from before barcodes, and direct editions printed without one, are added from **Manual Lookup** by choosing
+**None** instead of **UPC**:
+
+1. Type the publisher, if you like, and pick it, to see only its titles.
+2. Type the title and pick the series. Metron finds an issue by its series' id and number, so the title has to be one of
+   Metron's: "Batman" alone is dozens of series.
+3. Type the issue number, choose **Find**, and tap the issue by its cover.
+
+It goes in the box you're in, with its details already known, so it never waits on a lookup. **Already In Collection?**
+works the same way. The search goes through the domain's `ComicBookCatalogSearchRepository`, which only Metron implements:
+ComicVine supplies summaries, arcs and characters, not a catalog (see [INTEGRATIONS.md](INTEGRATIONS.md)). It needs the server.
+
+Such a copy has no `collection_entry.scanned_code` (null), and a check constraint makes sure it always has its issue
+instead. Adding the same issue this way again raises its copy count; a scanned copy stays an entry of its own. The API
+sends `"scannedCode": ""` rather than null, since older apps need text there and would fail to read the whole library.
+The API is `POST /api/v1/collection/comics`.
+
 ## Not used, and why
 
 | Source | Why not |
@@ -85,7 +104,7 @@ Direct-market comics print a **UPC-A** that identifies the *series* plus a **5-d
 | 1987–1993 | 12-digit UPC-A + 2-digit add-on | 14 | Cover month (01–12) | Newsstand | 12 + 2 |
 | 1993–now | 12-digit UPC-A + 5-digit add-on | 17 | Issue (001), cover (1), printing (1) | Direct market and newsstand | 12 + 5 |
 
-The 1976–1986 covers print the UPC without its check digit, but the bars still encode all 12 digits (Conan the Barbarian prints `0 71486 02498`; the camera reads `071486024989`), so they scan as 12 + 2. Typed into Manual UPC Lookup, the 11 printed digits work too: the check digit is worked out.
+The 1976–1986 covers print the UPC without its check digit, but the bars still encode all 12 digits (Conan the Barbarian prints `0 71486 02498`; the camera reads `071486024989`), so they scan as 12 + 2. Typed into Manual Lookup, the 11 printed digits work too: the check digit is worked out.
 
 - That's why the Android scanner uses **ZXing**: it returns the add-on as `UPC_EAN_EXTENSION` metadata. Google ML Kit's barcode format list includes UPC-A and EAN-13 but not add-on codes.
 - Older newsstand books, such as 1970s–80s Marvel, print a **2-digit periodical add-on** (EAN-2) instead: the issue within its year, which on a monthly is the cover month (Conan the Barbarian #131, Feb 1982: `071486024989 02`). Pick **12 + 2** in the scanner's *Barcode format* dropdown (default **12 + 5**) and the scan keeps it, as a 14-digit code (FIX-101).

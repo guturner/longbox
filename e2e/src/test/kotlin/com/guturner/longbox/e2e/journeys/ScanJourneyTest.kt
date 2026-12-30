@@ -1,12 +1,16 @@
 package com.guturner.longbox.e2e.journeys
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
 import com.guturner.longbox.e2e.Longbox
+import com.guturner.longbox.server.FakeMetron
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /** Scanning on the phone: into a box, a second copy, checking in a shop, and searching the shelf by barcode. */
 @OptIn(ExperimentalTestApi::class)
@@ -101,8 +105,8 @@ class ScanJourneyTest {
             click("Long Box 1", substring = true)
 
             // When: a barcode is typed in, from the big button
-            clickDescribed("Manual UPC Lookup")
-            val fields = onAllNodes(androidx.compose.ui.test.hasSetTextAction())
+            clickDescribed("Manual Lookup")
+            val fields = onAllNodes(hasSetTextAction())
             val count = fields.fetchSemanticsNodes().size
             fields[count - 2].revealed().performTextInput(Longbox.BATMAN_UPC)
             fields[count - 1].revealed().performTextInput("00111")
@@ -111,6 +115,34 @@ class ScanJourneyTest {
             // Then
             eventuallyNow<Any> { account.library().takeIf { it.isNotEmpty() } }
             assertEquals(1, account.library().size)
+        }
+    }
+
+    @Test
+    fun testAComicFromBeforeBarcodesIsLookedUpByItsTitle() = Longbox.serve {
+        // Given: Metron has no barcode for it either (FEAT-55)
+        metron.issues += FakeMetron.Issue(77, "", "Conan the Barbarian", "1", storeDate = "1970-10-01", seriesId = 9200, publisher = "Marvel")
+        val account = seed(scans = emptyMap(), boxed = emptyMap())
+        app {
+            signIn()
+            click("Long Box 1", substring = true)
+            clickDescribed("Manual Lookup")
+
+            // When
+            click("None")
+            onNode(hasSetTextAction() and hasText("Title")).revealed().performTextInput("conan")
+            click("Conan the Barbarian (2024)", substring = true)
+            onNode(hasSetTextAction() and hasText("Issue #")).revealed().performTextInput("1")
+            clickTopmost("Find")
+            waitForText("Tap the issue to add it.")
+            clickTopmost("Conan the Barbarian (2024) #1")
+            waitForText("Added Conan the Barbarian (2024) #1")
+
+            // Then: the phone has it, in the box it was added from
+            val conan = eventuallyNow { account.library().singleOrNull() }
+            assertNull(conan.scannedBarcode)
+            assertEquals("Conan the Barbarian", conan.comicBook?.series?.name)
+            assertEquals(account.boxes.getValue("Long Box 1").id, conan.containerId)
         }
     }
 }

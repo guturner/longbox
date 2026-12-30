@@ -271,4 +271,13 @@ class ComicBookBarcodeTest {
         assertFalse(ComicBookBarcode.hasValidCheckDigit("7596060955821"))
         assertFalse(ComicBookBarcode.hasValidCheckDigit("75960609558X"))
     }
+
+    @Test
+    fun testParseOrNullIsNullWithoutABarcode() {
+        // When / Then: a copy may have none (FEAT-55)
+        assertEquals(ComicBookBarcode(upc, "00111"), ComicBookBarcode.parseOrNull("${upc}00111"))
+        assertNull(ComicBookBarcode.parseOrNull(null))
+        assertNull(ComicBookBarcode.parseOrNull(""))
+        assertNull(ComicBookBarcode.parseOrNull("12345"))
+    }
 }

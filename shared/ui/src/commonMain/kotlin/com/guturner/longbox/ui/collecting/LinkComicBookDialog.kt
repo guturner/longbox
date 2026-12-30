@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -20,21 +19,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guturner.longbox.domain.collecting.entities.ComicBook
 import com.guturner.longbox.domain.collecting.entities.ComicBookSeriesSummary
-import com.guturner.longbox.domain.common.CalendarDate
 import com.guturner.longbox.presentation.collecting.states.LinkComicBookState
 import com.guturner.longbox.presentation.collecting.states.LinkComicBookStep
 import com.guturner.longbox.presentation.collecting.views.LinkComicBookViewModel
 import com.guturner.longbox.presentation.common.Loadable
-import com.guturner.longbox.ui.components.CoverImage
+import com.guturner.longbox.ui.components.IssueCandidate
 import com.guturner.longbox.ui.components.SearchTextField
-
-/** Test tag on each issue the scan can be linked to. */
-internal const val LINK_CANDIDATE_TAG = "link-candidate"
 
 /**
  * Links a scan Metron couldn't match to its comic by hand (FIX-93): find the series, then the issue, then pick it by
@@ -165,7 +159,7 @@ private fun BarcodeMatches(
         } else {
             Hint("Metron lists this barcode on these issues, one a year. Tap the one in your hand, or search below.")
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
-                items(matches.value, key = { it.id.value }) { comic -> Candidate(comic, enabled = !state.isLinking, onLink = onLink) }
+                items(matches.value, key = { it.id.value }) { comic -> IssueCandidate(comic, enabled = !state.isLinking, onPick = onLink) }
             }
         }
     }
@@ -202,43 +196,12 @@ private fun IssueStep(
         } else {
             Hint("Tap the issue that matches your copy.")
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-                items(issues.value, key = { it.id.value }) { comic -> Candidate(comic, enabled = !state.isLinking, onLink = onLink) }
+                items(issues.value, key = { it.id.value }) { comic -> IssueCandidate(comic, enabled = !state.isLinking, onPick = onLink) }
             }
         }
     }
     if (state.isLinking) Hint("Linking…")
 }
-
-/** One issue to link to, picked by its cover. Older books have no store date, so their cover date shows instead. */
-@Composable
-private fun Candidate(
-    comic: ComicBook,
-    enabled: Boolean,
-    onLink: (ComicBook) -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled) { onLink(comic) }
-            .padding(vertical = 6.dp)
-            .testTag(LINK_CANDIDATE_TAG),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        CoverImage(comic.coverA.imageUrl, contentDescription = comic.displayTitle, modifier = Modifier.width(56.dp))
-        Column {
-            Text(comic.displayTitle, style = MaterialTheme.typography.bodyLarge)
-            val date = comic.storeDate?.let { "In stores $it" } ?: comic.coverDate?.let { "Cover date ${coverMonth(it)}" }
-            listOfNotNull(comic.title, date, comic.upc?.let { "Metron's barcode: $it" })
-                .forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
-        }
-    }
-}
-
-/** As a cover prints it: "Aug 1979". */
-internal fun coverMonth(date: CalendarDate): String = "${MONTHS[date.month - 1]} ${date.year}"
-
-private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 @Composable
 private fun Hint(text: String) {

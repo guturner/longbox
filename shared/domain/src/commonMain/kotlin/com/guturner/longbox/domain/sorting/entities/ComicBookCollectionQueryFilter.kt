@@ -38,7 +38,7 @@ data class ComicBookCollectionQueryFilter(
                 // Show pending/local entries in the viewed container even before metadata resolves.
                 true
             } else {
-                isEmpty || (text.isNotBlank() && comicBookCollectionEntry.scannedBarcode.contains(text.trim()))
+                isEmpty || (text.isNotBlank() && comicBookCollectionEntry.scannedBarcode.orEmpty().contains(text.trim()))
             }
 
         if (seriesIds.isNotEmpty() && comicBook.series.id !in seriesIds) return false

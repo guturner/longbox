@@ -103,4 +103,13 @@ class PriceCheckComicBookUseCaseTest {
         // Then
         assertEquals(PriceCheck("Batman", "2", cover = "1:25 Ratio"), useCase.startingPoint(entry))
     }
+
+    @Test
+    fun testACopyWithoutABarcodeIsPricedAsItsComic() {
+        // Given: added by title, so nothing says which printing it is (FEAT-55)
+        val copy = Fixtures.comicBookCollectionEntry(batman2, addedAtMillis = 1).copy(scannedBarcode = null)
+
+        // When / Then
+        assertEquals(PriceCheck("Batman", "2"), useCase.startingPoint(copy))
+    }
 }

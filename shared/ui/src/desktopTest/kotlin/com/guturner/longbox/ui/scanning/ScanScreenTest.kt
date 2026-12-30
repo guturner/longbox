@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import com.guturner.longbox.domain.collecting.usecases.AddComicBookToCollectionUseCase
 import com.guturner.longbox.domain.common.ApplicationError
 import com.guturner.longbox.domain.scanning.constants.ComicBookBarcodeFormat
 import com.guturner.longbox.domain.scanning.usecases.CheckComicBookOwnershipUseCase
@@ -19,7 +20,9 @@ import com.guturner.longbox.domain.scanning.usecases.QueueComicBookScanUseCase
 import com.guturner.longbox.domain.sorting.constants.ContainerKind
 import com.guturner.longbox.domain.sorting.usecases.CheckContainerRoomUseCase
 import com.guturner.longbox.presentation.scanning.constants.ScanMode
+import com.guturner.longbox.presentation.scanning.views.ManualCatalogLookupViewModel
 import com.guturner.longbox.presentation.scanning.views.ScanViewModel
+import com.guturner.longbox.ui.FakeCatalogSearch
 import com.guturner.longbox.ui.FakeLibrary
 import com.guturner.longbox.ui.ScannerContent
 import com.guturner.longbox.ui.await
@@ -28,7 +31,7 @@ import com.guturner.longbox.ui.click
 import com.guturner.longbox.ui.containerNamed
 import com.guturner.longbox.ui.copyOf
 import com.guturner.longbox.ui.issue
-import com.guturner.longbox.ui.scanning.ManualEntryDialog
+import com.guturner.longbox.ui.scanning.ManualLookupDialog
 import com.guturner.longbox.ui.scanning.ScanScreen
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,7 +44,7 @@ class ScanScreenTest {
 
     private val stack = containerNamed("New Comics", ContainerKind.STACK)
     private val longBox = containerNamed("Long Box 1", ContainerKind.LONG_BOX)
-    private val batman = copyOf(issue("Batman", 1), id = "batman")
+    private val batman = copyOf(issue("Batman", 1), id = "batman", barcode = BATMAN_BARCODE)
     private val library = FakeLibrary(listOf(batman), listOf(stack, longBox))
     private var now = 0L
     private var closes = 0
@@ -55,6 +58,14 @@ class ScanScreenTest {
         checkContainerRoomUseCase = CheckContainerRoomUseCase(library, library),
     )
 
+    /** The other side of the typed lookup, by title; ManualLookupDialogTest covers it. */
+    private fun catalogLookup() = ManualCatalogLookupViewModel(
+        FakeCatalogSearch(),
+        library,
+        AddComicBookToCollectionUseCase(library),
+        CheckContainerRoomUseCase(library, library),
+    )
+
     private val camera = object : ScannerContent {
         @Composable
         override fun Content(
@@ -62,7 +73,7 @@ class ScanScreenTest {
             onDetected: (mainCode: String, addOn: String?) -> Boolean,
             onClose: () -> Unit,
         ) = Column {
-            Button(onClick = { onDetected(batman.scannedBarcode.take(12), batman.scannedBarcode.drop(12)) }) { Text("Read Batman") }
+            Button(onClick = { onDetected(BATMAN_BARCODE.take(12), BATMAN_BARCODE.drop(12)) }) { Text("Read Batman") }
             Button(onClick = { onDetected("761941385495", "00211") }) { Text("Read Superman") }
         }
     }
@@ -147,7 +158,7 @@ class ScanScreenTest {
     fun testABarcodeIsTypedWhereThereIsNoCamera() = runComposeUiTest {
         // Given
         val viewModel = viewModel()
-        setContent { ManualEntryDialog(viewModel, onDismiss = { closes++ }) }
+        setContent { ManualLookupDialog(viewModel, catalogLookup(), onDismiss = { closes++ }) }
         val (code, addOn) = "UPC (11 or 12 digits)" to "2- or 5-digit Code"
 
         // When: digits only are kept
@@ -175,7 +186,7 @@ class ScanScreenTest {
         val viewModel = viewModel()
 
         // When
-        setContent { ManualEntryDialog(viewModel, onDismiss = {}) }
+        setContent { ManualLookupDialog(viewModel, catalogLookup(), onDismiss = {}) }
 
         // Then: both fields are as long as each other, and Add ends where they do
         val upc = onNodeWithText("UPC (11 or 12 digits)").getUnclippedBoundsInRoot()
@@ -192,10 +203,10 @@ class ScanScreenTest {
         // Given
         library.containers.value = emptyList()
         val viewModel = viewModel()
-        setContent { ManualEntryDialog(viewModel, onDismiss = {}) }
+        setContent { ManualLookupDialog(viewModel, catalogLookup(), onDismiss = {}) }
 
         // When
-        onNodeWithText("UPC (11 or 12 digits)").performTextInput(batman.scannedBarcode)
+        onNodeWithText("UPC (11 or 12 digits)").performTextInput(BATMAN_BARCODE)
         click("Add")
 
         // Then
@@ -238,5 +249,9 @@ class ScanScreenTest {
         now += 60_000
         click("Read Batman")
         awaitText("You have 2 copies of \"Batman (2024) #1\". Add another copy?").assertExists()
+    }
+
+    private companion object {
+        const val BATMAN_BARCODE = "75960609558200111"
     }
 }

@@ -16,7 +16,7 @@ import com.guturner.longbox.domain.common.ContainerId
 object ComicBookCollectionEntryMapper {
     fun asComicBookCollectionEntryDto(entry: ComicBookCollectionEntry): ComicBookCollectionEntryDto = ComicBookCollectionEntryDto(
         id = entry.id.value,
-        scannedBarcode = entry.scannedBarcode,
+        scannedBarcode = entry.scannedBarcode.orEmpty(),
         state = entry.state.name,
         comicBook = entry.comicBook?.let(::asComicBookDto),
         ownedCoverName = entry.ownedCoverName,
@@ -42,7 +42,7 @@ object ComicBookCollectionEntryMapper {
 
         return ComicBookCollectionEntry(
             id = ComicBookCollectionEntryId(dto.id),
-            scannedBarcode = dto.scannedBarcode,
+            scannedBarcode = dto.scannedBarcode.ifEmpty { null },
             state = state,
             comicBook = dto.comicBook?.let(::asComicBook),
             ownedCoverName = dto.ownedCoverName,

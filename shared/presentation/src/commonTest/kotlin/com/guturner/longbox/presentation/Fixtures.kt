@@ -43,7 +43,7 @@ object Fixtures {
             } else {
                 ComicBookCollectionEntryLifecycleState.IN_STACK
             },
-        scannedBarcode: String = "75960609558200111",
+        scannedBarcode: String? = "75960609558200111",
         ownedCoverName: String? = null,
         addedAtEpochMillis: Long = 0,
         containerId: ContainerId? = null,

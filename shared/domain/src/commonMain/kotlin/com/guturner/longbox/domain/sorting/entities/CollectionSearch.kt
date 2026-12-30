@@ -263,7 +263,8 @@ object CollectionSearch {
     ) = operator in field.operators || operator in setOf(SearchOperator.IS, SearchOperator.IS_NOT, SearchOperator.EQUALS, SearchOperator.NOT_EQUALS)
 
     /**
-     * The values a comic has for [field]; empty when it has none (an unresolved scan has only its barcode). Its arcs
+     * The values a comic has for [field]; empty when it has none (an unresolved scan has only its barcode, and a comic
+     * added by its title may have no barcode, FEAT-55). Its arcs
      * go by their names and the user's [aliases] for them alike (FEAT-46), as its title and issue number go by the
      * catalog's and the user's own for the issue (FEAT-48).
      */
@@ -284,7 +285,7 @@ object CollectionSearch {
             SearchField.CHARACTER -> comic?.characters?.map { it.name }.orEmpty()
             SearchField.YEAR -> listOfNotNull((comic?.storeDate ?: comic?.coverDate)?.year?.toString())
             SearchField.CONTAINER -> listOfNotNull(entry.containerName)
-            SearchField.BARCODE -> listOf(entry.scannedBarcode)
+            SearchField.BARCODE -> listOfNotNull(entry.scannedBarcode)
         }
     }
 

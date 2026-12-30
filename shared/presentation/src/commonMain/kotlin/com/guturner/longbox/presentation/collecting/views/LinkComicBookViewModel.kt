@@ -9,7 +9,6 @@ import com.guturner.longbox.domain.collecting.repositories.ComicBookCatalogSearc
 import com.guturner.longbox.domain.collecting.usecases.LinkComicBookUseCase
 import com.guturner.longbox.domain.common.Result
 import com.guturner.longbox.domain.scanning.entities.ComicBookBarcode
-import com.guturner.longbox.domain.scanning.results.ComicBookBarcodeParseResult
 import com.guturner.longbox.presentation.collecting.states.LinkComicBookState
 import com.guturner.longbox.presentation.collecting.states.LinkComicBookStep
 import com.guturner.longbox.presentation.common.Loadable
@@ -37,11 +36,13 @@ class LinkComicBookViewModel(
     private val searchDebounceMillis: Long = SEARCH_DEBOUNCE_MILLIS,
 ) : ViewModel() {
 
-    private val barcode = (ComicBookBarcode.parse(entry.scannedBarcode) as? ComicBookBarcodeParseResult.Valid)?.barcode
+    /** Only a scan can be linked, so there is one; a copy without a barcode has its comic already (FEAT-55). */
+    private val scannedBarcode = entry.scannedBarcode.orEmpty()
+    private val barcode = ComicBookBarcode.parseOrNull(scannedBarcode)
 
     private val mutableState = MutableStateFlow(
         LinkComicBookState(
-            scannedBarcode = entry.scannedBarcode,
+            scannedBarcode = scannedBarcode,
             isPeriodical = barcode?.isPeriodical == true,
             issueNumber = barcode?.issueNumberHint?.toString().orEmpty(),
         ),
@@ -60,7 +61,7 @@ class LinkComicBookViewModel(
     fun loadBarcodeMatches() {
         viewModelScope.launch {
             mutableState.update { it.copy(barcodeMatches = Loadable.Loading) }
-            val matches = catalogSearchRepository.searchIssuesByBarcode(entry.scannedBarcode).toLoadable()
+            val matches = catalogSearchRepository.searchIssuesByBarcode(scannedBarcode).toLoadable()
             mutableState.update { it.copy(barcodeMatches = matches) }
         }
     }

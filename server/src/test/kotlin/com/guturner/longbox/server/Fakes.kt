@@ -160,6 +160,22 @@ class FakeComicBookCollectionStore : ComicBookCollectionStore {
         return id to false
     }
 
+    override suspend fun insertWithoutBarcode(
+        userId: UUID,
+        issueId: Long,
+        addedAt: Instant,
+        clientMutationId: String?,
+    ): Pair<UUID, Boolean> {
+        clientMutationId?.let { scansByMutation[userId to it] }?.let { return it }
+        val existingId = rows.keys.firstOrNull { owners[it] == userId && rows.getValue(it).run { scannedBarcode == null && comicBook?.id?.value == issueId } }
+        val id = existingId ?: givenEntry(
+            userId,
+            Fixtures.comicBookCollectionEntry(UUID.randomUUID(), scannedBarcode = null, addedAt = addedAt).filed(issueId, null, linkedByHand = false),
+        )
+        if (existingId != null) rows[id] = rows.getValue(id).run { copy(copyCount = copyCount + 1) }
+        return (id to (existingId != null)).also { done -> clientMutationId?.let { scansByMutation[userId to it] = done } }
+    }
+
     override suspend fun find(
         userId: UUID,
         entryId: UUID,
@@ -244,7 +260,8 @@ class FakeComicBookCollectionStore : ComicBookCollectionStore {
         everyCopy: Boolean,
     ): List<UUID>? {
         if (owners[entryId] != userId) return null
-        if (everyCopy) barcodeLinks[userId to rows.getValue(entryId).scannedBarcode] = BarcodeLink(issueId, ownedCoverName)
+        val code = rows.getValue(entryId).scannedBarcode ?: return null
+        if (everyCopy) barcodeLinks[userId to code] = BarcodeLink(issueId, ownedCoverName)
         // Copies the catalog matched itself are left alone.
         val filed = if (everyCopy) copiesWithTheCodeOf(entryId).filter { rows.getValue(it).run { comicBook == null || isLinkedByHand } } else listOf(entryId)
         filed.forEach { rows[it] = rows.getValue(it).filed(issueId, ownedCoverName, linkedByHand = true) }
@@ -257,7 +274,8 @@ class FakeComicBookCollectionStore : ComicBookCollectionStore {
         everyCopy: Boolean,
     ): List<UUID>? {
         if (owners[entryId] != userId) return null
-        if (everyCopy) barcodeLinks.remove(userId to rows.getValue(entryId).scannedBarcode)
+        val code = rows.getValue(entryId).scannedBarcode ?: return null
+        if (everyCopy) barcodeLinks.remove(userId to code)
         val requeued = copiesWithTheCodeOf(entryId).filter { rows.getValue(it).isLinkedByHand && (everyCopy || it == entryId) }
         requeued.forEach { id ->
             rows[id] = rows.getValue(id).copy(

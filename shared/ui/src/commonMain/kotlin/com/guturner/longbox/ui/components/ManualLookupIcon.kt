@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /**
- * A comic book's silhouette with a question mark cut out of it, for Manual UPC Lookup (FEAT-53). The corner box and
+ * A comic book's silhouette with a question mark cut out of it, for Manual Lookup (FEAT-53). The corner box and
  * title bars cut out at the top make it a comic rather than a sheet of paper. Drawn in black and tinted by
  * [androidx.compose.material3.Icon], like [BarcodeIcon].
  */

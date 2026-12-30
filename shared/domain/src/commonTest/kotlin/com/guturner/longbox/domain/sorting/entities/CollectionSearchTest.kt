@@ -144,7 +144,7 @@ class CollectionSearchTest {
     fun testABarcodeFindsItsComic() {
         // Then: all 17 digits find the one issue; the 12-digit UPC alone finds every issue printed with it
         assertEquals(listOf(batman45), hits("barcode = ${batman45.scannedBarcode}"))
-        assertEquals(all, hits("barcode = ${batman45.scannedBarcode.take(12)}"))
+        assertEquals(all, hits("barcode = ${batman45.scannedBarcode?.take(12)}"))
     }
 
     @Test
@@ -384,12 +384,26 @@ class CollectionSearchTest {
     @Test
     fun testABarcodeMatchesAnyIssueOfItsUpcButNoPartOfAnAddOn() {
         // Given
-        val barcode = batman30.scannedBarcode
+        val barcode = batman30.scannedBarcode.orEmpty()
 
         // Then
         assertTrue(batman30 in hits("barcode IS ${barcode.take(12)}"))
         assertEquals(emptyList(), hits("barcode IS ${barcode.take(14)}"))
         assertEquals(emptyList(), hits("barcode IS batman"))
         assertFalse(batman30 in hits("barcode IS NOT ${barcode.take(12)}"))
+    }
+
+    @Test
+    fun testAComicWithoutABarcodeIsFoundByEverythingElse() {
+        // Given (FEAT-55)
+        val withoutBarcode = batman30.copy(scannedBarcode = null)
+        fun finds(text: String) = CollectionSearch.matches(withoutBarcode, CollectionSearch.parse(text))
+
+        // Then
+        assertTrue(finds("series IS Batman"))
+        assertTrue(finds("bane"))
+        assertFalse(finds("barcode = 759606095582"))
+        assertFalse(finds("null"))
+        assertTrue(finds("barcode != 759606095582"))
     }
 }
