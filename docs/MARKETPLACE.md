@@ -1,4 +1,4 @@
-# Marketplace (FEAT-42)
+# Marketplace
 
 Longbox has two marketplace integrations, both behind domain interfaces so another marketplace can be added
 next to eBay:
@@ -8,8 +8,9 @@ next to eBay:
 | `ComicBookMarketplaceLinkRepository` | Links into the marketplace's own site: a search, and its sold listings | `EbayMarketplaceLinks` (client) | No |
 | `ComicBookMarketplaceRepository` | Live listings for a price check | `EbayMarketplace` (server, Browse API), `LongboxApiMarketplaceRepository` (client) | Yes, on the server |
 
-**Find on eBay** (pull list long-press menu) builds a link, so it works with no setup. **Price Check**
-needs eBay keys on the server.
+**Find on eBay** (pull list long-press menu) builds a link, so it works with no setup.
+
+**Price Check** needs eBay keys on the server.
 
 ### Preferred sellers
 
