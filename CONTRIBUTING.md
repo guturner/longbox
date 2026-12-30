@@ -72,6 +72,14 @@ Guidelines that come with it:
   break this? A fake may count calls only where the call *is* the behaviour: a request to Metron or eBay (each one is
   rationed), polling, a refresh, or a change that must not have been sent. There's no mocking library, and ArchUnit
   keeps it that way.
+  > 💡**Mocks vs. Fakes?** What's the difference? Consider a chef rehearsing for an upcoming restaurant opening. Both Mocks and Fakes setup a fake restaurant for the team to practice in; however, what happens when the waiter takes an order to the kitchen changes.
+  >
+  > A Mock would have the waiter take a pre-prepared food order to the fake kitchen. After handing it in, the kitchen staff would return a piece of paper listing the food they prepared.
+  > 
+  > A Fake would have the waiter actually go through the motions of asking a fake customer for their order, taking it back to the fake kitchen, and the chef actually putting together a fake order with plastic food to return to the customer.
+  >
+  > Why does it matter? A Mock tests the *interaction* (did the waiter say the right things to the kitchen?), a Fake tests the *outcome* (did the customer get the right meal?). Some waiters (or software services) work in different ways, but they still reach the same outcome - that's what matters.
+  
 - **Fakes work.** A `Fake*` keeps state and follows the real thing's rules, so tests read it back like the real one. A
   fake store's rules are proven by its `*StoreContract`, and a fake client repository's by its
   `*RepositoryContract` in `shared/testing`; add a rule there first, and every side has to keep it. The clients' shared fakes are in
