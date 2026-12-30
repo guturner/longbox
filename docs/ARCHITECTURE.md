@@ -1,62 +1,41 @@
-# Architecture
+# Longbox Architecture
 
-## Rings (Clean Architecture)
+Longbox implements Robert C. Martin's [Clean Architecture](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html).
 
-Source-code dependencies point inward only: the Dependency Rule ([UWaterloo CS 346, *Clean Architecture*](https://student.cs.uwaterloo.ca/~cs346/site/slides/clean-architecture.pdf), after R. C. Martin). Inner rings declare interfaces ("ports"), and outer rings implement them (dependency inversion). Wiring happens in one composition root per process.
+## Clean Architecture
+
+Source-code dependencies point inward only: the Dependency Rule. Inner rings declare interfaces ("ports"), and outer rings implement them (dependency inversion). Wiring happens in one composition root per process.
 
 How the tests sit on these rings is in [TESTING.md](TESTING.md).
 
-```
-                 ┌─────────────────────────── frameworks & drivers ───────────────────────────┐
-                 │ androidApp   desktopApp   webApp           server (Ktor, Postgres, Metron)   │
-                 │   │ CameraX+ZXing │ browser sign-in│ cookies │ routes, JDBC, MetronClient   │
-                 │   └──────┬────────┴──────┬─────────┘         │                               │
-                 │      :shared:ui (Compose MP screens, AppGraph = client composition root)    │
-                 │          │                                    │                               │
-                 │  :shared:presentation (ViewModels)   :shared:data (Ktor client, outbox,     │
-                 │          │                             cache, token ports, pull list)        │
-                 │          │            :shared:contract (HTTP DTOs + mappers)                 │
-                 │          └─────────────► :shared:domain ◄──────────────────────┘              │
-                 │      entities · use cases · ports (ComicBookCollectionRepository,            │
-                 │      ComicBookCatalogRepository, ComicBookBarcodeRepository,                 │
-                 │      ContainerRepository, SyncRepository, SessionRepository, …)              │
-                 └──────────────────────────────────────────────────────────────────────────────┘
-```
+<p align="center">
+  <img src="img/longbox-architecture.png" width="75%">
+</p>
 
 | Module | Ring | Depends on | Notes |
 |---|---|---|---|
-| `:shared:domain` | Entities + use cases | coroutines only | Barcode parsing, issue-number ordering, filters/facets and the collection search language, the rules a box, a pull list and an arc must meet (checked on the device and on the server), and the use cases: `ResolveBarcodeUseCase`, `CheckComicBookOwnershipUseCase`, `StreamWeeklyReleasesUseCase` and one per change the apps make. No framework imports. |
-| `:shared:contract` | Interface adapters | domain | One HTTP DTO definition shared by the server and the clients, so the wire format can't drift. |
-| `:shared:data` | Interface adapters | contract | `OfflineFirstComicBookCollectionRepository` (outbox + cache), `LongboxApiComicBookCatalogRepository`, `LongboxApiSessionRepository`, `OfflineFirstPullListRepository`, `KeyValueStoreDisplaySettingsRepository`, `LongboxApiClient`. |
-| `:shared:presentation` | Interface adapters | domain | ViewModels expose `StateFlow` UI state. They read repositories, and make every change through a use case. Never imports `:shared:data`. |
-| `:shared:ui` | Frameworks | presentation, data | Compose Multiplatform screens; `AppGraph` is the only client code that touches `:shared:data`, and it builds every ViewModel, so screens never see a repository or a use case. |
+| `:shared:domain` | Entities | Pure Kotlin | Barcode parsing; issue-number ordering; filters/facets and the collection search language; the rules a box, a pull list and an arc must meet (checked on the device and on the server). No framework imports. |
+| `:shared:contract` | Interface Adapters | Domain | One HTTP DTO definition shared by the server and the clients, so the wire format can't drift. |
+| `:shared:data` | Interface Adapters | Contract | `OfflineFirstComicBookCollectionRepository` (outbox + cache), `LongboxApiComicBookCatalogRepository`, `LongboxApiSessionRepository`, `OfflineFirstPullListRepository`, `KeyValueStoreDisplaySettingsRepository`, `LongboxApiClient`. |
+| `:shared:presentation` | Interface Adapters | Domain | ViewModels expose `StateFlow` UI state. They read repositories, and make every change through a use case. Never imports `:shared:data`. |
+| `:shared:ui` | Frameworks | Presentation, Data | Compose Multiplatform screens; `AppGraph` is the only client code that touches `:shared:data`, and it builds every ViewModel, so screens never see a repository or a use case. |
 | `:server` | Frameworks | contract | Ktor; `Application.module` is the server's composition root. Routes map the contract's DTOs to domain types and parse ids; services take domain types and declare the stores they need in `ports`, which `persistence` implements. The database keeps its own JSON formats (`CatalogRecords`, `PullListEntryRecord`), never the API's. |
-| `:shared:testing` | none (test code) | domain | The fakes and contracts the client modules' tests share. Nothing shipped depends on it. |
+| `:shared:testing` | Pure Kotlin (test code) | Domain | The fakes and contracts the client modules' tests share. Nothing shipped depends on it. |
 
 ### Enforced by tests
 
 The `:architecture` module runs [ArchUnit](https://www.archunit.org/) over the compiled classes of every JVM-built module, so `./gradlew build` fails when a rule is broken:
 
-- **Dependency Rule:** each layer may only use the layers listed in the table above. The Android app is imported from its build directory, since it isn't on a JVM classpath; the web app compiles to Wasm, so its imports are checked in the source. The app shells only hand `AppGraph` their platform (HTTP engine, storage, sign-in), never reaching the repositories, the contract or the server.
-- **Package-by-feature:** packages are `com.guturner.longbox.<layer>.<feature>.<role>` with a role the layer allows (for example `entities`, `repositories`, `usecases` in the domain), all lowercase, and **features don't depend on each other in cycles**. Shared code goes in `<layer>.common`; `:shared:ui` is grouped by feature only. In the domain the order is `common` ← `crediting` ← `collecting` ← `scanning`, `sorting`, `pulling` and the rest. For example, story arcs and issue numbers live in `collecting` because `ComicBook` uses them, and sorting builds on the collection rather than the other way round.
+- **Dependency Rule:** each layer may only use the layers listed in the table above.
+- **Package-by-feature:** packages are `com.guturner.longbox.<layer>.<feature>.<role>` with a role the layer allows (for example `entities`, `repositories`, `usecases` in the domain), all lowercase, and **features don't depend on each other in cycles**. Shared code goes in `<layer>.common`.
 - **Domain:** plain Kotlin (coroutines and the standard library only), with no mutable globals or dispatchers; `repositories` hold interfaces named `*Repository`; `usecases` hold `*UseCase` classes, and only use cases depend on other use cases. `AppLogger` is the one known exception to the mutable-globals rule, due to move out of the domain.
 - **Contract:** only kotlinx.serialization; every DTO is `@Serializable` and knows nothing of the domain; mappers are named `*Mapper`.
 - **Presentation:** no Compose or networking; ViewModels are named `*ViewModel` and live in `views` packages; they change data only through use cases.
-- **Data / UI:** data repositories implement the domain's interfaces, in `repositories` packages; `AppGraph` is the only UI code that touches `:shared:data`, Ktor, or the domain's repositories and use cases.
+- **Data / UI:** data repositories implement the domain's interfaces in `repositories` packages.
 - **Server:** `rest` goes through `services`, never `ports`, `persistence` or `clients`; services know nothing of the contract or of `persistence`; `ports` know nothing of their implementations; `persistence` and `clients` keep their own formats, never the contract's; the Metron, ComicVine and eBay clients are only reached through the domain's interfaces, wired in `Application.module`.
 - **Tests:** no mocking libraries or `Mock*` classes; every `Fake*Store` runs the same `*StoreContract` as its `Jdbc*Store`, and every fake `ContainerRepository` the same contract as the real one; route tests run the whole server. See [How Longbox is tested](../CONTRIBUTING.md#how-longbox-is-tested).
 
-**Why Kotlin Multiplatform plus Compose Multiplatform for all three clients:** Android, desktop (JVM) and server-side JVM are *Stable* targets, and Compose UI is Stable on Android and desktop. Web on Kotlin/Wasm is *Beta* ([kotlinlang.org, stability of supported platforms](https://kotlinlang.org/docs/multiplatform/supported-platforms.html)). Beta is acceptable for a personal web client. If it bites, shared code can move to Kotlin/JS (Stable), but the same page doesn't list Compose UI for it, so the screens would need another answer.
-
-**Windows packaging:** `./gradlew :desktopApp:packageInstaller` (on Windows) builds an MSI through `jpackage`, with a private JRE and a per-user install. Its pages, wording and art are in `desktopApp/installer/`; `scripts/gen-installer-art.sh` redraws the art from the logo. An upgrade keeps the folder and shortcuts picked the first time. [SIGNING.md](SIGNING.md) covers signing.
-
-**DI:** explicit constructor injection. `AppGraph` (clients) and `Application.module` (server) are readable, single-file object graphs, and no DI framework leaks into the inner rings.
-
-## Data source
-
-**Metron** (metron.cloud) is a free community API with a `upc` filter that matches the main *or variant* cover. It has store (release) dates, story arcs, credits, variants and creator bios. See [DATA-SOURCES.md](DATA-SOURCES.md).
-
-## The scan pipeline
+## The "Scan a Comic Book" Pipeline
 
 ```
 camera ─► ZXing (UPC-A + EAN-5) ─► QueueComicBookScanUseCase (validates check digit, offline)
@@ -70,26 +49,24 @@ camera ─► ZXing (UPC-A + EAN-5) ─► QueueComicBookScanUseCase (validates 
       ─► client refreshes ─► cache replaced with the server's copy
 ```
 
-Metron allows 20 requests/minute (burst) and 5,000/day (sustained). These are the `DEFAULT_THROTTLE_RATES` in Metron's `settings.py`. A new comic costs about two requests (UPC search plus issue detail), and more when the exact code isn't listed, since each form tried is another search. So the server accepts scans instantly and resolves them in the background. Books not in Metron yet (common in release week) are rechecked daily for 14 days.
+## Offline-First (Roaming Mode)
 
-## Offline-first (roaming)
-
-The NAS is only reachable at home (or over a VPN). Each client follows Android's **lazy writes** strategy: write to local storage first, then notify the network at the earliest opportunity. The guide calls this *the correct choice when the data is critical to the app*, and treats the local data source as the canonical source of truth for reads ([developer.android.com, offline-first](https://developer.android.com/topic/architecture/data-layer/offline-first); a vendor source, there's no .org equivalent).
+The NAS is only reachable at home (or over a VPN like Tailscale). Each client follows Android's **lazy writes** strategy: write to local storage first, then notify the network at the earliest opportunity. The guide calls this *the correct choice when the data is critical to the app*, and treats the local data source as the canonical source of truth for reads ([developer.android.com, offline-first](https://developer.android.com/topic/architecture/data-layer/offline-first)).
 
 - **Read path:** `observeComicBookCollectionEntries()` = cached server library ⊕ queued local adds ⊖ queued removals.
 - **Write path:** the outbox is persisted *before* the UI is updated, using atomic file replace (`AtomicFile` on Android, `ATOMIC_MOVE` on Windows), so a crash never loses a scan.
 - **Reconnect:** probe every 30 s while away and on every `onResume`. When `/healthz` (which also pings Postgres) returns 200, replay in order, then fetch the library and replace the cache.
 - **Idempotency:** each queued scan has a device-generated UUID (`clientMutationId`). The server keeps it, on the entry the scan created or in `collection_rescan` if it added a copy or retried a lookup, so a replay after a dropped connection can never add a duplicate or count a copy twice. Deletes are idempotent (404 on replay counts as done).
 - **Conflicts:** none in practice. Adds are append-only and deletes target server ids, and the server stays the source of truth.
-- **Why no Kafka or SQS:** the queue has to be reachable when *nothing else is*. A broker on the NAS is offline when you are, and SQS needs an internet connection the shop basement may not have. The server-side lookup queue lives in Postgres (`FOR UPDATE SKIP LOCKED`), so the stack needs no broker.
+- **Why no Kafka or SQS:** the queue has to be reachable when *nothing else is*. A broker on the NAS is offline when you are, and SQS needs an internet connection the comic shop basement may not have. The server-side lookup queue lives in Postgres (`FOR UPDATE SKIP LOCKED`), so the stack needs no broker.
 
-### "Already In Collection?" in a shop
+### "Already In Collection?" (In Roaming Mode)
 
 `CheckComicBookOwnershipUseCase` runs only against the cached library plus the outbox. Because the barcode encodes series (UPC) and issue/cover/printing (supplement), it can tell apart *you own this exact copy*, *you own this issue but a different cover/printing*, and *not owned*. A 1976–1993 newsstand code names only a month, so a match on one is a fourth case: *you may own this* ([why](DATA-SOURCES.md#barcode-format)). Tapping **I bought it** queues an add that syncs when you get home.
 
-## Background tasks
+## Background Tasks
 
-Anything the apps do asynchronously that changes the account's data, or keeps the device in step with it, is an `AsyncTask` (`domain/tasking`, FEAT-52): it has a `summary`, and can `pause`, `resume` and `stop`. The Tasks screen (Menu → Tasks, or any "Syncing…" message) lists them all, and the ones that finished since the app opened.
+Anything the apps do asynchronously that changes the account's data, or keeps the device in step with it, is an `AsyncTask` (`domain/tasking`): it has a `summary`, and can `pause`, `resume` and `stop`. The Tasks screen (Menu → Tasks, or any "Syncing…" message) lists them all, and the ones that finished since the app opened.
 
 A repository that works in the background implements `AsyncTaskRepository.observeTasks()` for its own work, and `AppGraph` lists it in `CombinedAsyncTaskRepository`. Do both for anything new, and it's on the screen.
 
@@ -106,9 +83,9 @@ A repository that works in the background implements `AsyncTaskRepository.observ
 - What waits on the device keeps its pause there, next to it, so it's still paused after a restart. A lookup's pause is the server's: `PUT /api/v1/collection/{entryId}/lookup`.
 - Not tasks: a screen fetching what it shows, a change saved in one request while you wait, and the server's own upkeep (refreshing details, clearing old usage), which belongs to no account.
 
-## Container grid layout
+## Container Grid Layout
 
-Containers are arranged in a sparse grid, 12 to a shelf (`ShelfLayout.SLOTS_PER_SHELF`, FEAT-50), shared by every device on the account. The layout is a `List<String?>` (slot map) where each index is one slot and `null` means empty. This lets the user leave gaps anywhere, unlike the previous shelf-break model which could only mark row starts.
+Containers are arranged in a sparse grid, 12 to a shelf (`ShelfLayout.SLOTS_PER_SHELF`), shared by every device on the account. The layout is a `List<String?>` (slot map) where each index is one slot and `null` means empty. This lets the user leave gaps anywhere.
 
 ```
 ContainerRepository.observeContainerSlotMap(): Flow<List<String?>>   ← derived from the cached containers
@@ -123,9 +100,9 @@ A move made while the server is unreachable is kept on the device (key `shelf-la
 
 Before layouts synced, each device kept its own under `slot-map-v1`. On first launch after updating, that layout is sent once with `onlyIfUnarranged`: the server saves it only if the account's shelves are still in creation order, so the first device to update keeps its arrangement and the rest adopt it. The old key is then deleted.
 
-### Counts while the library syncs
+### Container Counts
 
-A container's count comes from the comics on the device, not from the server. The containers arrive in one quick
+A container's count comes from the comic books on the device, not from the server. The containers arrive in one quick
 request, though, while the library is only fetched once the whole outbox has been replayed, so after a lot of changes
 they can be well ahead of it. `Container.countedAtEpochMillis` says when the server counted, and
 `Container.isAheadOfLibrary` compares that with the library's last sync: until the library catches up, the shelves show
@@ -133,7 +110,7 @@ the server's count when it's higher, with an hourglass on the container, and ope
 rather than that it's empty (FIX-102). Scans queued on the device show the hourglass too while the server is reachable.
 `ContainerViewModel` fetches the library once whenever newer containers turn out to be ahead of it.
 
-## Comic book dividers
+## Comic Book Dividers
 
 A box (never a stack) can hold dividers between its comics (FEAT-47), saved with the container so every device shows
 them: `Container.dividers`, each a `ComicBookDivider` with an optional title of up to 12 characters, a colour, and a
