@@ -1,4 +1,4 @@
-# Signing in
+# Signing in to Longbox
 
 Everyone signs in to a Longbox server with Google, through that server. The apps are told only the server's address; the
 server has its own Google client, from its owner's Google Cloud project, and an allow-list of accounts.
@@ -28,14 +28,6 @@ One client covers Android, Windows and the web.
    | `PUBLIC_URL` | only if your reverse proxy doesn't pass on the `Host` header, or an `X-Forwarded-Host`: the server's address. It's then used for everyone, so a server with two addresses can sign people in at only this one |
 
 Then install an app, type the server's address, and sign in.
-
-## Updating a server from before this (FIX-103)
-
-Until then, the web and Android apps had Longbox's author's own client id built in, and Windows asked for one.
-
-- **Do the setup above.** If you already have a *Web application* client, add the redirect URIs to it and use its id and secret.
-- **Keep `GOOGLE_CLIENT_IDS`** until every app is updated: it's what lets older ones sign in. After that it can go.
-- Whoever is signed in stays signed in, whether or not the server is set up yet. Until it is, only apps from before this can sign in anew.
 
 ## When it doesn't work
 
