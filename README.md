@@ -36,7 +36,7 @@ Longbox is a **physical comic book** collection management suite. It is designed
 | 🆕 | **New Releases** | This week's covers, streamed in publisher by publisher. |
 | 📋 | **Pull List** | Follow publishers, series or single issues. Long-press an issue → **Find on eBay**, preferred sellers first. |
 | 💲 | **Price Check** | Pick printing, cover, grade, raw or slabbed → live eBay listings, plus a link to what copies sold for on eBay. |
-| 🌈 | **Story arcs** | ComicVine's or Metron's arcs and events, or your own, shown on covers in colour. Your comics' arcs join your list by themselves; give any an alias to sort and search by. |
+| 🌈 | **Story arcs** | ComicVine's or Metron's arcs and events, or your own, shown on covers in color. Your comics' arcs join your list by themselves; give any an alias to sort and search by. |
 | 🔌 | **Integrations** | Turn ComicVine and eBay on or off, or swap who does what, in one [`integrations.yml`](docs/INTEGRATIONS.md). |
 
 ## 🚀 Running Longbox
