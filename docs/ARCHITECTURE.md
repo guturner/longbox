@@ -1,6 +1,6 @@
 # Longbox Architecture
 
-Longbox implements Robert C. Martin's [Clean Architecture](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html). This domain-scentric architecture protects the business logic from changes to frameworks, data providers, and other outside influence.
+Longbox implements Robert C. Martin's [Clean Architecture](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html). This domain-centric architecture protects the business logic from changes to frameworks, data providers, and other outside influence.
 
 ## Clean Architecture
 
