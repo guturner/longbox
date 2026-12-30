@@ -1,18 +1,22 @@
-# How Longbox is tested, and why
+# Testing Longbox
 
-Three ideas shape Longbox's tests. Each answers a different question, so they don't compete:
+Three ideas shape Longbox's testing strategy. Each answers a different question, so they don't compete:
 
 | Idea | Decides | In Longbox |
 |---|---|---|
 | **Clean Architecture** | where a stand-in *can* go | at a port, or at an outside service's protocol. Nowhere else has a seam |
-| **Classicist testing** | how one test is written | real collaborators, then a check of the result or the state left behind |
-| **Testing honeycomb** | where most of the effort goes | for the server, through its API on a real database |
+| **Classicist Testing** | how one test is written | real collaborators, then a check of the result or the state left behind |
+| **Testing Honeycomb** | where most of the effort goes | for the server, through its API on a real database |
 
-[CONTRIBUTING.md](../CONTRIBUTING.md#-tests-and-coverage) has the rules to follow when adding a test. This page is the reasoning.
+[CONTRIBUTING.md](../CONTRIBUTING.md#-tests-and-coverage) has the rules to follow when adding a test. This page explains the rationale.
 
-## The honeycomb, negotiated
+## The Testing Honeycomb
 
-Spotify's [honeycomb](https://engineering.atspotify.com/2018/01/testing-of-microservices/) is about testing *one service*: mostly **integration tests** that start it with its database and use its API, a few **implementation detail tests** for code that is complicated in itself, and as few as possible of what it calls **integrated tests**, which pass or fail by whether some other system is right.
+Spotify's [honeycomb](https://engineering.atspotify.com/2018/01/testing-of-microservices/) is about testing *one service*: mostly **integration tests** that start it with its database and use its API, a few **implementation detail tests** for code that is complicated in itself, and as few as possible of what it calls **integrated tests**, which pass or fail by whether some other system is available and bug-free.
+
+<p align="center">
+  <img src="img/honeycomb.png" width="50%">
+</p>
 
 Longbox has one service, `server`, and three clients that must work without it. So it takes the honeycomb where it fits:
 
@@ -20,16 +24,16 @@ Longbox has one service, `server`, and three clients that must work without it. 
 |---|---|
 | **Integration** (most) | Every `*RoutesTest`, `SecurityTest` and `ServerEndToEndTest` runs `Application.module`, exactly as `main` wires it, on a migrated Postgres, over HTTP (`longboxServer`). Metron, ComicVine, eBay, Google and the cover CDNs are stood in for at their protocol, so the real clients, caches and mappers run too. The JDBC stores and cached catalogs are tested on Postgres directly |
 | **Implementation detail** (some) | Barcodes, sorting, search, mappers, rate limiters, box dividers: rules with many cases, tested where they live |
-| **Integrated** (few) | `e2e`: the apps against the server. Kept small, but kept (below) |
+| **Integrated** (few) | `e2e`: the apps against the server. Kept small, but still kept (see below) |
 
 Where it departs from the original, on purpose:
 
 - **The domain keeps its own tests.** It isn't an implementation detail of the server: the phone runs the same rules offline. A business rule tested through an entity's or use case's public API is behaviour, not structure.
-- **Service tests keep their fakes.** They hold the rules with the most cases (limits, naming, retries), and their fakes are proven (below). Measured in December 2026, a service test took about 3 ms and a route test on the whole server about 160 ms, so moving them all would add some 30 seconds to every run for little: the route tests already prove the wiring and the SQL.
+- **Service tests keep their fakes.** They hold the rules with the most cases (limits, naming, retries), and their fakes are proven (see below).
 - **`e2e` stays.** Spotify avoids tests that need another team's system. Here both ends are ours and ship together, and offline sync, the riskiest thing Longbox does, only exists between them.
 - **Contract tests fill the gap honeycombs leave.** A stand-in is only as good as its likeness to the real thing, so each kind has something to hold it to it.
 
-## Classicist, and what keeps it honest
+## Classicist Testing
 
 Longbox takes the classicist side of [Mocks Aren't Stubs](https://martinfowler.com/articles/mocksArentStubs.html). The unit is a behaviour, not a class, and there's no mocking library. That's a house rule rather than part of the school, which allows mocks where a collaborator is awkward. It's stricter because a fake that works can be read back like the real thing, and can be held to a contract.
 
@@ -46,19 +50,9 @@ The weak point of this style is a fake that drifts from what it stands for. So:
 | `FakeComicVine` | answers captured from ComicVine |
 | Today's apps, standing in for older ones | `OldAppsTest`: what each release's apps sent, replayed against the server as it is now |
 
-**Not covered:** the smaller client fakes (sessions, aliases, catalog searches) have no contract, and the web app is compiled but not tested as Wasm: the shared code's tests run on the JVM.
+## Clean Architecture
 
-## Can it fail?
-
-A test that passes whatever the code does is worse than none, since it reads as cover. In December 2026 two journeys turned out to be like that: with the settings dialog's choices and the shelves' gestures disconnected, both still passed, as did nearly every screen test. Line coverage can't show this, because the lines did run.
-
-So break it and see: disconnect what the test is named for, and check that the test fails. It matters most for journeys, whose ending is easily something that was on screen all along, and for ownership checks, where a store may refuse to write a stranger's row, or only to show it. A test of the second kind has to look at the rows (`testAttachWritesNothingForSomeoneElsesComic`).
-
-Who owns what is tested twice over, deliberately. The store contracts, on Postgres, hold each query to it. `SecurityTest` sends every request that names something by its id as another account, and then as its owner, which shows it was the account that was refused. **Add new routes with an id in them there.**
-
-## On the rings
-
-From the inside out. Each ring's tests use the real code of the rings inside it.
+Each layer's tests use the real code of the layers inside it.
 
 | Ring | Modules | Tested by | Real | Stood in for |
 |---|---|---|---|---|
