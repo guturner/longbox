@@ -1,4 +1,4 @@
-# Integrations (FEAT-45)
+# Integrations
 
 Longbox gets its comic data from outside services. **`integrations.yml`** decides which service does each job,
 so you can switch providers with a one-line change, and turn off any but Metron, which the catalog needs.
@@ -42,18 +42,13 @@ from beside the compose file, at `/app/integrations.yml`. Restart the server aft
 ## Characters
 
 `characters` lists who appears in each issue, on its detail page, in the library's filter menu, and in the search bar
-(`character IS Batman`) (FEAT-49). Metron sends them with every issue, so it costs nothing extra; ComicVine sends
+(`character IS Batman`). Metron sends them with every issue, so it costs nothing extra; ComicVine sends
 them with the issue lookup it already makes for summaries and arcs.
 
 Like story arcs, a character's id belongs to its catalog, so choosing a character in the filter finds the comics
 that catalog credits them in. Pick one provider for `characters` to keep a character in one place: with
 `[comicvine, metron]`, an issue ComicVine hasn't linked shows Metron's cast, and the filter lists each catalog's
 Batman separately.
-
-Issues looked up before FEAT-49 have no characters yet. The background refresh fills them in by itself. When
-ComicVine does any of the detail jobs (`storyArcs`, `issueSummaries` or `characters`), the whole refresh, Metron's
-share included, goes at `backgroundRequestsPerHour`, and 0 turns all of it off. With Metron alone it's one issue every
-30 seconds (about 8 hours for a 1,000-comic library). Opening a comic fills in its own straight away.
 
 ## Switching story arcs between catalogs
 
@@ -97,7 +92,7 @@ arc searches each count separately). It also blocks clients that send bursts. Lo
 Running the server outside Docker, set `COMICVINE_API_KEY_FILE` (or `COMICVINE_API_KEY`) and
 `INTEGRATIONS_FILE` in its environment.
 
-## Rate limits and the API Monitor (FEAT-40)
+## Rate limits and the API Monitor
 
 Each provider's `limits` say what it allows and how much of that Longbox may spend:
 
