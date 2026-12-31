@@ -48,10 +48,10 @@ import com.guturner.longbox.ui.components.IssueCandidate
 /** The Manual Lookup dialog's width: room for "Add to Collection" and "Already In Collection?" side by side. */
 internal val MANUAL_LOOKUP_WIDTH = 440.dp
 
-/** What the comic in hand has to look it up by (FEAT-55): a barcode, or nothing but what's on its cover. */
+/** What the comic in hand has to look it up by (FEAT-55): a barcode, or, without one, its title. */
 private enum class LookupBy(val label: String) {
     UPC("UPC"),
-    NONE("None"),
+    TITLE("Title"),
 }
 
 /**
@@ -83,7 +83,10 @@ fun ManualLookupDialog(
                     Text(if (scanState.mode == ScanMode.ADD) "Add" else "Check")
                 }
 
-                LookupBy.NONE -> Button(onClick = catalogLookup::findIssues, enabled = lookupState.canFind) { Text("Find") }
+                // Checking reads the same as it does by UPC (FIX-105).
+                LookupBy.TITLE -> Button(onClick = catalogLookup::findIssues, enabled = lookupState.canFind) {
+                    Text(if (scanState.mode == ScanMode.ADD) "Find" else "Check")
+                }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
@@ -99,7 +102,7 @@ fun ManualLookupDialog(
                 )
                 when (lookupBy) {
                     LookupBy.UPC -> UpcFields(upc, { upc = it }, addOn, { addOn = it }, scanState, onAddChecked = scan::addCheckedComic)
-                    LookupBy.NONE -> CatalogFields(lookupState, scanState.mode, catalogLookup)
+                    LookupBy.TITLE -> CatalogFields(lookupState, scanState.mode, catalogLookup)
                 }
             }
         },
@@ -159,7 +162,7 @@ private fun UpcFields(
     }
 }
 
-/** The None side: publisher and title are picked from the catalog's as they're typed, then the issue by its cover. */
+/** The Title side: publisher and title are picked from the catalog's as they're typed, then the issue by its cover. */
 @Composable
 private fun ColumnScope.CatalogFields(
     state: ManualCatalogLookupState,

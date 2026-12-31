@@ -6,6 +6,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,7 +35,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** Manual Lookup's None side (FEAT-55), with the real view models: a comic with no barcode, found by what's on its cover. */
+/** Manual Lookup's Title side (FEAT-55), with the real view models: a comic with no barcode, found by what's on its cover. */
 @OptIn(ExperimentalTestApi::class)
 class ManualLookupDialogTest {
 
@@ -56,11 +59,14 @@ class ManualLookupDialogTest {
         setContent { ManualLookupDialog(scan, lookup, onDismiss = {}) }
     }
 
-    private fun ComposeUiTest.findConan() {
-        onNodeWithText("Title").performTextInput("conan")
+    /** The field, rather than the toggle that says the same. */
+    private fun ComposeUiTest.titleField() = onNode(hasSetTextAction() and hasText("Title"))
+
+    private fun ComposeUiTest.findConan(button: String = "Find") {
+        titleField().performTextInput("conan")
         click("Conan the Barbarian (2024)")
         onNodeWithText("Issue #").performTextInput("1")
-        click("Find")
+        click(button)
         await { onAllNodesWithTag(ISSUE_CANDIDATE_TAG).fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -74,11 +80,11 @@ class ManualLookupDialogTest {
         onNodeWithText("UPC").assertIsSelected()
         onNodeWithText("UPC (11 or 12 digits)").assertIsDisplayed()
         onNodeWithText("2- or 5-digit Code").assertIsDisplayed()
-        onNodeWithText("Title").assertDoesNotExist()
+        titleField().assertDoesNotExist()
 
         // When / Then
-        click("None")
-        awaitText("Title").assertIsDisplayed()
+        click("Title")
+        titleField().assertIsDisplayed()
         onNodeWithText("Publisher (optional)").assertIsDisplayed()
         onNodeWithText("Issue #").assertIsDisplayed()
         onNodeWithText("UPC (11 or 12 digits)").assertDoesNotExist()
@@ -89,12 +95,12 @@ class ManualLookupDialogTest {
     fun testAComicFromBeforeBarcodesIsAddedToTheBox() = runComposeUiTest {
         // Given
         showLookup()
-        click("None")
+        click("Title")
 
         // When: the publisher narrows the titles
         onNodeWithText("Publisher (optional)").performTextInput("mar")
         click("Marvel")
-        onNodeWithText("Title").performTextInput("conan")
+        titleField().performTextInput("conan")
         awaitText("Conan the Barbarian (2024)")
         onNodeWithText("Conan (2024)").assertDoesNotExist()
         click("Conan the Barbarian (2024)")
@@ -114,7 +120,7 @@ class ManualLookupDialogTest {
     fun testAddingItAgainAsksFirst() = runComposeUiTest {
         // Given
         showLookup()
-        click("None")
+        click("Title")
         findConan()
         onNodeWithTag(ISSUE_CANDIDATE_TAG).performClick()
         awaitText("Added Conan the Barbarian (2024) #1")
@@ -135,9 +141,9 @@ class ManualLookupDialogTest {
     fun testCheckingInAShopThenBuying() = runComposeUiTest {
         // Given
         showLookup()
-        click("None")
+        click("Title")
         click("Already In Collection?")
-        findConan()
+        findConan(button = "Check")
 
         // When / Then
         onNodeWithTag(ISSUE_CANDIDATE_TAG).performClick()
@@ -148,20 +154,64 @@ class ManualLookupDialogTest {
     }
 
     @Test
+    fun testCheckingForAComicAlreadyOwned() = runComposeUiTest {
+        // Given: one added before
+        showLookup()
+        click("Title")
+        findConan()
+        onNodeWithTag(ISSUE_CANDIDATE_TAG).performClick()
+        awaitText("Added Conan the Barbarian (2024) #1")
+
+        // When: checked for by its number, the title being there still
+        click("Already In Collection?")
+        onNodeWithText("Issue #").performTextInput("1")
+        click("Check")
+        awaitText("Tap the issue to check for it.")
+        onNodeWithTag(ISSUE_CANDIDATE_TAG).performClick()
+
+        // Then: said so, and nothing added
+        awaitText("You own this").assertExists()
+        onNodeWithText("I bought it: add to collection").assertDoesNotExist()
+        assertEquals(1, library.comics.value.single().copyCount)
+    }
+
+    @Test
+    fun testTheButtonSaysTheSameWhenCheckingByUpcOrByTitle() = runComposeUiTest {
+        // Given
+        showLookup()
+
+        // When / Then: checking
+        click("Already In Collection?")
+        onNodeWithText("Check").assertIsDisplayed()
+        val byUpc = onNodeWithText("Check").getUnclippedBoundsInRoot()
+        click("Title")
+        onNodeWithText("Check").assertIsDisplayed()
+        onNodeWithText("Find").assertDoesNotExist()
+        val byTitle = onNodeWithText("Check").getUnclippedBoundsInRoot()
+        assertEquals(byUpc.left, byTitle.left)
+        assertEquals(byUpc.right, byTitle.right)
+
+        // When / Then: adding
+        click("Add to Collection")
+        onNodeWithText("Find").assertIsDisplayed()
+        onNodeWithText("Check").assertDoesNotExist()
+    }
+
+    @Test
     fun testWhatCantBeFoundSaysSo() = runComposeUiTest {
         // Given
         showLookup()
-        click("None")
+        click("Title")
 
         // When / Then
         onNodeWithText("Publisher (optional)").performTextInput("zzz")
         awaitText("No publishers match.").assertExists()
-        onNodeWithText("Title").performTextInput("zzz")
+        titleField().performTextInput("zzz")
         awaitText("No titles match.").assertExists()
 
         // When / Then
         catalogSearch.failure = ApplicationError.Offline
-        onNodeWithText("Title").performTextInput("z")
+        titleField().performTextInput("z")
         awaitText("Can't reach the server. Is Tailscale connected?").assertExists()
     }
 }
