@@ -68,7 +68,7 @@ The server stores links in `barcode_link` (per user and barcode), and `collectio
 ### Comics with no barcode (FEAT-55)
 
 Comics from before barcodes, and direct editions printed without one, are added from **Manual Lookup** by choosing
-**None** instead of **UPC**:
+**Title** instead of **UPC**:
 
 1. Type the publisher, if you like, and pick it, to see only its titles.
 2. Type the title and pick the series. Metron finds an issue by its series' id and number, so the title has to be one of
@@ -76,8 +76,9 @@ Comics from before barcodes, and direct editions printed without one, are added 
 3. Type the issue number, choose **Find**, and tap the issue by its cover.
 
 It goes in the box you're in, with its details already known, so it never waits on a lookup. **Already In Collection?**
-works the same way. The search goes through the domain's `ComicBookCatalogSearchRepository`, which only Metron implements:
-ComicVine supplies summaries, arcs and characters, not a catalog (see [INTEGRATIONS.md](INTEGRATIONS.md)). It needs the server.
+works the same way, with **Check** in place of **Find**. The search goes through the domain's
+`ComicBookCatalogSearchRepository`, which only Metron implements: ComicVine supplies summaries, arcs and characters, not a
+catalog (see [INTEGRATIONS.md](INTEGRATIONS.md)). It needs the server.
 
 Such a copy has no `collection_entry.scanned_code` (null), and a check constraint makes sure it always has its issue
 instead. Adding the same issue this way again raises its copy count; a scanned copy stays an entry of its own. The API

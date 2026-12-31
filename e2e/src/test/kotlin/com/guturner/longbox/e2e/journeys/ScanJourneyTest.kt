@@ -129,7 +129,7 @@ class ScanJourneyTest {
             clickDescribed("Manual Lookup")
 
             // When
-            click("None")
+            clickTopmost("Title")
             onNode(hasSetTextAction() and hasText("Title")).revealed().performTextInput("conan")
             click("Conan the Barbarian (2024)", substring = true)
             onNode(hasSetTextAction() and hasText("Issue #")).revealed().performTextInput("1")
@@ -143,6 +143,31 @@ class ScanJourneyTest {
             assertNull(conan.scannedBarcode)
             assertEquals("Conan the Barbarian", conan.comicBook?.series?.name)
             assertEquals(account.boxes.getValue("Long Box 1").id, conan.containerId)
+        }
+    }
+
+    @Test
+    fun testAComicAddedByItsBarcodeIsKnownByItsTitle() = Longbox.serve {
+        // Given: one scanned
+        val account = seed(scans = mapOf("Batman #1" to Longbox.BATMAN_UPC + "00111"), boxed = emptyMap())
+        app {
+            signIn()
+            click("Long Box 1", substring = true)
+            clickDescribed("Manual Lookup")
+
+            // When: checked for by its title and number (FIX-105)
+            clickTopmost("Title")
+            click("Already In Collection?")
+            onNode(hasSetTextAction() and hasText("Title")).revealed().performTextInput("batman")
+            click("Batman (2024)")
+            onNode(hasSetTextAction() and hasText("Issue #")).revealed().performTextInput("1")
+            clickTopmost("Check")
+            waitForText("Tap the issue to check for it.")
+            clickTopmost("Batman (2024) #1")
+
+            // Then
+            waitForText("You own this")
+            assertEquals(1, account.library().single().copyCount)
         }
     }
 }
